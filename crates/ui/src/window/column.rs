@@ -32,8 +32,10 @@ use crate::{
     colors::agent_bar,
     count_badge, height, icon_button, mark,
     mission::{Everybody, MissionStands},
-    portrait, pt, radius, sign, spoken, user_picture,
-    views::{overview, room::project_sign, settings},
+    portrait, pt, radius,
+    room::project_sign,
+    sign, spoken, user_picture,
+    views::{overview, settings},
 };
 
 /// How long a finished session stays visible beneath an open project in the sidebar.
@@ -531,10 +533,8 @@ impl Column {
         let room_content = Content::Room {
             project: project.id,
         };
-        let on_start =
-            state.page() == Some(Page::Start) || (state.page().is_none() && state.shows_start());
         let is_open = (state.page().is_none() && state.shown() == Some(room_content))
-            || (on_start && state.selected_start_project() == Some(project.id));
+            || (state.is_on_start() && state.start_project() == Some(project.id));
         let stands = project_sign(project.id, workbench, now, l);
         let name: SharedString = project.name.clone().into();
         let desk = self.desk.clone();

@@ -4,29 +4,31 @@
 
 use gpui_kit::{
     component::{
-        Disableable as _, StyledExt as _, WindowExt as _,
+        Disableable as _, IndexPath, StyledExt as _, WindowExt as _,
         button::ButtonVariants as _,
         input::{InputEvent, InputState},
+        select::{SelectEvent, SelectState},
     },
     prelude::*,
     *,
 };
 use mia_domain::{
-    Animal, BUILTIN_TEMPLATES, Character, Person, ProjectCommand, WishedMission, Words,
+    Animal, BUILTIN_TEMPLATES, Character, Person, Project, ProjectCommand, ProjectId,
+    WishedMission, Words,
 };
 
-use super::new_session::Beginning;
+use super::new_session::project_hurdle;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Measures as _, STRONG, Surfaces as _,
-    TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Measures as _, Named, STRONG,
+    Surfaces as _, TextSize as _,
     album::Thing,
     bust, choice, circle,
     conversation::project_room_mention_candidates,
     form, heading, icon_button, main_button, main_icon_button,
     mission::task_mode_choice,
-    pt, radius, small_button, spoken, text_field,
+    pt, radius, select, small_button, spoken, text_field,
     window::{
-        desk::{Desk, Page, Spot},
+        desk::{Desk, Spot},
         pane::Content,
     },
     words_field::{WordsField, Wrote},
@@ -44,7 +46,9 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
 
 struct Start {
     desk: Entity<Desk>,
-    beginning: Entity<Beginning>,
+    projects: Entity<SelectState<Vec<Named<ProjectId>>>>,
+    known_projects: Vec<(ProjectId, SharedString)>,
+    shown_project: Option<ProjectId>,
     words: Entity<WordsField>,
     wish: Option<WishedMission>,
     is_sending: bool,
@@ -55,23 +59,37 @@ struct Start {
     connecting: bool,
     connect_problem: Option<String>,
     was_showing: bool,
+    seen_revision: u64,
     _connecting_task: Option<Task<()>>,
 }
 
 impl Start {
     fn new(desk: &Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let beginning = cx.new(|cx| Beginning::for_start(desk, window, cx));
-        cx.observe(&beginning, |_, _, cx| cx.notify()).detach();
-        let host = desk.read(cx).host().clone();
+        let projects = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
+        cx.subscribe(&projects, |this: &mut Self, _, event, cx| {
+            let SelectEvent::Confirm(project) = event;
+            this.shown_project = *project;
+            this.desk
+                .update(cx, |desk, cx| desk.select_start_project(*project, cx));
+            cx.notify();
+        })
+        .detach();
+
+        let (host, initial_revision) = {
+            let state = desk.read(cx);
+            (state.host().clone(), state.start_revision())
+        };
         let desk_mentions = desk.clone();
-        let beginning_mentions = beginning.clone();
         let words = cx.new(|cx| {
             let mut field =
                 WordsField::with_hint(LINES, |l| l.example_of_a_wish(), &host, window, cx);
             field.set_mentions(move |cx| {
-                let project = beginning_mentions.read(cx).trusted_project(cx);
-                let workbench = desk_mentions.read(cx).workbench();
-                project_room_mention_candidates(project, workbench, cx.language())
+                let state = desk_mentions.read(cx);
+                project_room_mention_candidates(
+                    state.trusted_start_project(),
+                    state.workbench(),
+                    cx.language(),
+                )
             });
             field
         });
@@ -103,7 +121,9 @@ impl Start {
         .detach();
         let mut start = Self {
             desk: desk.clone(),
-            beginning,
+            projects,
+            known_projects: Vec::new(),
+            shown_project: None,
             words,
             wish: None,
             is_sending: false,
@@ -113,9 +133,10 @@ impl Start {
             connecting: false,
             connect_problem: None,
             was_showing: true,
+            seen_revision: initial_revision,
             _connecting_task: None,
         };
-        start.apply_start_project(window, cx);
+        start.sync_projects(window, cx);
         cx.observe_in(desk, window, |start, _, window, cx| {
             start.follow(window, cx)
         })
@@ -123,24 +144,44 @@ impl Start {
         start
     }
 
-    fn apply_start_project(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.desk.read(cx).has_start_project() {
-            return false;
-        }
-        if let Some(project) = self.desk.update(cx, |desk, _| desk.take_start_project()) {
-            (self.beginning).update(cx, |it, cx| it.select_project(project, window, cx));
-            return true;
-        }
-        false
+    fn sync_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (known, chosen, at) = {
+            let state = self.desk.read(cx);
+            let projects = &state.workbench().projects;
+            let name = |project: &Project| (project.id, project.name.clone().into());
+            let known: Vec<_> = projects.iter().map(name).collect();
+            let chosen = state.start_project();
+            if known == self.known_projects && chosen == self.shown_project {
+                return;
+            }
+            let at = projects.iter().position(|it| Some(it.id) == chosen);
+            (known, chosen, at)
+        };
+        let list_changed = known != self.known_projects;
+        self.known_projects = known;
+        self.shown_project = chosen;
+        let named: Vec<_> = self
+            .known_projects
+            .iter()
+            .map(|(id, name)| Named(*id, name.clone()))
+            .collect();
+        self.projects.update(cx, |projects, cx| {
+            if list_changed {
+                projects.set_items(named, window, cx);
+            }
+            projects.set_selected_index(at.map(IndexPath::new), window, cx);
+        });
     }
 
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picked_project = self.apply_start_project(window, cx);
-        let showing = {
+        self.sync_projects(window, cx);
+        let (showing, revision) = {
             let desk = self.desk.read(cx);
-            desk.page() == Some(Page::Start) || (desk.page().is_none() && desk.shows_start())
+            (desk.is_on_start(), desk.start_revision())
         };
-        if showing && (!self.was_showing || picked_project) && !window.has_active_dialog(cx) {
+        let requested_again = revision != self.seen_revision;
+        self.seen_revision = revision;
+        if showing && (!self.was_showing || requested_again) && !window.has_active_dialog(cx) {
             let focus = if self.is_brand_new(cx) && self.connects_elsewhere {
                 self.pairing_code.focus_handle(cx)
             } else {
@@ -149,6 +190,7 @@ impl Start {
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         self.was_showing = showing;
+        cx.notify();
     }
 
     fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -272,7 +314,7 @@ impl Start {
         if self.is_sending {
             return;
         }
-        let Some(project) = self.beginning.read(cx).trusted_project(cx) else {
+        let Some(project) = self.desk.read(cx).trusted_start_project() else {
             return;
         };
         let words = Words {
@@ -310,12 +352,17 @@ impl Start {
     fn field(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let has_words = !self.words.read(cx).is_empty(cx);
-        let (projects, hurdle, is_ready) = self.beginning.update(cx, |it, cx| {
-            let hurdle = it.hurdle(cx).map(IntoElement::into_any_element);
-            let projects = it.projects(cx);
-            let is_ready = !self.is_sending && it.trusted_project(cx).is_some();
-            (projects, hurdle, is_ready)
-        });
+        let name = l.project();
+        let projects = select(&self.projects, name, cx).placeholder(name);
+        let (hurdle, is_ready) = {
+            let state = self.desk.read(cx);
+            let chosen = state
+                .start_project()
+                .and_then(|id| state.workbench().project(id));
+            let hurdle = project_hurdle(&self.desk, chosen, cx).map(IntoElement::into_any_element);
+            let is_ready = !self.is_sending && state.trusted_start_project().is_some();
+            (hurdle, is_ready)
+        };
         let this = cx.weak_entity();
         let mode = task_mode_choice(
             self.wish,

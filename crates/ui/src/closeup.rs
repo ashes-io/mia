@@ -189,6 +189,11 @@ impl Closeup {
         &self.live
     }
 
+    /// Borrowed view of the known transcript and live state for pure projections.
+    pub fn look(&self) -> crate::room::SessionLook<'_> {
+        crate::room::SessionLook::with_first(self.first, &self.events, &self.live)
+    }
+
     /// How long it takes until the agent asks its model again, if it says so.
     pub fn retries_in(&self, now: Instant) -> Option<Duration> {
         Some(self.retries_at?.saturating_duration_since(now))

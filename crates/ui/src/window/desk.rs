@@ -24,8 +24,10 @@ use serde_json::{Value, json};
 
 use super::{
     keys::{self, Chord, Chosen, Keys, Shortcut},
+    navigation::PlaceState,
     pane::Content,
     panes::{Edge, PaneId, Panes, Room, Target},
+    side_custody::SideCustody,
     warning::{Away, Warning, has_letters},
 };
 use crate::{
@@ -279,17 +281,10 @@ pub struct Desk {
     /// The item that the user has opened beside a session, or that they have gone back there from
     /// the one it is about to all of its bot.
     item: Option<(SessionId, Option<ItemId>)>,
-    subject: Option<Subject>,
-    /// The conversation between bots and workers that the user has opened.
-    chain: Option<ChainId>,
+    place: PlaceState,
     /// A session that is about to begin, and is opened then.
     awaited: Option<SessionId>,
-    /// The project to preselect the next time the start page is shown.
-    start_project: Option<ProjectId>,
-    /// The project currently selected on the start page.
-    selected_start_project: Option<ProjectId>,
     unsent_to_bot: HashMap<BotId, Words>,
-    searching_settings: bool,
     memory: Memory,
     kept: Memory,
     keeping: Option<Task<()>>,
@@ -311,11 +306,7 @@ pub struct Desk {
     room: Option<Room>,
     /// Whether a column that has no room of its own is on screen now.
     column_drawn: bool,
-    /// What in the side panel matters now, and so opens it.
-    matter: Option<(Content, Panel)>,
-    side_opened_itself: bool,
-    /// The user wants the side panel to have all the room, until they go somewhere else.
-    side_is_wide: bool,
+    side: SideCustody,
     /// The worker whose changes the user wants to put into a pull request.
     proposal: Option<SessionId>,
     /// A step into the first (1) or last (-1) change that opened `Changes`.
@@ -419,6 +410,8 @@ impl Desk {
         })
         .detach();
         let agent_settings = agent_settings(workbench.settings.get(AgentSettings::NAME));
+        let place = PlaceState::new(memory.page, memory.settings.clone());
+        let side = SideCustody::new(memory.panel, memory.side_open);
         let mut desk = Self {
             workbench,
             browser_program,
@@ -426,13 +419,9 @@ impl Desk {
             agents: cx.new(|_| Agents::new(host.clone(), agent_settings)),
             files: HashMap::new(),
             item: None,
-            subject: None,
-            chain: None,
+            place,
             awaited: None,
-            start_project: None,
-            selected_start_project: None,
             unsent_to_bot: HashMap::new(),
-            searching_settings: false,
             host,
             kept: memory.clone(),
             memory,
@@ -447,14 +436,13 @@ impl Desk {
             covers: Covers::default(),
             room: None,
             column_drawn: false,
-            matter: None,
-            side_opened_itself: false,
-            side_is_wide: false,
+            side,
             proposal: None,
             pending_step: None,
         };
         desk.mind_the_pages(cx);
         desk.mind_the_side(cx);
+        desk.sync_memory();
         desk.mind_the_closeups(cx);
         desk
     }
@@ -466,12 +454,7 @@ impl Desk {
             (self.browser_program).update(cx, BrowserProgram::look_again);
         }
         self.workbench = workbench;
-        if self
-            .selected_start_project
-            .is_some_and(|project| self.workbench.project(project).is_none())
-        {
-            self.selected_start_project = None;
-        }
+        self.place.on_workbench(&self.workbench);
         if let Some(session) = self.awaited
             && self.workbench.session(session).is_some()
         {
@@ -484,6 +467,7 @@ impl Desk {
         self.changed_settings
             .retain(|name, value| known.get(*name) != Some(value));
         self.mind_the_agents(cx);
+        self.sync_memory();
         self.memory.forget_the_gone(&self.workbench);
         self.mind_the_replies(cx);
         self.changed(cx);
@@ -671,34 +655,39 @@ impl Desk {
         self.shown().is_none() && self.panes().is_alone()
     }
 
+    /// Whether the Start view is currently on screen (either explicitly or in an empty single pane).
+    pub fn is_on_start(&self) -> bool {
+        self.place
+            .is_on_start(self.shown(), self.panes().is_alone())
+    }
+
     /// Opens the start page with `project` selected.
     pub fn start_in(&mut self, project: ProjectId, cx: &mut Context<Self>) {
-        self.start_project = Some(project);
-        self.selected_start_project = Some(project);
-        self.go(Page::Start, cx);
+        self.column_drawn = false;
+        self.side.set_wide(false);
+        self.place.start_in(project);
+        self.changed(cx);
     }
 
-    pub fn has_start_project(&self) -> bool {
-        self.start_project.is_some()
+    /// Authoritative project chosen for Start (explicit selection, active pane's project, or first
+    /// trusted project).
+    pub fn start_project(&self) -> Option<ProjectId> {
+        self.place.start_project(&self.workbench, self.shown())
     }
 
-    /// Takes the project requested for the start page once.
-    pub fn take_start_project(&mut self) -> Option<ProjectId> {
-        self.start_project.take()
+    /// Authoritative trusted project ready for task dispatch on Start.
+    pub fn trusted_start_project(&self) -> Option<ProjectId> {
+        self.place
+            .trusted_start_project(&self.workbench, self.shown())
     }
 
-    /// The project currently selected on the start page.
-    pub fn selected_start_project(&self) -> Option<ProjectId> {
-        self.selected_start_project
+    /// Monotonic counter bumped whenever Start is explicitly opened or given a project.
+    pub fn start_revision(&self) -> u64 {
+        self.place.start_revision()
     }
 
-    pub fn set_selected_start_project(
-        &mut self,
-        project: Option<ProjectId>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.selected_start_project != project {
-            self.selected_start_project = project;
+    pub fn select_start_project(&mut self, project: Option<ProjectId>, cx: &mut Context<Self>) {
+        if self.place.select_start_project(project) {
             cx.notify();
         }
     }
@@ -798,64 +787,67 @@ impl Desk {
 
     /// Where in the settings the user is, or was last.
     pub fn spot(&self) -> &Spot {
-        &self.memory.settings
+        self.place.spot()
     }
 
     pub fn open_settings(&mut self, spot: Spot, cx: &mut Context<Self>) {
-        self.memory.settings = spot;
-        self.searching_settings = false;
+        self.column_drawn = false;
+        self.side.set_wide(false);
+        self.place.open_settings(spot);
         cx.emit(LedToSettings);
-        self.go(Page::Settings, cx);
+        self.changed(cx);
     }
 
     pub fn is_searching_settings(&self) -> bool {
-        self.searching_settings
+        self.place.is_searching_settings()
     }
 
     pub fn set_searching_settings(&mut self, searching: bool, cx: &mut Context<Self>) {
-        if self.searching_settings != searching {
-            self.searching_settings = searching;
+        if self.place.set_searching_settings(searching) {
             cx.notify();
         }
     }
 
     /// What the user has chosen on the page of the automations, as long as it is there.
     pub fn subject(&self) -> Option<Subject> {
-        self.subject.filter(|subject| match subject {
-            Subject::Automation(id) => self.workbench.automation(*id).is_some(),
-            Subject::NewAutomation(_) => true,
-        })
+        self.place.subject(&self.workbench)
     }
 
     pub fn open_automation(&mut self, id: AutomationId, cx: &mut Context<Self>) {
-        self.subject = Some(Subject::Automation(id));
-        self.go(Page::Automations, cx);
+        self.column_drawn = false;
+        self.side.set_wide(false);
+        self.place.open_automation(id);
+        self.changed(cx);
     }
 
     pub fn begin_automation(&mut self, bot: Option<BotId>, cx: &mut Context<Self>) {
-        self.subject = Some(Subject::NewAutomation(bot));
-        self.go(Page::Automations, cx);
+        self.column_drawn = false;
+        self.side.set_wide(false);
+        self.place.begin_automation(bot);
+        self.changed(cx);
     }
 
     /// Goes back to the list.
     pub fn leave_automation(&mut self, cx: &mut Context<Self>) {
-        self.subject = None;
+        self.place.leave_automation();
         cx.notify();
     }
 
     /// The conversation that the user has chosen on the page of the messages.
     pub fn chain(&self) -> Option<ChainId> {
-        self.chain
+        self.place.chain()
     }
 
     pub fn open_chain(&mut self, id: ChainId, cx: &mut Context<Self>) {
-        self.chain = Some(id);
-        self.go(Page::Messages, cx);
+        self.column_drawn = false;
+        self.side.set_wide(false);
+        self.place.open_chain(id);
+        self.changed(cx);
     }
 
     /// Goes back to the list.
     pub fn leave_chain(&mut self, cx: &mut Context<Self>) {
-        self.chain = None;
+        self.place.leave_chain();
         cx.notify();
     }
 
@@ -863,7 +855,7 @@ impl Desk {
 
     /// The page that is open, if one takes the place of the panes.
     pub fn page(&self) -> Option<Page> {
-        self.memory.page
+        self.place.page()
     }
 
     /// The bot whose sessions the side column has open: that of the session or the mission where the
@@ -884,25 +876,22 @@ impl Desk {
     /// Whether everything around the panes belongs to the same bot, so that nobody has to say
     /// whose it is.
     pub fn is_about_one_bot(&self) -> bool {
-        self.memory.page.is_none() && self.bot().is_some()
+        self.place.page().is_none() && self.bot().is_some()
     }
 
     pub fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         self.column_drawn = false;
-        self.side_is_wide = false;
-        if page != Page::Settings {
-            self.searching_settings = false;
-        }
-        self.memory.page = Some(page);
+        self.side.set_wide(false);
+        self.place.go(page);
         self.changed(cx);
     }
 
     /// Goes to a page, or from there back to the panes.
     pub fn go_or_leave(&mut self, page: Page, cx: &mut Context<Self>) {
-        match self.memory.page == Some(page) {
-            true => self.show_panes(cx),
-            false => self.go(page, cx),
-        }
+        self.column_drawn = false;
+        self.side.set_wide(false);
+        self.place.go_or_leave(page);
+        self.changed(cx);
     }
 
     /// Of the Homes of a bot, the one to which the user goes with it: where it waits for them, or
@@ -1071,9 +1060,9 @@ impl Desk {
 
     /// Goes from a page back to the panes.
     pub fn show_panes(&mut self, cx: &mut Context<Self>) {
-        self.memory.page = None;
+        self.place.show_panes();
         self.column_drawn = false;
-        self.side_is_wide = false;
+        self.side.set_wide(false);
         self.changed(cx);
     }
 
@@ -1317,64 +1306,28 @@ impl Desk {
     /// The session whose changes belong in the side panel: that of the active session, the
     /// landing session of an active mission, or the latest changed session in an active Room.
     pub fn changes_session(&self) -> Option<&Session> {
-        match self.shown()? {
-            Content::Mission { mission } => {
-                let landing = self.workbench.mission(mission)?.landing?;
-                self.workbench.session(landing)
-            }
-            Content::Room { project } => self.workbench.changes_session_in(project),
-            Content::Session(_) | Content::Page(..) => self.current(),
-        }
+        SideCustody::changes_session(self.shown(), &self.workbench)
     }
 
     /// The panels that the side panel can offer for what is in the active pane.
     pub fn offered_panels(&self) -> &'static [Panel] {
-        use mia_domain::Formation;
-        match self.shown() {
-            Some(Content::Room { project }) => match self.workbench.changes_session_in(project) {
-                Some(_) => &[Panel::Changes],
-                None => &[],
-            },
-            Some(Content::Mission { mission }) => {
-                let Some(mission) = self.workbench.mission(mission) else {
-                    return &[];
-                };
-                let has_landing = mission
-                    .landing
-                    .and_then(|id| self.workbench.session(id))
-                    .is_some();
-                match (mission.terms.formation, has_landing) {
-                    (Formation::Teamwork, false) => &[Panel::Brief],
-                    (Formation::Teamwork, true) => &[Panel::Brief, Panel::Changes],
-                    (Formation::Workflow, false) => &[Panel::Script],
-                    (Formation::Workflow, true) => &[Panel::Script, Panel::Changes],
-                    (_, false) => &[Panel::Items],
-                    (_, true) => &[Panel::Items, Panel::Changes],
-                }
-            }
-            _ => self.current().map_or(&[], Panel::of),
-        }
+        SideCustody::offered_panels(self.shown(), &self.workbench)
     }
 
     /// What the side panel shows, unless it is closed or there is nothing to show beside the pane.
     pub fn side(&self) -> Option<Panel> {
-        let open = self.memory.side_open || self.side_opened_itself && !self.covers.side;
-        let offered = self.offered_panels();
-        let last = offered.iter().find(|panel| **panel == self.memory.panel);
-        last.or(offered.first()).copied().filter(|_| open)
+        self.side
+            .shown(self.shown(), self.covers.side, &self.workbench)
     }
 
     pub fn open_side(&mut self, panel: Panel, cx: &mut Context<Self>) {
-        self.memory.panel = panel;
-        self.memory.side_open = true;
-        self.side_opened_itself = false;
+        self.side.open(panel);
         self.changed(cx);
     }
 
     pub fn toggle_side(&mut self, cx: &mut Context<Self>) {
-        self.memory.side_open = self.side().is_none();
-        self.side_opened_itself = false;
-        self.side_is_wide = false;
+        self.side
+            .toggle(self.shown(), self.covers.side, &self.workbench);
         self.changed(cx);
     }
 
@@ -1385,17 +1338,17 @@ impl Desk {
 
     /// Whether the side panel has all the room beside the side column.
     pub fn is_side_wide(&self) -> bool {
-        self.side_is_wide && self.side().is_some()
+        self.side
+            .is_wide(self.shown(), self.covers.side, &self.workbench)
     }
 
     pub fn toggle_side_width(&mut self, cx: &mut Context<Self>) {
-        self.side_is_wide = !self.side_is_wide;
+        self.side.toggle_wide();
         cx.notify();
     }
 
     pub fn set_side_wide(&mut self, wide: bool, cx: &mut Context<Self>) {
-        if self.side_is_wide != wide {
-            self.side_is_wide = wide;
+        if self.side.set_wide(wide) {
             cx.notify();
         }
     }
@@ -1480,49 +1433,13 @@ impl Desk {
     /// Opens the side panel when something in it begins to matter, and closes it when that is
     /// over. What the user did meanwhile stays.
     fn mind_the_side(&mut self, cx: &App) {
-        use mia_domain::Formation;
-        // Beside several panes it stays as the user has it.
-        let matter = match self.shown().filter(|_| self.memory.panes.is_alone()) {
-            Some(content @ Content::Session(session)) => {
-                self.workbench.session(session).and_then(|session| {
-                    let panel = views::panel_that_matters(session, self, cx)?;
-                    Some((content, panel))
-                })
-            }
-            Some(content @ Content::Mission { mission }) => {
-                self.workbench.mission(mission).and_then(|mission| {
-                    let undecided_landing = mission
-                        .landing
-                        .and_then(|landing| self.workbench.session(landing))
-                        .is_some_and(Session::is_undecided);
-                    if undecided_landing {
-                        return Some((content, Panel::Changes));
-                    }
-                    match mission.terms.formation {
-                        Formation::Swarm => Some((content, Panel::Items)),
-                        Formation::Teamwork if mission.terms.brief.is_some() => {
-                            Some((content, Panel::Brief))
-                        }
-                        Formation::Workflow if mission.terms.script.is_some() => {
-                            Some((content, Panel::Script))
-                        }
-                        _ => None,
-                    }
-                })
-            }
-            _ => None,
-        };
-        if matter == self.matter {
-            return;
-        }
-        self.matter = matter;
-        match matter {
-            Some((_, panel)) if !self.memory.side_open => {
-                self.memory.panel = panel;
-                self.side_opened_itself = true;
-            }
-            _ => self.side_opened_itself = false,
-        }
+        let active = self.shown();
+        let is_alone = self.memory.panes.is_alone();
+        let web = self.web.read(cx);
+        self.side
+            .mind(active, is_alone, &self.workbench, |session| {
+                !web.pages(session).is_empty()
+            });
     }
 
     // What is remembered
@@ -1750,6 +1667,13 @@ impl Desk {
         self.keep_soon(cx);
     }
 
+    fn sync_memory(&mut self) {
+        self.memory.page = self.place.page();
+        self.memory.settings = self.place.spot().clone();
+        self.memory.panel = self.side.remembered_panel();
+        self.memory.side_open = self.side.is_pinned_open();
+    }
+
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.mind_the_side(cx);
         self.mind_the_closeups(cx);
@@ -1758,6 +1682,7 @@ impl Desk {
     }
 
     fn keep_soon(&mut self, cx: &mut Context<Self>) {
+        self.sync_memory();
         if self.memory != self.kept {
             self.keeping = Some(cx.spawn(async |desk, cx| {
                 cx.background_executor().timer(QUIET).await;
@@ -1767,6 +1692,7 @@ impl Desk {
     }
 
     fn keep(&mut self, cx: &mut App) {
+        self.sync_memory();
         if self.memory == self.kept {
             return;
         }

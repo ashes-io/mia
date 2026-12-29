@@ -1,6 +1,5 @@
-//! Unified Project Room: a calm group-chat space for one trusted project where the user posts
-//! tasks, chooses the task's collaboration work mode, answers inline decisions, sees completed
-//! local merges, and unfolds background collaboration only when they want to spectate.
+//! Unified Project Room view: renders a trusted project's `ProjectRoom` projection, answers
+//! inline decisions, and dispatches tasks with a chosen collaboration work mode.
 
 use std::collections::{HashMap, HashSet};
 
@@ -12,11 +11,10 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::tz::TimeZone;
 use mia_domain::{
-    Act, Duty, Entry, Fate, ItemState, LandingState, Mission, MissionCommand, MissionId,
-    MissionSettings, Passage, Portrait, Presence, ProjectCommand, ProjectId, Role as SessionRole,
-    Session, SessionCommand, SessionId, WishedMission, Words, Workbench,
+    CustomDuty, MissionCommand, MissionId, MissionSettings, Presence, ProjectCommand, ProjectId,
+    SessionCommand, SessionId, WishedMission, Words, Workbench,
 };
 
 use crate::{
@@ -30,14 +28,15 @@ use crate::{
         project_room_mentions, prose, speaker, with_links_and_mentions,
     },
     empty_state, icon_button, main_icon_button,
-    mission::{MissionStands, ProposalCard, task_mode_choice},
-    portrait, pt, radius, sign, small_button, spoken,
+    mission::{ProposalCard, task_mode_choice},
+    portrait, pt, radius,
+    room::{FeedItem, FeedTailSignature, ProjectRoom, ReplyItem, RoomDecision, role_portrait},
+    sign, small_button, spoken,
     team::duty_tag,
     window::{
         desk::{Desk, Shown},
         entries, landing,
         pane::Content,
-        words::joined,
     },
     words_field::{WordsField, Wrote},
 };
@@ -55,47 +54,11 @@ pub struct RoomView {
     watched: HashMap<SessionId, Subscription>,
     prose_cache: HashMap<String, (String, Entity<TextViewState>)>,
     proposals: HashMap<MissionId, Entity<ProposalCard>>,
-    feed_signature: (usize, Option<String>, usize, bool, bool),
+    feed_signature: FeedTailSignature,
     spectator_step_count: usize,
     scroll: ScrollHandle,
     spectator_scroll: ScrollHandle,
     focus: FocusHandle,
-}
-
-/// One chronological item in the Project Room main feed.
-enum FeedItem {
-    User {
-        key: String,
-        at: Timestamp,
-        words: Words,
-    },
-    Reply(ReplyItem),
-    Merged {
-        key: String,
-        at: Timestamp,
-        session: SessionId,
-        branch: String,
-        commit: Option<String>,
-        extent: String,
-    },
-}
-
-struct ReplyItem {
-    key: String,
-    at: Timestamp,
-    session: SessionId,
-    text: String,
-    streaming: bool,
-}
-
-/// One compact entry inside the unfolded spectator timeline.
-struct SpectatorStep {
-    at: Timestamp,
-    portrait: Option<Portrait>,
-    who: Called,
-    duty: Option<Duty>,
-    summary: String,
-    session: Option<SessionId>,
 }
 
 impl RoomView {
@@ -380,304 +343,6 @@ impl RoomView {
         view
     }
 
-    fn collect_feed_and_spectator<'a>(
-        &self,
-        workbench: &'a Workbench,
-        l: Language,
-        cx: &App,
-    ) -> (Vec<FeedItem>, Vec<&'a Session>, Vec<SpectatorStep>) {
-        let sessions = workbench.project_sessions(self.project);
-        let has_front = sessions.iter().any(|s| is_front_stage(s, workbench));
-
-        let mut feed = Vec::new();
-        let mut background_roles: Vec<&Session> = Vec::new();
-        let mut steps: Vec<SpectatorStep> = Vec::new();
-        let state = self.desk.read(cx);
-        let now = state.now();
-
-        for session in &sessions {
-            let front = if has_front {
-                is_front_stage(session, workbench)
-            } else {
-                true
-            };
-            let is_auto_role = workbench.landed_mission(session.id).is_none()
-                && (session.portrait.is_some()
-                    || session.position.is_some()
-                    || session.template.is_some()
-                    || workbench.mission_of(session.id).is_some()
-                    || matches!(session.role, SessionRole::Worker { .. }));
-            if is_auto_role && (!front || workbench.mission_of(session.id).is_some()) {
-                background_roles.push(session);
-            }
-
-            if let Some(landing) = &session.landing
-                && landing.state == LandingState::Decided(Fate::Merged)
-            {
-                let branch = landing
-                    .target_branch
-                    .clone()
-                    .or_else(|| session.worktree.as_ref().and_then(|w| w.target.clone()))
-                    .unwrap_or_else(|| "main".into());
-                let commit = landing
-                    .merged_commit
-                    .as_ref()
-                    .map(|c| c.0.chars().take(7).collect::<String>())
-                    .filter(|s| !s.is_empty());
-                feed.push(FeedItem::Merged {
-                    key: format!("merged-{}", session.id),
-                    at: landing.since,
-                    session: session.id,
-                    branch,
-                    commit,
-                    extent: l.extent(&landing.extent),
-                });
-            }
-
-            let Some(closeup) = state.close_look(session.id) else {
-                continue;
-            };
-            let closeup_ref = closeup.read(cx);
-            let who = Called::session(session, workbench, l);
-            let member = workbench
-                .mission_of(session.id)
-                .and_then(|m| m.member(session.id));
-            let duty = member.map(|m| m.duty.clone());
-            let pic = session
-                .portrait
-                .or_else(|| member.map(|m| m.portrait))
-                .or_else(|| {
-                    session
-                        .bot()
-                        .and_then(|b| workbench.bot(b))
-                        .map(|b| b.portrait)
-                });
-
-            for (place, event) in closeup_ref.events() {
-                match &event.entry {
-                    Entry::User(words) if front => {
-                        feed.push(FeedItem::User {
-                            key: format!("user-{}-{place}", session.id),
-                            at: event.at,
-                            words: words.clone(),
-                        });
-                    }
-                    Entry::Passage(Passage::Text(text)) if front && !text.trim().is_empty() => {
-                        feed.push(FeedItem::Reply(ReplyItem {
-                            key: format!("reply-{}-{place}", session.id),
-                            at: event.at,
-                            session: session.id,
-                            text: text.clone(),
-                            streaming: false,
-                        }));
-                    }
-                    Entry::Passage(Passage::Text(text)) if !front && !text.trim().is_empty() => {
-                        let first_line = text.lines().find(|line| !line.trim().is_empty());
-                        if let Some(line) = first_line {
-                            steps.push(SpectatorStep {
-                                at: event.at,
-                                portrait: pic,
-                                who: who.clone(),
-                                duty: duty.clone(),
-                                summary: truncate_line(line, 140),
-                                session: Some(session.id),
-                            });
-                        }
-                    }
-                    Entry::Tool { call, .. } => {
-                        if !call.title.trim().is_empty() {
-                            steps.push(SpectatorStep {
-                                at: event.at,
-                                portrait: pic,
-                                who: who.clone(),
-                                duty: duty.clone(),
-                                summary: truncate_line(&call.title, 120),
-                                session: Some(session.id),
-                            });
-                        }
-                    }
-                    Entry::Act(act) => {
-                        if let Some(summary) = summarize_act(act, workbench, l) {
-                            steps.push(SpectatorStep {
-                                at: event.at,
-                                portrait: pic,
-                                who: who.clone(),
-                                duty: duty.clone(),
-                                summary,
-                                session: Some(session.id),
-                            });
-                        }
-                    }
-                    _ => {}
-                }
-            }
-
-            if front
-                && let Some(Passage::Text(writing)) = &closeup_ref.live().writing
-                && !writing.trim().is_empty()
-            {
-                feed.push(FeedItem::Reply(ReplyItem {
-                    key: format!("live-{}", session.id),
-                    at: now,
-                    session: session.id,
-                    text: writing.clone(),
-                    streaming: true,
-                }));
-            }
-        }
-
-        // Swarm board posts in this project.
-        let project_mission_ids: HashSet<MissionId> = workbench
-            .missions
-            .iter()
-            .filter(|m| m.space.project == Some(self.project))
-            .map(|m| m.id)
-            .collect();
-        for post in workbench
-            .posts
-            .iter()
-            .filter(|p| project_mission_ids.contains(&p.mission))
-        {
-            let mia_domain::Speaker::Party(author) = post.from else {
-                continue;
-            };
-            let first = post
-                .words
-                .text
-                .lines()
-                .find(|line| !line.trim().is_empty())
-                .unwrap_or(&post.words.text);
-            steps.push(SpectatorStep {
-                at: post.at,
-                portrait: workbench.portrait_of(author),
-                who: Called::party(author, workbench, l),
-                duty: match author {
-                    mia_domain::Party::Worker(sid) => workbench
-                        .mission(post.mission)
-                        .and_then(|m| m.member(sid))
-                        .map(|m| m.duty.clone()),
-                    mia_domain::Party::Bot(_) => Some(Duty::Lead),
-                },
-                summary: truncate_line(first, 140),
-                session: match author {
-                    mia_domain::Party::Worker(sid) => Some(sid),
-                    mia_domain::Party::Bot(sp) => workbench.home(sp).map(|h| h.id),
-                },
-            });
-        }
-
-        // Gate judgements on items in this project.
-        for item in workbench.items.iter().filter(|it| {
-            it.owner.project == Some(self.project)
-                || it
-                    .part
-                    .as_ref()
-                    .is_some_and(|part| project_mission_ids.contains(&part.mission))
-        }) {
-            let Some(part) = &item.part else {
-                continue;
-            };
-            for round in part.gate.rounds() {
-                for judge in round.judges() {
-                    let Some(judgement) = &judge.said else {
-                        continue;
-                    };
-                    let judge_session = workbench.session(judge.session);
-                    let who = judge_session
-                        .map(|s| Called::session(s, workbench, l))
-                        .unwrap_or_else(|| l.someone_who_is_gone().into());
-                    let pic = judge_session.and_then(|s| {
-                        s.portrait.or_else(|| {
-                            workbench
-                                .mission_of(s.id)
-                                .and_then(|m| m.member(s.id))
-                                .map(|m| m.portrait)
-                        })
-                    });
-                    let verdict = l.judged(match judgement.faults.is_empty() {
-                        true => Sign::Done,
-                        false => Sign::Failed,
-                    });
-                    let detail = judgement
-                        .faults
-                        .first()
-                        .map(|f| f.text.as_str())
-                        .unwrap_or(judgement.checked.as_str());
-                    let first = detail
-                        .lines()
-                        .find(|line| !line.trim().is_empty())
-                        .unwrap_or_default();
-                    let summary = if first.is_empty() {
-                        format!("{} · {verdict}", item.title)
-                    } else {
-                        format!("{verdict}: {}", truncate_line(first, 120))
-                    };
-                    steps.push(SpectatorStep {
-                        at: judgement.at,
-                        portrait: pic,
-                        who,
-                        duty: Some(judge.duty.clone()),
-                        summary,
-                        session: Some(judge.session),
-                    });
-                }
-            }
-        }
-
-        // Inter-bot chain messages in this project.
-        let party_in_project = |party: mia_domain::Party| match party {
-            mia_domain::Party::Bot(sp) => sp.project == Some(self.project),
-            mia_domain::Party::Worker(sid) => workbench
-                .session(sid)
-                .is_some_and(|s| s.in_project(self.project)),
-        };
-        for conversation in workbench.conversations() {
-            for said in &conversation.said {
-                if let mia_domain::Said::Message(msg) = said
-                    && (party_in_project(msg.from) || party_in_project(msg.to))
-                {
-                    let first = msg
-                        .text
-                        .lines()
-                        .find(|line| !line.trim().is_empty())
-                        .unwrap_or_default();
-                    steps.push(SpectatorStep {
-                        at: msg.sent_at,
-                        portrait: workbench.portrait_of(msg.from),
-                        who: Called::party(msg.from, workbench, l),
-                        duty: None,
-                        summary: format!("{}: {}", l.message(msg), truncate_line(first, 120)),
-                        session: match msg.from {
-                            mia_domain::Party::Worker(sid) => Some(sid),
-                            mia_domain::Party::Bot(sp) => workbench.home(sp).map(|h| h.id),
-                        },
-                    });
-                }
-            }
-        }
-
-        feed.sort_by_key(|item| match item {
-            FeedItem::User { at, .. } | FeedItem::Merged { at, .. } => *at,
-            FeedItem::Reply(reply) => reply.at,
-        });
-        steps.sort_by_key(|step| step.at);
-
-        // Deduplicate background roles by session id while keeping all spawned sessions in project.
-        if background_roles.is_empty() {
-            for session in &sessions {
-                if workbench.landed_mission(session.id).is_none()
-                    && (session.portrait.is_some() || session.position.is_some())
-                {
-                    background_roles.push(session);
-                }
-            }
-        }
-        let mut seen = HashSet::new();
-        background_roles.retain(|s| seen.insert(s.id));
-
-        (feed, background_roles, steps)
-    }
-
     fn render_user_item(
         &self,
         key: &str,
@@ -838,34 +503,24 @@ impl RoomView {
 
     fn render_spectator_card(
         &self,
-        roles: &[&Session],
-        steps: &[SpectatorStep],
-        missions: &[&Mission],
-        own_duties: &[mia_domain::CustomDuty],
+        room: &ProjectRoom<'_>,
+        own_duties: &[CustomDuty],
         workbench: &Workbench,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if roles.is_empty() && steps.is_empty() && missions.is_empty() {
+        if !room.has_spectator() {
             return None;
         }
         let l = cx.language();
         let p = cx.palette();
         let now = self.desk.read(cx).now();
-        let role_count = roles.len().max(usize::from(!steps.is_empty()));
-        let headline = l.background_collaboration(role_count, steps.len());
+        let roles = &room.spectator_roles;
+        let steps = &room.spectator_steps;
+        let headline = room.spectator_headline(l);
 
         let tiny_portraits = roles
             .iter()
-            .filter_map(|s| {
-                s.portrait
-                    .or_else(|| {
-                        workbench
-                            .mission_of(s.id)
-                            .and_then(|m| m.member(s.id))
-                            .map(|m| m.portrait)
-                    })
-                    .or_else(|| s.bot().and_then(|b| workbench.bot(b)).map(|b| b.portrait))
-            })
+            .filter_map(|s| role_portrait(s, workbench))
             .take(5)
             .map(|pic| portrait(pic, pt(18.)));
 
@@ -887,7 +542,7 @@ impl RoomView {
                 cx.notify();
             }));
 
-        let latest_mission = missions.last().copied();
+        let latest_mission = room.missions.last().copied();
         let open_mission = latest_mission.map(|mission| {
             let desk = self.desk.clone();
             let id = mission.id;
@@ -1046,118 +701,72 @@ impl RoomView {
         )
     }
 
-    /// Inline decisions right above the input field: open proposals, tool approvals / questions
-    /// from any auto-spawned bot in this project, open item decisions, halted missions, and
-    /// conflict or undecided landings.
     fn render_inline_decisions(
         &self,
-        workbench: &Workbench,
+        decisions: &[RoomDecision<'_>],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let l = cx.language();
-        let mut cards: Vec<AnyElement> = Vec::new();
-
-        for proposal in workbench.project_proposals(self.project) {
-            if let Some(card) = self.proposals.get(&proposal.id) {
-                cards.push(card.clone().into_any_element());
-            }
-        }
-
-        // Open inquiries or failed / cannot-start / unresponsive sessions in this project.
-        let now = self.desk.read(cx).now();
-        let mut is_first_inquiry = true;
-        for session in workbench.project_sessions(self.project) {
-            if workbench.landed_mission(session.id).is_some() {
-                continue;
-            }
-            let inquiry = self
-                .desk
-                .read(cx)
-                .close_look(session.id)
-                .and_then(|closeup| closeup.read(cx).live().inquiries.first().cloned());
-            if let Some(inquiry) = inquiry {
-                let mut card =
-                    asking::card(&self.desk, session.id, &inquiry, Shown::InPlace, window, cx)
-                        .asker(
-                            session.portrait.or_else(|| {
-                                workbench
-                                    .mission_of(session.id)
-                                    .and_then(|m| m.member(session.id))
-                                    .map(|m| m.portrait)
-                            }),
-                            Called::session(session, workbench, l),
-                            None,
-                        );
-                if is_first_inquiry {
-                    card = card.numbered();
-                    is_first_inquiry = false;
+        let mut cards = Vec::new();
+        for decision in decisions {
+            match decision {
+                RoomDecision::Proposal(id) => {
+                    if let Some(card) = self.proposals.get(id) {
+                        cards.push(card.clone().into_any_element());
+                    }
                 }
-                cards.push(card.into_any_element());
-            } else if session.state.needs_user(now)
-                && let Some(card) = entries::dialog(&self.desk, session.id, window, cx)
-            {
-                cards.push(card.into_any_element());
-            }
-        }
-
-        // Open item decisions in this project.
-        for item in &workbench.items {
-            if item.owner.project == Some(self.project)
-                && matches!(item.state(), ItemState::NeedsYou(_))
-                && let Some(card) = entries::decision(&self.desk, item, Shown::InList, window, cx)
-            {
-                cards.push(card.into_any_element());
-            }
-        }
-
-        // Halted missions (including conflict Standstill::Hurdle) in this project.
-        for mission in &workbench.missions {
-            if mission.space.project == Some(self.project)
-                && let Some(card) = entries::mission(&self.desk, mission.id, Shown::InList, cx)
-            {
-                cards.push(card.into_any_element());
-            }
-        }
-
-        // Unmerged or conflict landings in this project (completed Fate::Merged landings render as
-        // clean feed notices above and never block the user here).
-        for session in workbench.project_sessions(self.project) {
-            let Some(landing_state) = &session.landing else {
-                continue;
-            };
-            let is_completed = matches!(
-                landing_state.state,
-                LandingState::Decided(Fate::Merged | Fate::Discarded)
-            );
-            let needs_decision =
-                !is_completed && (session.is_undecided() || landing_state.hurdle.is_some());
-            if needs_decision && let Some(mut card) = landing::changes(&self.desk, session.id, cx) {
-                if let Some(hurdle) = &landing_state.hurdle {
-                    card = card.detail(joined([l.hurdle(hurdle), l.extent(&landing_state.extent)]));
+                RoomDecision::Inquiry {
+                    session,
+                    inquiry,
+                    portrait,
+                    asker,
+                    numbered,
+                } => {
+                    let mut card =
+                        asking::card(&self.desk, *session, inquiry, Shown::InPlace, window, cx)
+                            .asker(*portrait, asker.clone(), None);
+                    if *numbered {
+                        card = card.numbered();
+                    }
+                    cards.push(card.into_any_element());
                 }
-                cards.push(card.into_any_element());
+                RoomDecision::Session(session) => {
+                    if let Some(card) = entries::dialog(&self.desk, *session, window, cx) {
+                        cards.push(card.into_any_element());
+                    }
+                }
+                RoomDecision::Item(item) => {
+                    if let Some(card) =
+                        entries::decision(&self.desk, item, Shown::InList, window, cx)
+                    {
+                        cards.push(card.into_any_element());
+                    }
+                }
+                RoomDecision::Mission(mission) => {
+                    if let Some(card) = entries::mission(&self.desk, *mission, Shown::InList, cx) {
+                        cards.push(card.into_any_element());
+                    }
+                }
+                RoomDecision::Landing { session, detail } => {
+                    if let Some(mut card) = landing::changes(&self.desk, *session, cx) {
+                        if let Some(detail) = detail {
+                            card = card.detail(detail.clone());
+                        }
+                        cards.push(card.into_any_element());
+                    }
+                }
             }
         }
-
         cards
     }
 
     fn render_input_bar(
         &self,
-        workbench: &Workbench,
+        any_running: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let l = cx.language();
         let is_empty = self.words.read(cx).is_empty(cx);
-        let any_running = workbench
-            .missions
-            .iter()
-            .any(|m| m.space.project == Some(self.project) && m.is_at_work())
-            || workbench
-                .project_sessions(self.project)
-                .into_iter()
-                .any(|s| s.state.is_running());
 
         let add = icon_button("add", Icon::Add.regular(), l.add_files()).on_click(cx.listener(
             |this, _, window, cx| {
@@ -1248,34 +857,33 @@ impl Render for RoomView {
             .read(cx)
             .part::<MissionSettings>(MissionSettings::NAME)
             .duties;
-        let project_missions: Vec<&Mission> = workbench
-            .missions
-            .iter()
-            .filter(|m| m.space.project == Some(self.project))
-            .collect();
+        let room = {
+            let state = self.desk.read(cx);
+            let now = state.now();
+            ProjectRoom::of(
+                self.project,
+                &workbench,
+                |id| state.close_look(id).map(|c| c.read(cx).look()),
+                now,
+                l,
+            )
+        };
 
-        let (feed, roles, steps) = self.collect_feed_and_spectator(&workbench, l, cx);
-        let spectator = self.render_spectator_card(
-            &roles,
-            &steps,
-            &project_missions,
-            &own_duties,
-            &workbench,
-            cx,
-        );
+        let spectator = self.render_spectator_card(&room, &own_duties, &workbench, cx);
         let distance_from_end = self.scroll.max_offset().y + self.scroll.offset().y;
         let at_end = distance_from_end <= px(28.);
         let no_selection = !TextSelection::has_selection(window, cx);
-        if self.spectating && steps.len() != self.spectator_step_count {
+        let step_count = room.spectator_steps.len();
+        if self.spectating && step_count != self.spectator_step_count {
             let spectator_at_end = self.spectator_step_count == 0
                 || self.spectator_scroll.max_offset().y + self.spectator_scroll.offset().y
                     <= px(28.);
-            self.spectator_step_count = steps.len();
+            self.spectator_step_count = step_count;
             if spectator_at_end && no_selection {
                 self.spectator_scroll.scroll_to_bottom();
             }
         }
-        let sig = feed_tail_signature(&feed, spectator.is_some(), self.spectating);
+        let sig = room.feed_tail_signature(self.spectating);
         if sig != self.feed_signature {
             let is_first = self.feed_signature.0 == 0
                 && self.feed_signature.1.is_none()
@@ -1285,16 +893,17 @@ impl Render for RoomView {
                 self.scroll.scroll_to_bottom();
             }
         }
-        let decisions = self.render_inline_decisions(&workbench, window, cx);
+        let decisions = self.render_inline_decisions(&room.decisions, window, cx);
+        let any_running = room.any_running;
 
-        let mut rendered_feed: Vec<AnyElement> = Vec::with_capacity(feed.len() + 1);
-        for item in feed {
+        let mut rendered_feed: Vec<AnyElement> = Vec::with_capacity(room.feed.len() + 1);
+        for item in &room.feed {
             match item {
                 FeedItem::User { key, words, .. } => {
-                    rendered_feed.push(self.render_user_item(&key, &words, &workbench, cx));
+                    rendered_feed.push(self.render_user_item(key, words, &workbench, cx));
                 }
                 FeedItem::Reply(reply) => {
-                    rendered_feed.push(self.render_reply_item(&reply, &workbench, cx));
+                    rendered_feed.push(self.render_reply_item(reply, &workbench, cx));
                 }
                 FeedItem::Merged {
                     key,
@@ -1305,11 +914,11 @@ impl Render for RoomView {
                     ..
                 } => {
                     rendered_feed.push(self.render_merged_item(
-                        &key,
-                        session,
-                        &branch,
+                        key,
+                        *session,
+                        branch,
                         commit.as_deref(),
-                        &extent,
+                        extent,
                         cx,
                     ));
                 }
@@ -1383,107 +992,8 @@ impl Render for RoomView {
                     .px(pt(12.))
                     .pb(pt(12.))
                     .children(decision_stack)
-                    .child(self.render_input_bar(&workbench, cx)),
+                    .child(self.render_input_bar(any_running, cx)),
             )
             .into_any_element()
-    }
-}
-
-/// Aggregate status `Sign` of a project for the sidebar and room header.
-pub(crate) fn project_sign(
-    project: ProjectId,
-    workbench: &Workbench,
-    now: Timestamp,
-    l: Language,
-) -> Option<Sign> {
-    let mut best: Option<Sign> = None;
-    let rank = |sign: Sign| match sign {
-        Sign::NeedsYou => 4,
-        Sign::Failed => 3,
-        Sign::AtWork => 2,
-        Sign::Waiting => 1,
-        Sign::Done | Sign::Planned | Sign::Stopped | Sign::Unknown => 0,
-    };
-    let mut consider = |candidate: Option<Sign>| {
-        if let Some(c) = candidate
-            && best.is_none_or(|b| rank(c) > rank(b))
-        {
-            best = Some(c);
-        }
-    };
-    for session in workbench.project_sessions(project) {
-        consider(Sign::of(Presence::of(&session.state, now)));
-        if session.is_undecided()
-            || session
-                .landing
-                .as_ref()
-                .is_some_and(|ld| ld.hurdle.is_some())
-        {
-            consider(Some(Sign::NeedsYou));
-        }
-    }
-    for mission in workbench
-        .missions
-        .iter()
-        .filter(|m| m.space.project == Some(project) && !m.is_over())
-    {
-        consider(Some(MissionStands::of(mission, workbench, l).sign));
-    }
-    if workbench.project_proposals(project).next().is_some() {
-        consider(Some(Sign::NeedsYou));
-    }
-    for item in &workbench.items {
-        if item.owner.project == Some(project) && matches!(item.state(), ItemState::NeedsYou(_)) {
-            consider(Some(Sign::NeedsYou));
-        }
-    }
-    best
-}
-
-fn feed_tail_signature(
-    feed: &[FeedItem],
-    has_spectator: bool,
-    spectating: bool,
-) -> (usize, Option<String>, usize, bool, bool) {
-    let (last_key, last_len) = match feed.last() {
-        Some(FeedItem::User { key, words, .. }) => (Some(key.clone()), words.text.len()),
-        Some(FeedItem::Reply(reply)) => (Some(reply.key.clone()), reply.text.len()),
-        Some(FeedItem::Merged { key, commit, .. }) => {
-            (Some(key.clone()), commit.as_ref().map_or(0, String::len))
-        }
-        None => (None, 0),
-    };
-    (feed.len(), last_key, last_len, has_spectator, spectating)
-}
-
-fn is_front_stage(session: &Session, workbench: &Workbench) -> bool {
-    match session.role {
-        SessionRole::Direct | SessionRole::Home(_) => true,
-        SessionRole::Run { .. } => false,
-        SessionRole::Worker { .. } => workbench
-            .mission_of(session.id)
-            .and_then(|m| m.member(session.id))
-            .is_some_and(|member| member.duty == Duty::Lead),
-    }
-}
-
-fn truncate_line(line: &str, max_chars: usize) -> String {
-    let trimmed = line.trim();
-    let count = trimmed.chars().count();
-    if count <= max_chars {
-        trimmed.to_owned()
-    } else {
-        let prefix: String = trimmed.chars().take(max_chars).collect();
-        format!("{prefix}…")
-    }
-}
-
-fn summarize_act(act: &Act, workbench: &Workbench, l: Language) -> Option<String> {
-    match act {
-        Act::Began(id) => workbench
-            .mission(*id)
-            .map(|m| l.mission(m, workbench).to_string()),
-        Act::Created(id) => workbench.item(*id).map(|it| it.title.clone()),
-        _ => None,
     }
 }

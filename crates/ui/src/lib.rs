@@ -25,6 +25,7 @@ mod mission;
 mod photograph;
 mod picture;
 mod portrait;
+pub mod room;
 mod service_files;
 mod setup;
 mod sign;
