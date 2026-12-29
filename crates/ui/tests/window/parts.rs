@@ -268,7 +268,7 @@ async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppCon
     let mut user = User::of(english(), cx).await;
     let names = column(&mut user);
     assert_eq!(
-        &names[..14],
+        &names[..16],
         [
             "Fold the side column away",
             "Back to the sessions",
@@ -279,15 +279,17 @@ async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppCon
             "Automations",
             "Add a project",
             "shop-web",
+            "New session in shop-web",
             "Test four-byte emoji, Working, 4 min",
             "Review pull request 214, Working, 6 min",
             "Name the errors of the reader, Working, 9 min",
             "Name the errors of the writer, The agent gives no signal, 2 min",
             "Update the API docs, Waits for your approval, 3 min",
+            "Try out the new parser, Finished its turn, 3 h",
         ]
     );
     assert_eq!(
-        &names[14..],
+        &names[16..],
         [
             "stream-kit",
             "Let everybody pause",
@@ -306,14 +308,15 @@ async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppCon
     user.click("退出设置");
     let names = column(&mut user);
     assert_eq!(
-        names[3..9],
+        names[3..10],
         [
             "等你，2 件事等你决定",
             "总览",
             "消息",
             "自动化",
             "添加项目",
-            "shop-web"
+            "shop-web",
+            "在 shop-web 新建会话",
         ]
     );
 }
@@ -324,7 +327,7 @@ async fn picking_a_project_opens_its_room_and_lists_active_sessions_beneath_it(
 ) {
     let mut user = User::of(english(), cx).await;
     user.click_in("column", "shop-web");
-    assert_eq!(open(&mut user), ["shop-web"]);
+    assert!(user.sees("What is to be done"));
     assert_eq!(place(&mut user), None);
 
     user.click("Test four-byte emoji, Working, 4 min");
@@ -555,7 +558,7 @@ async fn a_narrow_window_puts_the_side_panel_and_the_column_over_the_session(
     assert!(!has_column(&mut user));
     user.click("Side column");
     user.click_in("column", "shop-web");
-    assert_eq!(open(&mut user), ["shop-web"]);
+    assert!(user.sees("What is to be done"));
     assert!(!has_column(&mut user), "it goes once something is picked");
 }
 
@@ -889,6 +892,9 @@ async fn a_first_start_leads_to_a_project_and_then_to_its_room(cx: &mut TestAppC
         ..Default::default()
     }));
     user.click_in("column", "shop-web");
+    assert!(user.sees("What is to be done"));
+    let shop = user.place_in("column", "shop-web");
+    user.click_at_holding(Modifiers::control(), shop);
     assert_eq!(open(&mut user), ["shop-web"]);
 }
 
@@ -1004,7 +1010,8 @@ async fn following_an_item_from_a_project_room_keeps_the_keyboard_in_the_session
         .unwrap()
         .asker = Some(id(100 + CELIA));
     let mut user = User::of(wb, cx).await;
-    user.click_in("column", "shop-web");
+    let shop = user.place_in("column", "shop-web");
+    user.click_at_holding(Modifiers::control(), shop);
     assert_eq!(part(&mut user), Some("stage"));
 
     // Even when F6 arrives before the newly opened side panel has painted its first frame, focus

@@ -342,3 +342,97 @@ async fn palette_finds_start_page_in_chinese(cx: &mut TestAppContext) {
     assert!(user.sees("要做的事"));
     assert!(user.sees("直连会话…"));
 }
+
+#[gpui_kit::test]
+async fn clicking_a_trusted_project_or_its_new_session_button_opens_start_preselected_and_ctrl_click_opens_room_beside(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::{Modifiers, MouseButton};
+
+    let mut workbench = sample::workbench(Language::EN);
+    workbench.projects[1].trusted = true;
+    let mut user = User::of(workbench, cx).await;
+    user.resize(1400., 900.);
+
+    // Start from an open session pane.
+    user.open("Review pull request 214");
+    assert!(!user.sees("What is to be done"));
+
+    // Normal click on a trusted project opens Start preselected to that project (never Room).
+    user.click_in("column", "stream-kit");
+    assert!(user.sees("What is to be done"));
+
+    // Opening Direct session… from Start inherits that preselected project.
+    user.click("Direct session…");
+    assert!(user.sees("Start the session"));
+    user.click("Start the session");
+    assert!(
+        matches!(
+            user.asked().last(),
+            Some(Command::Session(mia_domain::SessionCommand::Start(new))) if new.project == id(2)
+        ),
+        "expected Direct session… to preselect stream-kit: {:?}",
+        user.asked()
+    );
+
+    // Clicking another trusted project while already on Start switches the selected project at once
+    // and keeps keyboard focus in the wish field.
+    user.click_in("column", "shop-web");
+    assert!(user.sees("What is to be done"));
+    user.type_in(WISH);
+    user.press("enter");
+    assert_eq!(
+        user.asked().last(),
+        Some(
+            &ProjectCommand::Say {
+                project: id(1),
+                words: WISH.into(),
+            }
+            .into()
+        )
+    );
+
+    // Clicking the sibling new-session icon button right after a project's name also opens Start
+    // preselected to that project.
+    user.click_in("column", "New session in stream-kit");
+    assert!(user.sees("What is to be done"));
+    user.type_in(WISH);
+    user.press("enter");
+    assert_eq!(
+        user.asked().last(),
+        Some(
+            &ProjectCommand::Say {
+                project: id(2),
+                words: WISH.into(),
+            }
+            .into()
+        )
+    );
+
+    // Ctrl+click on a trusted project opens its unified Room beside the active pane.
+    let shop = user.place_in("column", "shop-web");
+    user.click_at_holding(Modifiers::control(), shop);
+    let panes: Vec<String> = user.see(|window| {
+        window
+            .within("stage")
+            .find_all_by_role(Role::Group)
+            .into_iter()
+            .filter(|it| {
+                it.path()
+                    .last()
+                    .is_some_and(|id| id.to_string().starts_with("pane"))
+            })
+            .filter_map(|it| it.label().map(str::to_owned))
+            .collect()
+    });
+    assert_eq!(panes, ["stream-kit", "shop-web"]);
+
+    // Right-clicking a trusted project row offers both New session and Open project room.
+    user.click_in("column", "New session in shop-web");
+    assert!(user.sees("What is to be done"));
+    let stream_kit = user.place_in("column", "stream-kit");
+    user.click_at(MouseButton::Right, stream_kit);
+    user.choose("Open project room");
+    assert!(!user.sees("What is to be done"));
+    assert!(user.sees("Ready in stream-kit"));
+}

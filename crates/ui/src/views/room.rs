@@ -1395,13 +1395,38 @@ impl Render for RoomView {
     }
 }
 
-/// All sessions working in or belonging to `project`, in creation/workbench order.
+fn belongs_to_project(session: &Session, project: ProjectId) -> bool {
+    match session.role {
+        SessionRole::Home(space) => space.project == Some(project),
+        _ => {
+            session.project == Some(project)
+                || session.space().and_then(|sp| sp.project) == Some(project)
+        }
+    }
+}
+
+/// All non-archived sessions working in or belonging to `project`, in creation/workbench order.
 pub(crate) fn project_sessions(project: ProjectId, workbench: &Workbench) -> Vec<&Session> {
     workbench
         .sessions
         .iter()
+        .filter(|s| !s.archived && belongs_to_project(s, project))
+        .collect()
+}
+
+/// Archived sessions belonging to `project` that are not part of an active or landed mission.
+pub(crate) fn archived_project_sessions(
+    project: ProjectId,
+    workbench: &Workbench,
+) -> Vec<&Session> {
+    workbench
+        .sessions
+        .iter()
         .filter(|s| {
-            s.project == Some(project) || s.space().and_then(|sp| sp.project) == Some(project)
+            s.archived
+                && belongs_to_project(s, project)
+                && workbench.mission_of(s.id).is_none()
+                && workbench.landed_mission(s.id).is_none()
         })
         .collect()
 }

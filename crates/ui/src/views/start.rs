@@ -59,7 +59,7 @@ struct Start {
 
 impl Start {
     fn new(desk: &Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let beginning = cx.new(|cx| Beginning::new(desk, window, cx));
+        let beginning = cx.new(|cx| Beginning::for_start(desk, window, cx));
         cx.observe(&beginning, |_, _, cx| cx.notify()).detach();
         let host = desk.read(cx).host().clone();
         let desk_mentions = desk.clone();
@@ -122,22 +122,24 @@ impl Start {
         start
     }
 
-    fn apply_start_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_start_project(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.desk.read(cx).has_start_project() {
-            return;
+            return false;
         }
         if let Some(project) = self.desk.update(cx, |desk, _| desk.take_start_project()) {
             (self.beginning).update(cx, |it, cx| it.select_project(project, window, cx));
+            return true;
         }
+        false
     }
 
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.apply_start_project(window, cx);
+        let picked_project = self.apply_start_project(window, cx);
         let showing = {
             let desk = self.desk.read(cx);
             desk.page() == Some(Page::Start) || (desk.page().is_none() && desk.shows_start())
         };
-        if showing && !self.was_showing && !window.has_active_dialog(cx) {
+        if showing && (!self.was_showing || picked_project) && !window.has_active_dialog(cx) {
             let focus = if self.is_brand_new(cx) && self.connects_elsewhere {
                 self.pairing_code.focus_handle(cx)
             } else {

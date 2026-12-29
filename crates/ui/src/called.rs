@@ -190,6 +190,7 @@ mod tests {
             portrait: Some(lead.portrait),
             position: Some("Tech lead".into()),
             template: Some("tech-lead".into()),
+            archived: false,
         };
         let mut wb = Workbench {
             bots: vec![lead],

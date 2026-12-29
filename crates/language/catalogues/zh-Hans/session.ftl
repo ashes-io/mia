@@ -58,4 +58,13 @@ has-to-be-a-number = 请填写数字
 has-to-be-between = 请填写{ $least }至{ $most }之间的数
 goes-up-in-steps = 从{ $least }开始，步长{ $step }
 
+session-actions = 会话操作
+archive-session = 归档会话
+unarchive-session = 取消归档
+session-is-archived = 此会话已归档。
+delete-session = 删除会话
+delete-session-question = 删除{ $name }？
+delete-session-loss = 其对话记录将被彻底删除。
+delete-session-with-worktree-loss = 其对话记录及工作树中未合并的改动将被彻底删除。
+
 # Tabs.

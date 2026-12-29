@@ -26,6 +26,8 @@ pub struct Beginning {
     known: Vec<(ProjectId, SharedString)>,
     /// Nothing while the user has not added any.
     project: Option<ProjectId>,
+    /// Whether changing `project` here updates `Desk::selected_start_project`.
+    syncs_start_project: bool,
     /// `None` while the user has chosen nothing.
     setup: Option<Setup>,
     is_beginning: bool,
@@ -33,6 +35,19 @@ pub struct Beginning {
 
 impl Beginning {
     pub fn new(desk: &Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(desk, false, window, cx)
+    }
+
+    pub fn for_start(desk: &Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(desk, true, window, cx)
+    }
+
+    fn build(
+        desk: &Entity<Desk>,
+        syncs_start_project: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe_in(desk, window, |this, _, window, cx| this.follow(window, cx))
             .detach();
         let agents = desk.read(cx).agents().clone();
@@ -41,6 +56,10 @@ impl Beginning {
         cx.subscribe(&projects, |this: &mut Self, _, event, cx| {
             let SelectEvent::Confirm(project) = event;
             this.project = *project;
+            if this.syncs_start_project {
+                this.desk
+                    .update(cx, |desk, cx| desk.set_selected_start_project(*project, cx));
+            }
             cx.notify();
         })
         .detach();
@@ -49,6 +68,7 @@ impl Beginning {
             projects,
             known: Vec::new(),
             project: None,
+            syncs_start_project,
             setup: None,
             is_beginning: false,
         };
@@ -59,29 +79,44 @@ impl Beginning {
     /// Offers the projects that there are now.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
-        let state = self.desk.read(cx);
-        let projects = &state.workbench().projects;
-        let name = |project: &Project| (project.id, project.name.clone().into());
-        let known: Vec<_> = projects.iter().map(name).collect();
-        if known == self.known {
-            return;
-        }
-        let is_there = |id: &ProjectId| projects.iter().any(|project| project.id == *id);
-        self.project = self.project.filter(is_there).or_else(|| {
-            // Whoever looks at a project most likely means the same one.
-            let current = state.current().and_then(|session| session.project);
-            let trusted = || projects.iter().find(|project| project.trusted);
-            let likely = || trusted().or(projects.first()).map(|project| project.id);
-            current.or_else(likely)
-        });
-        let at = projects.iter().position(|it| Some(it.id) == self.project);
-        let named = known.iter().map(|(id, name)| Named(*id, name.clone()));
-        let named = named.collect();
+        let (known, chosen, at, needs_sync) = {
+            let state = self.desk.read(cx);
+            let projects = &state.workbench().projects;
+            let name = |project: &Project| (project.id, project.name.clone().into());
+            let known: Vec<_> = projects.iter().map(name).collect();
+            if known == self.known {
+                return;
+            }
+            let is_there = |id: &ProjectId| projects.iter().any(|project| project.id == *id);
+            let chosen = self.project.filter(is_there).or_else(|| {
+                // Whoever looks at a project most likely means the same one.
+                let selected = state.selected_start_project().filter(is_there);
+                let current = state
+                    .current()
+                    .and_then(|session| session.project)
+                    .filter(is_there);
+                let trusted = || projects.iter().find(|project| project.trusted);
+                let likely = || trusted().or(projects.first()).map(|project| project.id);
+                selected.or(current).or_else(likely)
+            });
+            let at = projects.iter().position(|it| Some(it.id) == chosen);
+            let needs_sync = self.syncs_start_project && state.selected_start_project() != chosen;
+            (known, chosen, at, needs_sync)
+        };
+        self.project = chosen;
+        let named = known
+            .iter()
+            .map(|(id, name)| Named(*id, name.clone()))
+            .collect();
         self.projects.update(cx, |projects, cx| {
             projects.set_items(named, window, cx);
             projects.set_selected_index(at.map(IndexPath::new), window, cx);
         });
         self.known = known;
+        if needs_sync {
+            self.desk
+                .update(cx, |desk, cx| desk.set_selected_start_project(chosen, cx));
+        }
     }
 
     /// Selects `project` if it is currently known.
@@ -91,6 +126,7 @@ impl Beginning {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.follow(window, cx);
         let Some(at) = self.known.iter().position(|(id, _)| *id == project) else {
             return;
         };
@@ -98,6 +134,11 @@ impl Beginning {
         self.projects.update(cx, |projects, cx| {
             projects.set_selected_index(Some(IndexPath::new(at)), window, cx);
         });
+        if self.syncs_start_project {
+            self.desk.update(cx, |desk, cx| {
+                desk.set_selected_start_project(Some(project), cx);
+            });
+        }
         cx.notify();
     }
 
