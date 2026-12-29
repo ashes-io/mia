@@ -6,11 +6,11 @@ use std::{collections::BTreeMap, path::PathBuf};
 use jiff::Timestamp;
 use mia_browser::{Page, PageId};
 use mia_domain::{
-    AgentId, AutomationId, ChangedFile, Command, Event, Live, OptionValue, Picture, PictureId,
-    Secret, SessionId, Space, Trouble, any_path,
+    AgentId, AutomationId, ChangedFile, Command, Event, Live, Picture, PictureId, Secret,
+    SessionId, Space, Trouble, any_path,
 };
 use mia_engine::Position;
-use mia_models::{Helper, Model, Provider};
+use mia_models::Helper;
 use mia_terminal::Act;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -112,14 +112,6 @@ pub enum Ask {
         agent: AgentId,
         name: String,
     },
-    DeleteKey(Provider),
-    CheckKey(Provider),
-    ListModels(Provider),
-    TestModel {
-        provider: Provider,
-        model: Model,
-        options: BTreeMap<String, OptionValue>,
-    },
     Draft {
         helper: Helper,
         material: String,
@@ -198,7 +190,6 @@ const SECRET: u8 = 2;
 /// Whose secret is being handed to the service. The secret itself is never in JSON.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub enum GiveSecret {
-    ProviderKey(Provider),
     Variable { agent: AgentId, name: String },
 }
 

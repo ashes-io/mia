@@ -13,7 +13,7 @@ use gpui_kit::{component::ThemeMode, platform, test::TestQueryExt as _};
 use mia_ui::{Language, choose_language};
 
 /// What is called the same in every language, and what CLDR says and no catalogue.
-const NAMES: &str = "Mia mia English Cron Gemini AM PM Mon Tue Wed Thu Fri Sat Sun \
+const NAMES: &str = "Mia mia English Cron Google Gemini AM PM Mon Tue Wed Thu Fri Sat Sun \
                      Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec \
                      Monday Tuesday Wednesday Thursday Friday Saturday Sunday \
                      Ctrl Alt Shift Super Enter Escape Tab and k M";
@@ -47,10 +47,8 @@ fn all_that_is_open_changes_its_language() {
         include_str!("sample/exchanges.rs"),
         include_str!("sample/missions.rs"),
         include_str!("sample/mod.rs"),
-        include_str!("sample/models.rs"),
         include_str!("sample/pictures.rs"),
         include_str!("sample/talks.rs"),
-        include_str!("../../models/src/presets.rs"),
         // What an identity or habit prompt says when a bot is created stays in verbatim English.
         include_str!("../src/bot/templates.rs"),
         include_str!("../../domain/src/template.rs"),

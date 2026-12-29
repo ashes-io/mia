@@ -3,13 +3,13 @@
 use std::collections::BTreeSet;
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
-use mia_domain::{BotFile, BotId, Space};
+use mia_domain::{BotFile, BotId, Space, Workbench};
 
 use super::section;
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Surfaces as _, TextSize as _,
-    bot::{Files, show_instructions, spaces},
-    button, form_name, height, long_choice, problem_note, pt, radius, spoken,
+    bot::{Files, show_instructions},
+    button, form_name, height, problem_note, pt, radius, spoken,
     window::{desk::Desk, words::joined},
 };
 
@@ -55,10 +55,18 @@ pub struct BotFiles {
     space: Space,
     files: Entity<Files>,
     _changes: Subscription,
-    /// Whether the user can go from here to the memory in another space.
-    has_choice: bool,
+    /// Whether this view stands in the active session's side panel rather than on a profile page.
+    in_panel: bool,
     /// The topics of the memory that are shown in full.
     unfolded: BTreeSet<String>,
+}
+
+/// The project space of a bot when it belongs to one, or its projectless space otherwise.
+fn profile_space(bot: BotId, workbench: &Workbench) -> Space {
+    workbench
+        .spaces_of(bot)
+        .find(|space| space.project.is_some())
+        .unwrap_or_else(|| Space::without_project(bot))
 }
 
 impl BotFiles {
@@ -70,22 +78,29 @@ impl BotFiles {
             space,
             _changes: cx.observe(&files, |_, _, cx| cx.notify()),
             files,
-            has_choice: false,
+            in_panel: true,
             unfolded: BTreeSet::new(),
         }
     }
 
-    /// Those of all its spaces, of which the user picks one. They begin with what the bot has
-    /// noted for no project in particular.
-    pub fn of_all_spaces(bot: BotId, desk: &Entity<Desk>, cx: &mut Context<Self>) -> Self {
+    /// Those of a bot on its profile page: its project space when it works in a project, or its
+    /// projectless space otherwise.
+    pub fn for_profile(bot: BotId, desk: &Entity<Desk>, cx: &mut Context<Self>) -> Self {
+        let space = profile_space(bot, desk.read(cx).workbench());
         Self {
-            has_choice: true,
-            ..Self::new(Space::without_project(bot), desk, cx)
+            in_panel: false,
+            ..Self::new(space, desk, cx)
         }
     }
 
     /// Reads them again, because the bot writes them too.
     pub fn look(&mut self, cx: &mut Context<Self>) {
+        if !self.in_panel {
+            let wanted = profile_space(self.space.bot, self.desk.read(cx).workbench());
+            if wanted != self.space {
+                return self.go_to(wanted, cx);
+            }
+        }
         match self.desk.read(cx).workbench().has_space(self.space) {
             true => self.files.update(cx, Files::look),
             false => self.go_to(Space::without_project(self.space.bot), cx),
@@ -94,31 +109,10 @@ impl BotFiles {
 
     fn go_to(&mut self, space: Space, cx: &mut Context<Self>) {
         *self = Self {
-            has_choice: self.has_choice,
+            in_panel: self.in_panel,
             ..Self::new(space, &self.desk.clone(), cx)
         };
         cx.notify();
-    }
-
-    /// In which space the memory is, if the bot has several.
-    fn choice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let l = cx.language();
-        let workbench = self.desk.read(cx).workbench();
-        let spaces = spaces(self.space.bot, workbench);
-        let name = |space: &Space| -> SharedString {
-            let project = workbench.project_name(space.project);
-            project.map_or_else(|| l.no_project().into(), Into::into)
-        };
-        let names: Vec<_> = spaces.iter().map(name).collect();
-        let shown = name(&self.space);
-        let chosen = spaces.iter().position(|it| *it == self.space);
-        let this = cx.weak_entity();
-        (self.has_choice && spaces.len() > 1).then(|| {
-            let on_change = move |nth: usize, _: &mut Window, cx: &mut App| {
-                this.update(cx, |this, cx| this.go_to(spaces[nth], cx)).ok();
-            };
-            long_choice("space", shown, names, chosen, on_change, cx)
-        })
     }
 
     /// One of the two files that every bot has.
@@ -128,7 +122,6 @@ impl BotFiles {
         name: impl Into<SharedString>,
         about: &'static str,
         nothing: &'static str,
-        choice: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> Div {
         let holds = self.files.read(cx).holds(file, cx);
@@ -136,11 +129,7 @@ impl BotFiles {
             (files.buttons(file, cx), files.text(file, cx))
         });
         let is_shown = holds || text.is_none();
-        let buttons = div()
-            .h_flex()
-            .gap(pt(6.))
-            .children(choice)
-            .children(buttons);
+        let buttons = div().h_flex().gap(pt(6.)).children(buttons);
         section(name, about, Some(buttons), cx).children(text.map(|text| match is_shown {
             true => sheet(text, cx),
             false => sheet(text, cx).child(spoken(nothing).list().text_color(cx.palette().faint)),
@@ -222,7 +211,8 @@ fn sheet(text: Stateful<Div>, cx: &App) -> Stateful<Div> {
 impl Render for BotFiles {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
-        let active_session = (!self.has_choice)
+        let active_session = self
+            .in_panel
             .then(|| self.desk.read(cx).current().map(|session| session.id))
             .flatten();
         let instructions = active_session.map(|session| {
@@ -239,7 +229,6 @@ impl Render for BotFiles {
             l.identity(),
             l.what_an_identity_is(),
             l.nothing_yet(),
-            None,
             cx,
         );
         let project = self
@@ -247,14 +236,11 @@ impl Render for BotFiles {
             .read(cx)
             .workbench()
             .project_name(self.space.project);
-        let project = project.filter(|_| !self.has_choice);
-        let choice = self.choice(cx).map(IntoElement::into_any_element);
         let memory = self.file(
             &BotFile::Memory,
             joined([l.memory().to_owned()].into_iter().chain(project)),
             l.what_a_memory_is(),
             l.nothing_noted_yet(),
-            choice,
             cx,
         );
         let topics = self.topics(cx);

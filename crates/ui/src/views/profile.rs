@@ -1,5 +1,3 @@
-mod projects;
-
 use gpui_kit::{
     component::{
         StyledExt as _, WindowExt as _,
@@ -120,7 +118,7 @@ impl Profile {
             position,
             job,
             problem: None,
-            files: cx.new(|cx| BotFiles::of_all_spaces(id, desk, cx)),
+            files: cx.new(|cx| BotFiles::for_profile(id, desk, cx)),
         }
     }
 
@@ -461,7 +459,6 @@ impl Render for Profile {
             .px(pt(16.))
             .pb(pt(32.))
             .children(above)
-            .child(projects::projects(&bot, &self.desk, cx))
             .child(form_name(l.how_it_works(), None, cx))
             .child(form(lines.into_iter().chain([browser]), cx))
             .child(self.automations(cx))

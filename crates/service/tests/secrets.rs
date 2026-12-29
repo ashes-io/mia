@@ -6,7 +6,6 @@
 mod agent;
 
 use std::{
-    collections::BTreeMap,
     fs,
     io::{self, Read, Write},
     net::Shutdown,
@@ -24,19 +23,15 @@ use mia_browser::Browser;
 use mia_domain::*;
 use mia_engine::{Engine, MemoryKeyring, World};
 use mia_link::{Build, Called, Carrier, Windows, call_over};
-use mia_models::{Helper, KeySource, Model, Protocol, Provider, Proxy, Runner, Settings};
 use mia_service::Witness;
-use mock_api::{Answer, Failure, MockApi};
 use serde_json::json;
 use uuid::Uuid;
 
-const PROVIDER_SECRET_1: &str = "sk-QZQZ-provider-first-secret";
-const PROVIDER_SECRET_2: &str = "sk-RWRW-provider-second-secret";
 const AGENT_SECRET_1: &str = "tok-SXSX-agent-first-secret";
 const AGENT_SECRET_2: &str = "tok-TYTY-agent-second-secret";
 
-fn markers() -> [&'static str; 4] {
-    ["QZQZ", "RWRW", "SXSX", "TYTY"]
+fn markers() -> [&'static str; 2] {
+    ["SXSX", "TYTY"]
 }
 
 fn assert_clean(where_seen: &str, text: &str) {
@@ -176,78 +171,7 @@ fn a_secret_never_appears_in_what_a_window_the_debug_interface_the_database_or_t
     let first = workbench_stream.next_blocking().unwrap().unwrap();
     witness.sees(&first);
 
-    // 1. Provider secrets: entered, replaced, echoed back by a failing server, and used in drafts.
-    let mock = MockApi::start();
-    mock.offer([mock_api::Model::new("m-1")]);
-    let mut home = Provider::new(
-        Uuid::now_v7().into(),
-        "Home",
-        Protocol::OpenAiChat,
-        format!("{}/v1", mock.url()),
-    );
-    home.key = KeySource::Keyring;
-    home.proxy = Proxy::None;
-    home.retries = 0;
-    home.models = vec![Model::new("m-1")];
-    let mut model_settings = Settings::default();
-    model_settings.helpers.set(
-        Helper::Title,
-        Runner::Model {
-            provider: home.id,
-            model: "m-1".into(),
-            options: BTreeMap::new(),
-        },
-    );
-    model_settings.providers.push(home.clone());
-    window
-        .send(Command::Set {
-            name: Settings::NAME.into(),
-            value: serde_json::to_value(&model_settings).unwrap(),
-        })
-        .wait()
-        .unwrap();
-
-    window
-        .store_key(home.clone(), Secret::new(PROVIDER_SECRET_1))
-        .wait()
-        .unwrap()
-        .unwrap();
-    mock.plain.push(Failure::new(
-        401,
-        format!("Rejected key {PROVIDER_SECRET_1}"),
-    ));
-    let test_err = window
-        .test_model(
-            home.clone(),
-            Model::new("m-1"),
-            BTreeMap::new(),
-            Cancel::new(),
-        )
-        .wait()
-        .unwrap()
-        .unwrap_err();
-    assert_clean("test_model error", &format!("{test_err} {test_err:?}"));
-
-    window
-        .store_key(home.clone(), Secret::new(PROVIDER_SECRET_2))
-        .wait()
-        .unwrap()
-        .unwrap();
-    assert_eq!(window.check_key(home.clone()).wait().unwrap(), Ok(()));
-    let listed = window
-        .list_models(home.clone(), Cancel::new())
-        .wait()
-        .unwrap()
-        .unwrap();
-    assert_clean("listed models", &format!("{listed:?}"));
-    mock.plain.push(Answer::new().text("Clean title"));
-    let draft = window
-        .draft(Helper::Title, "Fix login".into())
-        .wait()
-        .unwrap();
-    assert_clean("draft", &format!("{draft:?}"));
-
-    // 2. Agent secret variables: entered, replaced, and used in a live session with listens_in.
+    // Agent secret variables: entered, replaced, and used in a live session with listens_in.
     let agent = AgentId(SCRIPTED.into());
     window
         .send(Command::Set {

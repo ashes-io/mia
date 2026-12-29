@@ -18,7 +18,7 @@ use std::{
 
 use jiff::Timestamp;
 use mia_browser::{Browser, Event, Events, PageId, Size, View};
-use mia_domain::{Cancel, Command, Refused, Secret, Trouble, Workbench};
+use mia_domain::{Command, Refused, Secret, Trouble, Workbench};
 use mia_engine::{Answer, Engine, Follower, News};
 use mia_terminal::{Relay, Terminal};
 use serde::Serialize;
@@ -450,9 +450,6 @@ impl Shared {
             return caller.errands.say(frame(number, &refused));
         };
         let errand = match give {
-            GiveSecret::ProviderKey(provider) => {
-                caller.once(number, engine.store_key(provider, secret))
-            }
             GiveSecret::Variable { agent, name } => {
                 caller.once(number, engine.store_variable(agent, name, secret))
             }
@@ -669,18 +666,6 @@ impl Caller {
             Ask::DeleteVariable { agent, name } => {
                 self.once(number, engine.delete_variable(agent, name))
             }
-            Ask::DeleteKey(provider) => self.once(number, engine.delete_key(provider)),
-            Ask::CheckKey(provider) => self.once(number, engine.check_key(provider)),
-            Ask::ListModels(provider) => {
-                self.cancellable(number, |cancel| engine.list_models(provider, cancel))
-            }
-            Ask::TestModel {
-                provider,
-                model,
-                options,
-            } => self.cancellable(number, |cancel| {
-                engine.test_model(provider, model, options, cancel)
-            }),
             Ask::Draft { helper, material } => self.once(number, engine.draft(helper, material)),
             Ask::DraftAboutChanges { worker, helper } => {
                 self.once(number, engine.draft_about_changes(worker, helper))
@@ -719,27 +704,6 @@ impl Caller {
                 }
             }
             voice.send(&answer(number, &outcome));
-        })
-    }
-
-    fn cancellable<T: Serialize + Send + 'static>(
-        &self,
-        number: Number,
-        ask: impl FnOnce(Cancel) -> Answer<T>,
-    ) -> Errand {
-        struct CancelOnDrop(Cancel);
-        impl Drop for CancelOnDrop {
-            fn drop(&mut self) {
-                self.0.cancel();
-            }
-        }
-        let cancel = Cancel::new();
-        let guard = CancelOnDrop(cancel.clone());
-        let it = ask(cancel);
-        let voice = self.voice.clone();
-        Box::pin(async move {
-            let _guard = guard;
-            voice.send(&answer(number, &it.get().await));
         })
     }
 

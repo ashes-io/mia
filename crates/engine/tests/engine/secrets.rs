@@ -1,13 +1,8 @@
-//! Secrets of agents and providers: kept in the keyring, effective at once, and written nowhere
-//! else.
-
-use std::collections::BTreeMap;
+//! Secret environment variables of agents: kept in the keyring, effective at once, and written
+//! nowhere else.
 
 use mia_domain::*;
-use mia_models::{
-    CallError, Helper, KeySource, Model, Protocol, Provider, Proxy, Runner, Settings,
-};
-use mock_api::{Answer, Failure, MockApi};
+use mia_models::Helper;
 use serde_json::json;
 
 use crate::{agent::*, bench::*};
@@ -86,123 +81,49 @@ fn a_secret_variable_is_entered_replaced_and_removed_and_counts_at_once() {
 }
 
 #[test]
-fn a_provider_key_is_entered_replaced_and_removed_and_revives_a_paused_helper_at_once() {
+fn entering_a_secret_variable_revives_a_paused_helper_at_once() {
     let bench = Bench::new();
-    let mock = MockApi::start();
-    mock.offer([mock_api::Model::new("m-1")]);
-    let mut home = Provider::new(
-        new_id(),
-        "Home",
-        Protocol::OpenAiChat,
-        format!("{}/v1", mock.url()),
-    );
-    home.key = KeySource::Keyring;
-    home.proxy = Proxy::None;
-    home.retries = 0;
-    home.models = vec![Model::new("m-1")];
-
-    let mut settings = Settings::default();
-    settings.helpers.set(
-        Helper::Title,
-        Runner::Model {
-            provider: home.id,
-            model: "m-1".into(),
-            options: BTreeMap::new(),
-        },
-    );
-    settings.providers.push(home.clone());
     bench.does(Command::Set {
-        name: Settings::NAME.into(),
-        value: serde_json::to_value(&settings).unwrap(),
+        name: AgentSettings::NAME.into(),
+        value: json!({
+            "default": SCRIPTED,
+            "agents": {SCRIPTED: {"environment": {"TOKEN": "Secret"}}}
+        }),
     });
 
-    assert_eq!(
-        bench.engine.check_key(home.clone()).wait().unwrap(),
-        Err(CallError::MissingKey)
-    );
-    // Without the key, the helper fails and pauses itself.
+    // Without the secret, the helper fails and pauses itself.
     let failed = bench
         .engine
-        .draft(Helper::Title, "Fix the login".into())
+        .draft(
+            Helper::CommitMessage,
+            "diff --git a/a.rs b/a.rs\n+fn a() {}".into(),
+        )
         .wait()
         .unwrap();
     assert!(failed.fallback.is_some());
 
-    // Entering the key makes both provider calls and the paused helper work at once.
+    // Entering the secret revives the paused helper at once without waiting for the pause to end.
     bench
         .engine
-        .store_key(home.clone(), Secret::new(KEY))
-        .wait()
-        .unwrap()
-        .unwrap();
-    assert_eq!(bench.engine.check_key(home.clone()).wait().unwrap(), Ok(()));
-    let listed = bench
-        .engine
-        .list_models(home.clone(), Cancel::new())
-        .wait()
-        .unwrap()
-        .unwrap();
-    assert_eq!(listed, [Model::new("m-1")]);
-    mock.plain.push(Answer::new().text("ok"));
-    bench
-        .engine
-        .test_model(
-            home.clone(),
-            Model::new("m-1"),
-            BTreeMap::new(),
-            Cancel::new(),
-        )
-        .wait()
-        .unwrap()
-        .unwrap();
-    mock.plain.push(Answer::new().text("Mend the login"));
-    let written = bench
-        .engine
-        .draft(Helper::Title, "Fix the login".into())
+        .store_variable(AgentId(SCRIPTED.into()), "TOKEN".into(), Secret::new(KEY))
         .wait()
         .unwrap();
-    assert_eq!((&*written.text, written.fallback), ("Mend the login", None));
-
-    // Replacing a refused key under the same provider revives the helper at once without changing
-    // settings.
-    mock.plain.push(Failure::new(401, "Wrong key"));
-    let refused = bench
-        .engine
-        .draft(Helper::Title, "Fix the login".into())
-        .wait()
-        .unwrap();
-    assert!(refused.fallback.is_some());
-    bench
-        .engine
-        .store_key(home.clone(), Secret::new(NEXT_KEY))
-        .wait()
-        .unwrap()
-        .unwrap();
-    mock.plain.push(Answer::new().text("Fresh title"));
-    let revived = bench
-        .engine
-        .draft(Helper::Title, "Fix the login".into())
-        .wait()
-        .unwrap();
-    assert_eq!((&*revived.text, revived.fallback), ("Fresh title", None));
-    let last = mock.plain.requests().pop().unwrap();
-    assert_eq!(
-        last.http.headers["authorization"],
-        format!("Bearer {NEXT_KEY}")
+    let pending = bench.engine.draft(
+        Helper::CommitMessage,
+        "diff --git a/a.rs b/a.rs\n+fn a() {}".into(),
     );
-
-    bench
-        .engine
-        .delete_key(home.clone())
-        .wait()
-        .unwrap()
-        .unwrap();
+    let writer = bench.stage.enter();
+    assert_eq!(writer.environment, [("TOKEN".to_owned(), KEY.to_owned())]);
+    writer.begins();
+    writer.says("Add helper function");
+    writer.ends(Outcome::Completed);
+    writer.leaves();
+    let written = pending.wait().unwrap();
     assert_eq!(
-        bench.engine.check_key(home).wait().unwrap(),
-        Err(CallError::MissingKey)
+        (&*written.text, written.fallback),
+        ("Add helper function", None)
     );
     assert!(!bench.has_written("QZQZ"));
-    assert!(!bench.has_written("RWRW"));
 }
 
 #[test]
@@ -214,13 +135,6 @@ fn a_locked_or_missing_keyring_refuses_every_secret_and_reveals_none() {
         name: AgentSettings::NAME.into(),
         value: json!({"agents": {SCRIPTED: {"environment": variables}}}),
     });
-    let mut home = Provider::new(
-        new_id(),
-        "Home",
-        Protocol::OpenAiChat,
-        "https://api.example.com/v1",
-    );
-    home.key = KeySource::Keyring;
 
     for make_unavailable in [
         |keyring: &mia_engine::MemoryKeyring| keyring.lock(),
@@ -242,31 +156,6 @@ fn a_locked_or_missing_keyring_refuses_every_secret_and_reveals_none() {
             .wait()
             .unwrap_err();
         assert!(matches!(del_var_err, Refused::Keyring(_)));
-
-        let key_err = bench
-            .engine
-            .store_key(home.clone(), Secret::new(KEY))
-            .wait()
-            .unwrap()
-            .unwrap_err();
-        assert!(matches!(key_err, CallError::Keyring(_)), "{key_err:?}");
-        assert!(!reveals_any(&format!("{key_err} {key_err:?}")));
-
-        let check_err = bench
-            .engine
-            .check_key(home.clone())
-            .wait()
-            .unwrap()
-            .unwrap_err();
-        assert!(matches!(check_err, CallError::Keyring(_)));
-
-        let del_key_err = bench
-            .engine
-            .delete_key(home.clone())
-            .wait()
-            .unwrap()
-            .unwrap_err();
-        assert!(matches!(del_key_err, CallError::Keyring(_)));
 
         let found_err = bench.engine.find(agent.clone()).wait().unwrap_err();
         assert!(

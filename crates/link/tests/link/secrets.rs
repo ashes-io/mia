@@ -2,7 +2,6 @@
 //! is paired and the line is encrypted.
 
 use std::{
-    collections::BTreeMap,
     io::{self, Read, Write},
     net::Shutdown,
     os::unix::net::UnixStream,
@@ -12,14 +11,11 @@ use std::{
 
 use mia_domain::*;
 use mia_link::{Called, Carrier, Service, call_over};
-use mia_models::{CallError, KeySource, Model, Protocol, Provider, Proxy};
-use mock_api::{Answer, MockApi};
 use serde_json::json;
 use tungstenite::Message;
 
 use crate::{
     agent::{PATIENCE, SCRIPTED},
-    bench::new_id,
     house::{House, build, frame},
 };
 
@@ -97,69 +93,11 @@ fn remote_window(house: &House, paired_and_encrypted: bool) -> (Service, Recorde
     (window, to_service, to_window)
 }
 
-fn provider_for(mock: &MockApi) -> Provider {
-    let mut provider = Provider::new(
-        new_id(),
-        "Home",
-        Protocol::OpenAiChat,
-        format!("{}/v1", mock.url()),
-    );
-    provider.key = KeySource::Keyring;
-    provider.proxy = Proxy::None;
-    provider.retries = 0;
-    provider
-}
-
 #[test]
 fn a_window_enters_replaces_and_removes_secrets_and_never_receives_one_back() {
     let house = House::new();
     let (window, _to_service, to_window) = remote_window(&house, true);
-    let mock = MockApi::start();
-    mock.offer([mock_api::Model::new("m-1")]);
-    let home = provider_for(&mock);
 
-    assert_eq!(
-        window.check_key(home.clone()).wait().unwrap(),
-        Err(CallError::MissingKey)
-    );
-    window
-        .store_key(home.clone(), Secret::new(KEY))
-        .wait()
-        .unwrap()
-        .unwrap();
-    assert_eq!(window.check_key(home.clone()).wait().unwrap(), Ok(()));
-    window
-        .store_key(home.clone(), Secret::new(NEXT_KEY))
-        .wait()
-        .unwrap()
-        .unwrap();
-    let models = window
-        .list_models(home.clone(), Cancel::new())
-        .wait()
-        .unwrap()
-        .unwrap();
-    assert_eq!(models, [Model::new("m-1")]);
-    mock.plain.push(Answer::new().text("ok"));
-    window
-        .test_model(
-            home.clone(),
-            Model::new("m-1"),
-            BTreeMap::new(),
-            Cancel::new(),
-        )
-        .wait()
-        .unwrap()
-        .unwrap();
-    let sent = &mock.plain.requests().pop().unwrap().http.headers["authorization"];
-    assert_eq!(sent, &format!("Bearer {NEXT_KEY}"));
-
-    window.delete_key(home.clone()).wait().unwrap().unwrap();
-    assert_eq!(
-        window.check_key(home.clone()).wait().unwrap(),
-        Err(CallError::MissingKey)
-    );
-
-    // Agent secret variables, and locked / missing keyring errors over the link.
     let agent = AgentId(SCRIPTED.into());
     window
         .send(Command::Set {
@@ -168,15 +106,24 @@ fn a_window_enters_replaces_and_removes_secrets_and_never_receives_one_back() {
         })
         .wait()
         .unwrap();
+    assert_eq!(
+        window.find(agent.clone()).wait(),
+        Err(Refused::Agent(Obstacle::NoSecret("TOKEN".into())))
+    );
+
     window
         .store_variable(agent.clone(), "TOKEN".into(), Secret::new(KEY))
         .wait()
         .unwrap();
     assert!(window.find(agent.clone()).wait().is_ok());
 
+    window
+        .store_variable(agent.clone(), "TOKEN".into(), Secret::new(NEXT_KEY))
+        .wait()
+        .unwrap();
+    assert!(window.find(agent.clone()).wait().is_ok());
+
     house.bench.keyring.lock();
-    let locked = window.check_key(home.clone()).wait().unwrap().unwrap_err();
-    assert!(matches!(locked, CallError::Keyring(_)), "{locked:?}");
     let refused = window
         .store_variable(agent.clone(), "TOKEN".into(), Secret::new(NEXT_KEY))
         .wait()
@@ -201,14 +148,12 @@ fn a_window_enters_replaces_and_removes_secrets_and_never_receives_one_back() {
 fn another_computer_without_pairing_and_encryption_cannot_send_a_secret() {
     let house = House::new();
     let (window, to_service, _to_window) = remote_window(&house, false);
-    let mock = MockApi::start();
-    let home = provider_for(&mock);
     let agent = AgentId(SCRIPTED.into());
+    house.bench.does(Command::Set {
+        name: AgentSettings::NAME.into(),
+        value: json!({"agents": {SCRIPTED: {"environment": {"TOKEN": "Secret"}}}}),
+    });
 
-    assert_eq!(
-        window.store_key(home.clone(), Secret::new(KEY)).wait(),
-        Err(Refused::NotEncrypted)
-    );
     assert_eq!(
         window
             .store_variable(agent.clone(), "TOKEN".into(), Secret::new(KEY))
@@ -251,23 +196,7 @@ fn another_computer_without_pairing_and_encryption_cannot_send_a_secret() {
 
     // The keyring still has nothing.
     assert_eq!(
-        house.window().check_key(home).wait().unwrap(),
-        Err(CallError::MissingKey)
+        house.window().find(agent).wait(),
+        Err(Refused::Agent(Obstacle::NoSecret("TOKEN".into())))
     );
-}
-
-#[test]
-fn stopping_a_provider_call_on_a_window_cancels_it_at_once() {
-    let house = House::new();
-    let window = house.window();
-    let mock = MockApi::start();
-    let mut home = provider_for(&mock);
-    home.key = KeySource::None;
-    mock.plain.push(Answer::new().hold("never").text("ok"));
-
-    let cancel = Cancel::new();
-    let call = window.test_model(home, Model::new("m-1"), BTreeMap::new(), cancel.clone());
-    mock.plain.wait_for(1);
-    cancel.cancel();
-    assert_eq!(call.wait(), Ok(Err(CallError::Cancelled)));
 }

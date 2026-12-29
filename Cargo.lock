@@ -5513,7 +5513,6 @@ dependencies = [
  "mia-keyring",
  "mia-models",
  "mia-terminal",
- "mock-api",
  "qoi",
  "ring",
  "rustix",
@@ -5534,17 +5533,9 @@ name = "mia-models"
 version = "0.0.5"
 dependencies = [
  "jiff 1.1.1",
- "log",
  "mia-domain",
- "mia-store",
- "mock-api",
- "percent-encoding",
  "serde",
- "serde_json",
- "tempfile",
  "thiserror 2.0.24",
- "ureq",
- "uuid",
 ]
 
 [[package]]
@@ -5569,10 +5560,8 @@ dependencies = [
  "mia-engine",
  "mia-language",
  "mia-link",
- "mia-models",
  "mia-store",
  "mia-terminal",
- "mock-api",
  "resvg",
  "rustix",
  "serde",
