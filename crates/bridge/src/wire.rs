@@ -3,13 +3,17 @@
 use std::{
     io::{BufRead as _, BufReader, Read as _, Write as _},
     net::Shutdown,
-    os::unix::net::UnixStream,
     sync::{Mutex, PoisonError},
 };
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::HookInput;
+
+#[cfg(unix)]
+pub(crate) type Stream = std::os::unix::net::UnixStream;
+#[cfg(windows)]
+pub(crate) type Stream = std::net::TcpStream;
 
 /// Where a program finds mia and its session's token.
 pub const SOCKET: &str = "MIA_SOCKET";
@@ -38,10 +42,10 @@ pub struct Welcome;
 const LINE_LIMIT: u64 = 32 << 20;
 
 /// The receiving half of a connection.
-pub struct Lines(BufReader<UnixStream>);
+pub struct Lines(BufReader<Stream>);
 
 impl Lines {
-    pub fn new(stream: UnixStream) -> Self {
+    pub fn new(stream: Stream) -> Self {
         Self(BufReader::new(stream))
     }
 
@@ -61,19 +65,19 @@ impl Lines {
     }
 
     /// Everything after the lines read so far.
-    pub fn into_rest(self) -> BufReader<UnixStream> {
+    pub fn into_rest(self) -> BufReader<Stream> {
         self.0
     }
 }
 
 /// The sending half of a connection.
 pub struct Sender {
-    stream: UnixStream,
+    stream: Stream,
     writing: Mutex<()>,
 }
 
 impl Sender {
-    pub fn new(stream: UnixStream) -> Self {
+    pub fn new(stream: Stream) -> Self {
         Self {
             stream,
             writing: Mutex::new(()),

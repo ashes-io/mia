@@ -1,6 +1,6 @@
 use std::{
     collections::HashSet,
-    fs::{self, File},
+    fs,
     io::{self, Write as _},
     path::{Path, PathBuf},
 };
@@ -8,7 +8,7 @@ use std::{
 use mia_domain::{Picture, PictureId, PictureKind};
 use tempfile::NamedTempFile;
 
-use crate::space_folder::create_folder;
+use crate::space_folder::{create_folder, sync_folder};
 
 /// The file of a picture that was kept in this folder. `None` if it is no longer there.
 pub fn find_picture(folder: &Path, id: PictureId) -> Option<PathBuf> {
@@ -33,7 +33,7 @@ pub fn keep_picture(folder: &Path, id: PictureId, picture: &Picture) -> io::Resu
     match file.persist_noclobber(&path) {
         Ok(_) => {
             // The new name is on the disk only once its folder is.
-            File::open(folder)?.sync_all()?;
+            sync_folder(folder)?;
             Ok(path)
         }
         Err(error)
@@ -75,7 +75,7 @@ pub fn share_pictures(files: HashSet<PathBuf>, folder: &Path) -> io::Result<()> 
     }
     // Their new names are on the disk only once the folder is.
     if added {
-        File::open(folder)?.sync_all()?;
+        sync_folder(folder)?;
     }
     Ok(())
 }

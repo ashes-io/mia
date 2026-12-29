@@ -2,8 +2,6 @@
 
 mod common;
 
-use std::{env, os::unix::fs::symlink, path::PathBuf};
-
 use common::{
     User,
     github::{Server, checks},
@@ -192,18 +190,23 @@ fn nothing_is_pushed_if_no_pull_request_can_follow() {
     let said = "`gh pr list` failed: HTTP 502";
     assert!(broken.to_string().starts_with(said), "{broken}");
 
-    // Only git is installed.
-    let programs = user.folder.join("bin");
-    std::fs::create_dir(&programs).unwrap();
-    let path = env::var_os("PATH").unwrap();
-    let git: PathBuf = env::split_paths(&path)
-        .map(|folder| folder.join("git"))
-        .find(|git| git.exists())
-        .unwrap();
-    symlink(git, programs.join("git")).unwrap();
-    let missing = refuse(vec![
-        ("PATH".into(), programs.into()),
-        ("HOME".into(), user.folder.clone().into()),
-    ]);
-    assert!(matches!(missing, Error::NotInstalled("gh")), "{missing:?}");
+    #[cfg(unix)]
+    {
+        use std::{env, os::unix::fs::symlink, path::PathBuf};
+
+        // Only git is installed.
+        let programs = user.folder.join("bin");
+        std::fs::create_dir(&programs).unwrap();
+        let path = env::var_os("PATH").unwrap();
+        let git: PathBuf = env::split_paths(&path)
+            .map(|folder| folder.join("git"))
+            .find(|git| git.exists())
+            .unwrap();
+        symlink(git, programs.join("git")).unwrap();
+        let missing = refuse(vec![
+            ("PATH".into(), programs.into()),
+            ("HOME".into(), user.folder.clone().into()),
+        ]);
+        assert!(matches!(missing, Error::NotInstalled("gh")), "{missing:?}");
+    }
 }

@@ -4,7 +4,6 @@ use std::{
     env,
     io::{self, BufRead, BufReader, Read, Write},
     net::Shutdown,
-    os::unix::net::UnixStream,
     path::PathBuf,
     process::ExitCode,
     sync::{Arc, Mutex, PoisonError, mpsc},
@@ -16,7 +15,7 @@ use crate::{
     HookInput, HookOutput,
     debugging::Debugger,
     mcp::serve,
-    wire::{Hello, Lines, Purpose, SOCKET, Sender, TOKEN, Welcome},
+    wire::{Hello, Lines, Purpose, SOCKET, Sender, Stream, TOKEN, Welcome},
 };
 
 /// How long an agent is held up at most when mia does not answer.
@@ -59,7 +58,7 @@ pub fn debug_with(
     input: impl Read + Send + 'static,
     output: impl Write,
 ) -> ExitCode {
-    let Ok((client, server)) = UnixStream::pair() else {
+    let Ok((client, server)) = stream_pair() else {
         return ExitCode::FAILURE;
     };
     thread::spawn(move || {
@@ -112,7 +111,7 @@ pub fn debug(folders: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static) -> Exit
 
 /// Passes on what the client and the server say, until either of them leaves.
 fn relay(
-    mut server: BufReader<UnixStream>,
+    mut server: BufReader<Stream>,
     input: impl Read + Send + 'static,
     output: impl Write,
 ) -> ExitCode {
@@ -207,7 +206,7 @@ fn call_hook(
     result.flatten()
 }
 
-fn close_opened(opened: &Mutex<Option<UnixStream>>) {
+fn close_opened(opened: &Mutex<Option<Stream>>) {
     let guard = opened.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(stream) = guard.as_ref() {
         let _ = stream.shutdown(Shutdown::Both);
@@ -218,14 +217,54 @@ fn say_to(
     socket: &str,
     token: String,
     purpose: Purpose,
-    opened: &Mutex<Option<UnixStream>>,
+    opened: &Mutex<Option<Stream>>,
 ) -> Option<Lines> {
-    let stream = UnixStream::connect(socket).ok()?;
+    let stream = connect_socket(socket)?;
     *opened.lock().unwrap_or_else(PoisonError::into_inner) = stream.try_clone().ok();
     let mut lines = Lines::new(stream.try_clone().ok()?);
     Sender::new(stream).send(&Hello { token, purpose });
     lines.receive::<Welcome>()?;
     Some(lines)
+}
+
+#[cfg(unix)]
+fn stream_pair() -> io::Result<(Stream, Stream)> {
+    std::os::unix::net::UnixStream::pair()
+}
+
+#[cfg(windows)]
+fn stream_pair() -> io::Result<(Stream, Stream)> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let address = listener.local_addr()?;
+    let client = std::net::TcpStream::connect(address)?;
+    let (server, peer) = listener.accept()?;
+    if peer != client.local_addr()? {
+        return Err(io::ErrorKind::ConnectionAborted.into());
+    }
+    client.set_nodelay(true)?;
+    server.set_nodelay(true)?;
+    Ok((client, server))
+}
+
+#[cfg(unix)]
+fn connect_socket(socket: &str) -> Option<Stream> {
+    std::os::unix::net::UnixStream::connect(socket).ok()
+}
+
+#[cfg(windows)]
+fn connect_socket(socket: &str) -> Option<Stream> {
+    let address: std::net::SocketAddr = match socket.parse() {
+        Ok(address) => address,
+        Err(_) => std::fs::read_to_string(socket)
+            .ok()?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()?,
+    };
+    let stream = std::net::TcpStream::connect_timeout(&address, LIMIT).ok()?;
+    let _ = stream.set_nodelay(true);
+    Some(stream)
 }
 
 fn env_access() -> Vec<(&'static str, String)> {

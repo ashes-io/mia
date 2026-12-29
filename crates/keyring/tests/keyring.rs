@@ -1,8 +1,10 @@
 //! Both the system's keyring and the stand-in follow the same rules.
 
+#[cfg(unix)]
 #[path = "../../models/tests/common/desktop.rs"]
 mod desktop;
 
+#[cfg(unix)]
 use desktop::Desktop;
 use mia_domain::{AgentId, DeviceId, ProviderId, Secret};
 use mia_keyring::{Keyring, MemoryKeyring, Place, SystemKeyring};
@@ -96,6 +98,7 @@ fn the_stand_in_keyring_keeps_replaces_removes_and_fails_like_the_real_one() {
     check_unavailable(&keyring);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_system_keyring_keeps_replaces_and_removes_secrets() {
     let printed = Desktop::start().run("use_the_system_keyring");
@@ -108,6 +111,7 @@ fn use_the_system_keyring() {
     check_available(&SystemKeyring);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_locked_or_missing_system_keyring_says_so_without_revealing_anything() {
     let mut desktop = Desktop::locked();
@@ -118,6 +122,7 @@ fn a_locked_or_missing_system_keyring_says_so_without_revealing_anything() {
     assert!(!printed.contains("QZQZ"), "{printed}");
 }
 
+#[cfg(unix)]
 #[test]
 #[ignore = "started by another test"]
 fn miss_the_system_keyring() {

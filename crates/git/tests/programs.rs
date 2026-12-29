@@ -2,18 +2,22 @@
 
 mod common;
 
+use std::fs;
+#[cfg(unix)]
 use std::{
-    fs,
     path::Path,
     thread::{self, sleep},
     time::{Duration, Instant},
 };
 
-use common::{User, paths, project, read, session, write};
+use common::{User, paths, read, write};
+#[cfg(unix)]
+use common::{project, session};
 use mia_domain::{Cancel, Loss};
 use mia_git::{Error, Git};
 
 /// Waits until a script has written its process id, and returns that.
+#[cfg(unix)]
 fn started(trace: &Path) -> String {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -25,12 +29,14 @@ fn started(trace: &Path) -> String {
     }
 }
 
+#[cfg(unix)]
 fn is_running(process: &str) -> bool {
     let stat = fs::read_to_string(format!("/proc/{process}/stat")).unwrap_or_default();
     stat.rsplit_once(')')
         .is_some_and(|(_, rest)| !rest.starts_with(" Z"))
 }
 
+#[cfg(unix)]
 #[test]
 fn a_canceled_worktree_leaves_nothing_behind() {
     let user = User::new();
@@ -96,6 +102,7 @@ fn only_a_commit_runs_hooks() {
     silent();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_a_hook_leaves_behind_holds_nobody_up() {
     let user = User::new();

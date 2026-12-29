@@ -1,10 +1,14 @@
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
-    fs::{self, DirBuilder, File},
+    fs,
     io::{self, Write as _},
-    os::unix::fs::DirBuilderExt as _,
     path::{Path, PathBuf},
+};
+#[cfg(unix)]
+use std::{
+    fs::{DirBuilder, File},
+    os::unix::fs::DirBuilderExt as _,
 };
 
 use jiff::Timestamp;
@@ -107,7 +111,7 @@ impl SpaceFolder {
         new.as_file().sync_all()?;
         new.persist(&path).map_err(|error| error.error)?;
         // The new name is on the disk only once its folder is.
-        File::open(folder)?.sync_all()?;
+        sync_folder(folder)?;
         Ok(())
     }
 
@@ -150,6 +154,23 @@ fn is_topic(name: &str) -> bool {
 }
 
 /// Creates a folder, and those around it, for the user alone.
+#[cfg(unix)]
 pub fn create_folder(path: &Path) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(path)
+}
+
+/// Creates a folder, and those around it.
+#[cfg(windows)]
+pub fn create_folder(path: &Path) -> io::Result<()> {
+    fs::create_dir_all(path)
+}
+
+#[cfg(unix)]
+pub(crate) fn sync_folder(folder: &Path) -> io::Result<()> {
+    File::open(folder)?.sync_all()
+}
+
+#[cfg(windows)]
+pub(crate) fn sync_folder(_folder: &Path) -> io::Result<()> {
+    Ok(())
 }

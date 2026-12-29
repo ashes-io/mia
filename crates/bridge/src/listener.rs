@@ -1,10 +1,5 @@
 use std::{
-    fs::{self, DirBuilder, Permissions},
-    io,
-    os::unix::{
-        fs::{DirBuilderExt as _, PermissionsExt as _},
-        net::{UnixListener, UnixStream},
-    },
+    fs, io,
     path::Path,
     sync::{
         Arc,
@@ -13,14 +8,40 @@ use std::{
     thread,
     time::Duration,
 };
+#[cfg(unix)]
+use std::{
+    fs::{DirBuilder, Permissions},
+    os::unix::{
+        fs::{DirBuilderExt as _, PermissionsExt as _},
+        net::{UnixListener, UnixStream},
+    },
+};
+#[cfg(windows)]
+use std::{
+    net::{SocketAddr, TcpListener, TcpStream},
+    path::PathBuf,
+};
+
+use crate::wire::Stream;
 
 /// A socket that only the user's own programs can reach. Dropping it takes the socket away; those
 /// who are connected stay so.
+#[cfg(unix)]
 pub struct Listener {
     address: String,
     closed: Arc<AtomicBool>,
 }
 
+/// A loopback listener recorded in a file of the user's folder. Dropping it takes the file away;
+/// those who are connected stay so.
+#[cfg(windows)]
+pub struct Listener {
+    file: PathBuf,
+    address: String,
+    closed: Arc<AtomicBool>,
+}
+
+#[cfg(unix)]
 impl Listener {
     /// Listens at `name` in `folder`, which is created if needed and closed to other users.
     /// Fails with [`io::ErrorKind::AddrInUse`] if somebody listens there.
@@ -29,7 +50,7 @@ impl Listener {
     pub fn open(
         folder: &Path,
         name: &str,
-        serve: impl Fn(UnixStream) + Send + Sync + 'static,
+        serve: impl Fn(Stream) + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let folder = std::path::absolute(folder)?;
         DirBuilder::new()
@@ -68,6 +89,7 @@ impl Listener {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Listener {
     fn drop(&mut self) {
         self.closed.store(true, Ordering::Release);
@@ -77,9 +99,10 @@ impl Drop for Listener {
     }
 }
 
+#[cfg(unix)]
 fn accept<F>(listener: &UnixListener, closed: &AtomicBool, serve: &Arc<F>)
 where
-    F: Fn(UnixStream) + Send + Sync + 'static,
+    F: Fn(Stream) + Send + Sync + 'static,
 {
     for stream in listener.incoming() {
         if closed.load(Ordering::Acquire) {
@@ -87,6 +110,119 @@ where
         }
         let serve = serve.clone();
         let served = stream.and_then(|stream| {
+            thread::Builder::new()
+                .name("caller".into())
+                .spawn(move || serve(stream))
+        });
+        if served.is_err() {
+            // Out of files or threads. Trying again at once would only spin.
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Listener {
+    /// Listens on loopback and records its address at `name` in `folder`.
+    /// Fails with [`io::ErrorKind::AddrInUse`] if somebody already listens at the recorded port.
+    pub fn open(
+        folder: &Path,
+        name: &str,
+        serve: impl Fn(Stream) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        Self::open_recorded(folder, name, None, serve)
+    }
+
+    /// Like [`open`](Self::open), and records `secret` beside the address in `name`.
+    pub fn open_with_secret(
+        folder: &Path,
+        name: &str,
+        secret: &str,
+        serve: impl Fn(Stream) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        Self::open_recorded(folder, name, Some(secret), serve)
+    }
+
+    fn open_recorded(
+        folder: &Path,
+        name: &str,
+        secret: Option<&str>,
+        serve: impl Fn(Stream) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let folder = std::path::absolute(folder)?;
+        fs::create_dir_all(&folder)?;
+        let file = folder.join(name);
+        if is_open(&file) {
+            return Err(io::ErrorKind::AddrInUse.into());
+        }
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        let address = listener.local_addr()?.to_string();
+        let record = match secret {
+            Some(secret) => format!("{address} {secret}"),
+            None => address.clone(),
+        };
+        fs::write(&file, record)?;
+
+        let closed = Arc::new(AtomicBool::new(false));
+        thread::Builder::new().name(name.into()).spawn({
+            let closed = closed.clone();
+            move || accept(&listener, &closed, &Arc::new(serve))
+        })?;
+        Ok(Self {
+            file,
+            address,
+            closed,
+        })
+    }
+
+    /// Where programs connect.
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Listener {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::Release);
+        // Wakes the listening thread, which then sees that it is over.
+        let _ = TcpStream::connect(&self.address);
+        if fs::read_to_string(&self.file)
+            .ok()
+            .is_some_and(|text| text.starts_with(&self.address))
+        {
+            let _ = fs::remove_file(&self.file);
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn is_open(file: &Path) -> bool {
+    let Ok(recorded) = fs::read_to_string(file) else {
+        return false;
+    };
+    let Some(Ok(address)) = recorded
+        .split_whitespace()
+        .next()
+        .map(str::parse::<SocketAddr>)
+    else {
+        return false;
+    };
+    TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_ok()
+}
+
+#[cfg(windows)]
+fn accept<F>(listener: &TcpListener, closed: &AtomicBool, serve: &Arc<F>)
+where
+    F: Fn(Stream) + Send + Sync + 'static,
+{
+    for stream in listener.incoming() {
+        if closed.load(Ordering::Acquire) {
+            return;
+        }
+        let serve = serve.clone();
+        let served = stream.and_then(|stream| {
+            let _ = stream.set_nodelay(true);
             thread::Builder::new()
                 .name("caller".into())
                 .spawn(move || serve(stream))

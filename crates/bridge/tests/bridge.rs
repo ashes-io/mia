@@ -1,9 +1,10 @@
 //! Agents and debuggers talking to Mia over Unix sockets through `mia_bridge`'s stream entry points.
 
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
 use std::{
     env, fs,
     io::{BufRead as _, BufReader, Read, Write as _},
-    os::unix::net::UnixStream,
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, ExitCode, Stdio},
     sync::mpsc::{self, Receiver},
@@ -87,16 +88,31 @@ fn home() -> Role {
     Role::Home(Space::without_project(Uuid::from_u128(1).into()))
 }
 
+#[cfg(unix)]
+type PipeWriter = UnixStream;
+#[cfg(windows)]
+type PipeWriter = std::io::PipeWriter;
+
+#[cfg(unix)]
+fn pipe_pair() -> (UnixStream, UnixStream) {
+    UnixStream::pair().unwrap()
+}
+
+#[cfg(windows)]
+fn pipe_pair() -> (std::io::PipeReader, std::io::PipeWriter) {
+    std::io::pipe().unwrap()
+}
+
 struct McpClient {
-    stdin: Option<UnixStream>,
+    stdin: Option<PipeWriter>,
     lines: Receiver<Value>,
     handle: JoinHandle<(ExitCode, String)>,
 }
 
 impl McpClient {
     fn start(access: &Access) -> Self {
-        let (in_read, in_write) = UnixStream::pair().unwrap();
-        let (out_read, out_write) = UnixStream::pair().unwrap();
+        let (in_read, in_write) = pipe_pair();
+        let (out_read, out_write) = pipe_pair();
         let access_owned = access.clone();
         let handle = thread::spawn(move || {
             let mut err = Vec::new();
@@ -119,8 +135,8 @@ impl McpClient {
     }
 
     fn start_debug(folders: Vec<PathBuf>) -> Self {
-        let (in_read, in_write) = UnixStream::pair().unwrap();
-        let (out_read, out_write) = UnixStream::pair().unwrap();
+        let (in_read, in_write) = pipe_pair();
+        let (out_read, out_write) = pipe_pair();
         let handle = thread::spawn(move || {
             let code = debug_with(move || folders.clone(), in_read, out_write);
             (code, String::new())
@@ -386,7 +402,7 @@ fn hooks_deliver_events_wait_for_mail_fail_open_within_limit_and_end_on_revoke()
     assert_eq!(held_responder.send(mail), Err(Gone));
 
     // An agent that never closes hook stdin also fails open silently after 2 seconds.
-    let (never_closed_read, _keep_open) = UnixStream::pair().unwrap();
+    let (never_closed_read, _keep_open) = pipe_pair();
     let unclosed_started = Instant::now();
     assert_eq!(
         run_hook_sync(&access, "Stop", false, never_closed_read),
@@ -689,4 +705,23 @@ fn mcp_accepts_null_for_optional_collection_arguments_and_rejects_unknown_or_req
     assert_eq!(null_required["result"]["isError"], true);
 
     assert_eq!(client.finish().0, ExitCode::SUCCESS);
+}
+
+#[test]
+fn bridge_refuses_a_second_listener_and_cleans_up_its_socket_file_on_drop() {
+    let temp = TempFolder::new();
+    let run = temp.path().join("run");
+    let first = Bridge::open(&run, |_| {}).unwrap();
+    assert!(run.join("mia.sock").exists());
+
+    let second = Bridge::open(&run, |_| {});
+    assert_eq!(
+        second.err().map(|error| error.kind()),
+        Some(std::io::ErrorKind::AddrInUse)
+    );
+
+    drop(first);
+    assert!(!run.join("mia.sock").exists());
+    let reopened = Bridge::open(&run, |_| {}).unwrap();
+    drop(reopened);
 }

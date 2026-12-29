@@ -5470,9 +5470,12 @@ version = "0.0.5"
 dependencies = [
  "mia-domain",
  "oo7",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.24",
  "uuid",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -3,9 +3,7 @@
 mod common;
 
 use std::{
-    ffi::OsStr,
     fs,
-    os::unix::{ffi::OsStrExt as _, fs::symlink},
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -55,8 +53,11 @@ fn a_new_worktree_has_no_changes() {
     assert_eq!((extent.added, extent.removed), (0, 0));
 }
 
+#[cfg(unix)]
 #[test]
 fn every_kind_of_change_is_told_apart() {
+    use std::os::unix::fs::symlink;
+
     let user = User::new();
     for name in ["gone", "moved", "script.sh", "link", "edited"] {
         write(&user.project, name, lines(name));
@@ -128,8 +129,11 @@ fn every_kind_of_change_is_told_apart() {
     assert_eq!((extent.files, extent.added, extent.removed), (9, 7, 41));
 }
 
+#[cfg(unix)]
 #[test]
 fn any_file_name_is_only_a_name() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt as _};
+
     let user = User::new();
     let worktree = user.worktree();
     let odd: Vec<&OsStr> = [
@@ -306,8 +310,11 @@ fn a_file_the_agent_stopped_tracking_counts_as_deleted() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn links_are_never_followed() {
+    use std::os::unix::fs::symlink;
+
     let user = User::new();
     write(&user.project, "docs/guide.md", "guide\n");
     user.commit_all(&user.project, "A guide");

@@ -10,12 +10,14 @@ publish.workspace = true
 [dependencies]
 jsonschema.workspace = true
 mia-domain.workspace = true
-rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
 # A number in what a script asks for has to be the same after it was written down and read.
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 starlark.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process"] }
 
 [lints]
 workspace = true
