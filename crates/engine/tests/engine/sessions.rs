@@ -483,6 +483,43 @@ fn archiving_an_active_mission_member_is_refused_until_the_mission_ends() {
     assert!(bench.now().session(member_id).unwrap().archived);
 }
 
+#[test]
+fn landed_mission_holder_cannot_be_archived_or_deleted() {
+    let bench = Bench::new();
+    let led = bench.led();
+    led.plans("Codec", &[], &["codec.rs"]);
+    led.adds("Codec", "build", Some(2)).unwrap();
+    let (builder, folder) = bench.next_member();
+    std::fs::write(folder.join("codec.rs"), "pub fn decode() {}\n").unwrap();
+    builder.finishes(true);
+    led.passes(2).unwrap();
+    bench.sees_done(2);
+
+    // Block automatic merge with an untracked local file so the mission's branch awaits landing.
+    std::fs::write(led.project.join("codec.rs"), "local wip\n").unwrap();
+    led.home
+        .calls("end_mission", serde_json::json!({"reached": true}))
+        .unwrap();
+    bench.sees_mission_as(MissionState::Over(Ending::Reached));
+    let home = bench.renewed(led.home);
+    let wb = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let landing_id = wb.missions[0].landing.expect("mission landing session");
+    home.exits();
+
+    assert_eq!(
+        bench.tries(SessionCommand::Archive {
+            session: landing_id,
+            archived: true,
+        }),
+        Err(Refused::InMission)
+    );
+    assert_eq!(
+        bench.tries(SessionCommand::Delete(landing_id)),
+        Err(Refused::InMission)
+    );
+    assert!(bench.now().session(landing_id).is_some_and(|s| !s.archived));
+}
+
 /// The id of a prompt that is in the queue.
 #[track_caller]
 fn queued(bench: &Bench, session: SessionId, text: &str) -> InputId {

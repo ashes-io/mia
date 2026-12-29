@@ -11,14 +11,15 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Animal, Character, Person, ProjectCommand, WishedMission, Words};
+use mia_domain::{
+    Animal, BUILTIN_TEMPLATES, Character, Person, ProjectCommand, WishedMission, Words,
+};
 
 use super::new_session::Beginning;
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Measures as _, STRONG, Surfaces as _,
     TextSize as _,
     album::Thing,
-    bot::{BUILTIN_IDS, builtin_position},
     bust, choice, circle,
     conversation::project_room_mention_candidates,
     form, heading, icon_button, main_button, main_icon_button,
@@ -373,9 +374,9 @@ impl Start {
     fn roles_strip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let p = cx.palette();
-        let pills = BUILTIN_IDS[..PREVIEW_ROLES]
+        let pills = BUILTIN_TEMPLATES[..PREVIEW_ROLES]
             .iter()
-            .filter_map(|id| builtin_position(id, l))
+            .filter_map(|tpl| l.builtin_position(tpl.id))
             .map(|position| {
                 spoken(position)
                     .px(pt(8.))

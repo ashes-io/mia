@@ -4,7 +4,7 @@
 use std::{cmp::Reverse, ops::Range};
 
 use mia_domain::{
-    Board, Duty, Leads, Mission, MissionSettings, Named, Party, ProjectId, SessionId, Space,
+    Board, BotId, Duty, Leads, Mission, MissionSettings, Named, Party, ProjectId, SessionId, Space,
     Workbench,
 };
 
@@ -50,7 +50,7 @@ pub fn board_mentions(
     }
 
     for member in &mission.members {
-        let Some(session) = workbench.session(member.session) else {
+        let Some(session) = workbench.session(member.session).filter(|s| !s.archived) else {
             continue;
         };
         let is_replaced = mission
@@ -116,6 +116,23 @@ pub fn board_mentions(
     scan_mentions(text, &candidates)
 }
 
+/// Whether `bot_id` has an active (unarchived) Home session, or has not spawned any Home session
+/// yet (lazy user-created bots). Bots whose Home sessions are all archived are excluded.
+fn is_bot_mentionable(workbench: &Workbench, bot_id: BotId) -> bool {
+    let mut has_any_home = false;
+    for session in &workbench.sessions {
+        if let mia_domain::Role::Home(sp) = session.role
+            && sp.bot == bot_id
+        {
+            if !session.archived {
+                return true;
+            }
+            has_any_home = true;
+        }
+    }
+    !has_any_home
+}
+
 /// Finds `@` mentions of bots and workers (preferring those in `project`) in a conversation
 /// outside a board.
 pub fn general_mentions(
@@ -129,30 +146,36 @@ pub fn general_mentions(
     }
     let mut candidates = Vec::new();
     for bot in &workbench.bots {
+        if !is_bot_mentionable(workbench, bot.id) {
+            continue;
+        }
         let in_project = project.and_then(|proj| {
             let space = Space::in_project(bot.id, proj);
-            workbench.home(space).map(|home| (space, home.id, 0u8))
+            workbench
+                .home(space)
+                .map(|home| (space, Some(home.id), 0u8))
         });
         let fallback = || {
             let without = Space::without_project(bot.id);
             if let Some(home) = workbench.home(without) {
-                return Some((without, home.id, 1u8));
+                return Some((without, Some(home.id), 1u8));
             }
             workbench
                 .sessions
                 .iter()
                 .find_map(|session| match session.role {
-                    mia_domain::Role::Home(space) if space.bot == bot.id => {
-                        Some((space, session.id, 1u8))
+                    mia_domain::Role::Home(space) if !session.archived && space.bot == bot.id => {
+                        Some((space, Some(session.id), 1u8))
                     }
                     _ => None,
                 })
+                .or(Some((without, None, 1u8)))
         };
         if let Some((space, home_id, priority)) = in_project.or_else(fallback) {
             for name in [bot.name.clone(), l.bot(bot)] {
                 candidates.push(Candidate {
                     name,
-                    session: Some(home_id),
+                    session: home_id,
                     named: Named::One(Party::Bot(space)),
                     priority,
                 });
@@ -160,10 +183,10 @@ pub fn general_mentions(
         }
     }
     for session in workbench.sessions.iter().rev() {
-        if !matches!(session.role, mia_domain::Role::Worker { .. }) {
+        if session.archived || !matches!(session.role, mia_domain::Role::Worker { .. }) {
             continue;
         }
-        let priority = match project.is_some() && session.project == project {
+        let priority = match project.is_some_and(|proj| session.in_project(proj)) {
             true => 2,
             false => 3,
         };
@@ -206,7 +229,7 @@ pub fn board_mention_candidates(
             if is_replaced != replaced_pass {
                 continue;
             }
-            let Some(session) = workbench.session(member.session) else {
+            let Some(session) = workbench.session(member.session).filter(|s| !s.archived) else {
                 continue;
             };
             let title = l.session(session, workbench);
@@ -268,17 +291,12 @@ pub fn project_room_mention_candidates(
     };
 
     if let Some(proj) = project {
-        for session in workbench.sessions.iter().rev() {
-            let in_proj = session.project == Some(proj)
-                || session.space().and_then(|s| s.project) == Some(proj);
-            if !in_proj {
-                continue;
-            }
+        for session in workbench.project_sessions(proj).into_iter().rev() {
             let title = l.session(session, workbench);
             let detail = session
                 .template
                 .as_deref()
-                .and_then(|id| crate::bot::builtin_position(id, l).map(str::to_owned))
+                .and_then(|id| l.builtin_position(id).map(str::to_owned))
                 .or_else(|| {
                     session
                         .position
@@ -340,12 +358,8 @@ pub fn project_room_mentions(
         return Vec::new();
     }
     let mut candidates = Vec::new();
-    for session in workbench.sessions.iter().rev() {
-        let in_proj = session.project == Some(project)
-            || session.space().and_then(|s| s.project) == Some(project);
-        if !in_proj {
-            continue;
-        }
+    let project_sessions = workbench.project_sessions(project);
+    for session in project_sessions.iter().copied().rev() {
         let named = match session.role {
             mia_domain::Role::Home(space) => Named::One(Party::Bot(space)),
             _ => Named::One(Party::Worker(session.id)),
@@ -362,12 +376,9 @@ pub fn project_room_mentions(
 
     let templates = effective_templates(&template_settings_in(workbench), l);
     for template in templates {
-        let matching_session = workbench.sessions.iter().rfind(|s| {
-            let in_proj =
-                s.project == Some(project) || s.space().and_then(|sp| sp.project) == Some(project);
-            in_proj
-                && (s.template.as_deref() == Some(template.id.as_str())
-                    || s.position.as_deref() == Some(template.position.as_str()))
+        let matching_session = project_sessions.iter().copied().rfind(|s| {
+            s.template.as_deref() == Some(template.id.as_str())
+                || s.position.as_deref() == Some(template.position.as_str())
         });
         for name in [template.position, template.id] {
             candidates.push(Candidate {
@@ -404,7 +415,9 @@ pub fn general_mention_candidates(
     for &party in prioritized {
         match party {
             Party::Bot(bot_space) => {
-                if let Some(bot) = workbench.bot(bot_space.bot) {
+                if is_bot_mentionable(workbench, bot_space.bot)
+                    && let Some(bot) = workbench.bot(bot_space.bot)
+                {
                     let name = l.bot(bot);
                     let detail =
                         (!bot.position.trim().is_empty()).then(|| bot.position.trim().to_owned());
@@ -417,7 +430,7 @@ pub fn general_mention_candidates(
                 }
             }
             Party::Worker(session_id) => {
-                if let Some(session) = workbench.session(session_id) {
+                if let Some(session) = workbench.session(session_id).filter(|s| !s.archived) {
                     let title = l.session(session, workbench);
                     let detail = session
                         .bot()
@@ -436,6 +449,9 @@ pub fn general_mention_candidates(
 
     for in_same_project in [true, false] {
         for bot in &workbench.bots {
+            if !is_bot_mentionable(workbench, bot.id) {
+                continue;
+            }
             let has_in_project = project
                 .is_some_and(|proj| workbench.home(Space::in_project(bot.id, proj)).is_some());
             if in_same_project != (project.is_none() || has_in_project) {
@@ -454,12 +470,12 @@ pub fn general_mention_candidates(
 
     for tier in 0..3 {
         for session in workbench.sessions.iter().rev() {
-            if !session.has_open_job() {
+            if session.archived || !session.has_open_job() {
                 continue;
             }
             let matches_tier = match tier {
                 0 => space.is_some() && session.space() == space,
-                1 => project.is_some() && session.project == project,
+                1 => project.is_some_and(|proj| session.in_project(proj)),
                 _ => true,
             };
             if !matches_tier {
@@ -737,7 +753,10 @@ mod tests {
     };
     use uuid::Uuid;
 
-    use super::{board_mentions, composer_targets, general_mentions};
+    use super::{
+        board_mentions, composer_targets, general_mention_candidates, general_mentions,
+        project_room_mention_candidates, project_room_mentions,
+    };
     use crate::Language;
 
     fn id<T: From<Uuid>>(n: u128) -> T {
@@ -922,5 +941,144 @@ mod tests {
                 vec![Named::Everybody]
             );
         }
+    }
+
+    #[test]
+    fn archived_sessions_and_projectless_homes_never_leak_into_mentions_or_candidates() {
+        let mut workbench = sample_board();
+        let shop = id(50);
+        let portrait = workbench.bots[0].portrait;
+        let agent = workbench.bots[0].agent.clone();
+        let now = Timestamp::UNIX_EPOCH;
+
+        // Projectless Home for Celia must not leak into shop's Project Room even if `project` is set.
+        workbench.sessions[0].project = Some(shop);
+
+        // Archived auto-generated project bot + archived worker in `shop`.
+        let ghost_bot_id = id(9);
+        workbench.bots.push(Bot {
+            id: ghost_bot_id,
+            name: "GhostLead".into(),
+            position: "Engineer".into(),
+            job: String::new(),
+            portrait,
+            agent: agent.clone(),
+            mode: None,
+            permission: PermissionMode::Ask,
+            paused: false,
+            paused_in: Default::default(),
+            browser: false,
+        });
+        let ghost_space = Space::in_project(ghost_bot_id, shop);
+        let mut archived_home = Session {
+            title: "GhostLead".into(),
+            project: Some(shop),
+            position: Some("Engineer".into()),
+            template: Some("builder".into()),
+            archived: true,
+            ..Session::new(id(201), Role::Home(ghost_space), agent.clone(), now)
+        };
+        archived_home.portrait = Some(portrait);
+
+        let archived_worker = Session {
+            title: "GhostWorker".into(),
+            project: Some(shop),
+            state: SessionState::Working,
+            archived: true,
+            ..Session::new(
+                id(202),
+                Role::Worker {
+                    space: ghost_space,
+                    item: None,
+                },
+                agent.clone(),
+                now,
+            )
+        };
+
+        // Active specialist worker in `shop`.
+        let active_worker = Session {
+            title: "LiveWorker".into(),
+            project: Some(shop),
+            state: SessionState::Working,
+            ..Session::new(
+                id(203),
+                Role::Worker {
+                    space: Space::in_project(id(1), shop),
+                    item: None,
+                },
+                agent,
+                now,
+            )
+        };
+
+        workbench
+            .sessions
+            .extend([archived_home, archived_worker, active_worker]);
+
+        // 1. Project Room / Start autocomplete candidates:
+        let room_candidates: Vec<_> =
+            project_room_mention_candidates(Some(shop), &workbench, Language::EN)
+                .into_iter()
+                .map(|c| c.handle)
+                .collect();
+        assert!(room_candidates.contains(&"LiveWorker".to_owned()));
+        assert!(
+            !room_candidates.contains(&"GhostLead".to_owned()),
+            "{room_candidates:?}"
+        );
+        assert!(
+            !room_candidates.contains(&"GhostWorker".to_owned()),
+            "{room_candidates:?}"
+        );
+        assert!(
+            !room_candidates.contains(&"Celia".to_owned()),
+            "projectless Home must not leak into project room candidates: {room_candidates:?}"
+        );
+
+        // 2. Project Room mention links:
+        let room_text = "Ping @GhostLead @GhostWorker @Celia @LiveWorker @Engineer";
+        let room_found = project_room_mentions(room_text, shop, &workbench, Language::EN);
+        let room_slices: Vec<_> = room_found
+            .iter()
+            .map(|m| (&room_text[m.range.clone()], m.session))
+            .collect();
+        assert_eq!(
+            room_slices,
+            vec![("@LiveWorker", Some(id(203))), ("@Engineer", None)]
+        );
+
+        // 3. General conversation mention links (both in-project and projectless):
+        let gen_text = "Ask @GhostLead or @GhostWorker or @LiveWorker";
+        for scope in [Some(shop), None] {
+            let gen_found = general_mentions(gen_text, scope, &workbench, Language::EN);
+            let gen_slices: Vec<_> = gen_found
+                .iter()
+                .map(|m| (&gen_text[m.range.clone()], m.session))
+                .collect();
+            assert_eq!(gen_slices, vec![("@LiveWorker", Some(id(203)))]);
+        }
+
+        // 4. General conversation / message chain autocomplete candidates:
+        let prioritized = [Party::Bot(ghost_space), Party::Worker(id(202))];
+        let gen_candidates: Vec<_> = general_mention_candidates(
+            Some(shop),
+            Some(ghost_space),
+            &prioritized,
+            &workbench,
+            Language::EN,
+        )
+        .into_iter()
+        .map(|c| c.handle)
+        .collect();
+        assert!(gen_candidates.contains(&"LiveWorker".to_owned()));
+        assert!(
+            !gen_candidates.contains(&"GhostLead".to_owned()),
+            "{gen_candidates:?}"
+        );
+        assert!(
+            !gen_candidates.contains(&"GhostWorker".to_owned()),
+            "{gen_candidates:?}"
+        );
     }
 }

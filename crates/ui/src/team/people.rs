@@ -4,10 +4,10 @@ use gpui_kit::*;
 use jiff::Timestamp;
 use mia_domain::{
     AgentChoice, AgentId, AgentNow, AgentSettings, Bot, BotId, ModelSpec, Profile, Selection,
-    Staff, Who,
+    Staff, TemplateSettings, Who,
 };
 
-use crate::window::desk::Desk;
+use crate::{bot::template_settings_in, window::desk::Desk};
 
 /// Everybody who could do a duty, as far as the window has found out.
 pub struct People {
@@ -16,11 +16,13 @@ pub struct People {
     pub now: Timestamp,
     agents: Vec<AgentNow>,
     settings: AgentSettings,
+    templates: TemplateSettings,
 }
 
 impl People {
-    /// Only the agents of those who are `named` are asked for their models, because every such
-    /// question starts a program. The answers are there when the agents of the desk say so.
+    /// Only the agents of those who are `named` (or configured on a template) are asked for their
+    /// models, because every such question starts a program. The answers are there when the agents
+    /// of the desk say so.
     pub fn of<'a>(
         desk: &Entity<Desk>,
         named: impl IntoIterator<Item = &'a Who>,
@@ -28,13 +30,16 @@ impl People {
     ) -> Self {
         let desk = desk.read(cx);
         let (workbench, settings) = (desk.workbench().clone(), desk.agent_settings());
-        let named: HashSet<&AgentId> = named
+        let templates = template_settings_in(&workbench);
+        let named: HashSet<AgentId> = named
             .into_iter()
             .filter_map(|who| match who {
                 Who::AsTheBot => None,
                 Who::Agent(choice) => Some(&choice.agent),
                 Who::Bot(id) => workbench.bot(*id).map(|bot| &bot.agent.agent),
             })
+            .chain(templates.configured_agents())
+            .cloned()
             .collect();
         let now = desk.now();
         desk.agents().clone().update(cx, |known, cx| {
@@ -53,6 +58,7 @@ impl People {
                 profiles,
                 now,
                 settings,
+                templates,
             }
         })
     }
@@ -62,6 +68,7 @@ impl People {
             bots: &self.bots,
             agents: &self.agents,
             settings: &self.settings,
+            templates: &self.templates,
         }
     }
 

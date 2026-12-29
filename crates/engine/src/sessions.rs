@@ -113,25 +113,32 @@ impl Core {
             }
             Archive { session, archived } => self.archive(session, archived),
             Delete(session) => {
-                let (role, archived, from_template, leads_mission) = {
+                let (role, archived, from_template, can_delete) = {
                     let workbench = self.ledger.workbench();
                     let known = workbench.session(session).ok_or(Refused::Gone)?;
                     (
                         known.role,
                         known.archived,
                         known.template.is_some(),
-                        workbench.mission_led_from(known).is_some(),
+                        workbench.can_delete_session(session),
                     )
                 };
                 self.require_free(session)?;
-                if leads_mission {
+                if !can_delete {
                     return Err(Refused::InMission);
                 }
                 self.delete_session(session);
                 match role {
                     // A manually joined bot stays in its space, where it can begin anew.
                     Role::Home(space) if !archived && !from_template => self.home(space).map(drop),
-                    _ => Ok(()),
+                    _ => {
+                        if let Some(space) = role.space().filter(|sp| sp.project.is_some())
+                            && self.ledger.workbench().is_bot_orphaned(space.bot)
+                        {
+                            let _ = self.delete_bot(space.bot);
+                        }
+                        Ok(())
+                    }
                 }
             }
         }
@@ -311,17 +318,13 @@ impl Core {
     }
 
     fn archive(&mut self, id: SessionId, archived: bool) -> Result<(), Refused> {
-        let (already, in_mission) = {
+        let (already, manageable) = {
             let workbench = self.ledger.workbench();
             let known = workbench.session(id).ok_or(Refused::Gone)?;
-            let in_mission = workbench
-                .mission_of(id)
-                .is_some_and(|mission| !mission.is_over())
-                || workbench.mission_led_from(known).is_some();
-            (known.archived, in_mission)
+            (known.archived, workbench.is_session_manageable(id))
         };
         self.require_free(id)?;
-        if in_mission {
+        if !manageable {
             return Err(Refused::InMission);
         }
         if already == archived {

@@ -891,7 +891,7 @@ async fn per_template_agent_and_model_overrides_support_individual_and_one_click
         "template edits must not freeze language"
     );
     assert_eq!(
-        kept.agents.get("frontend-engineer"),
+        kept.agent_for("frontend-engineer"),
         Some(&AgentChoice {
             agent: AgentId("claude".into()),
             selection: Selection {
@@ -908,17 +908,22 @@ async fn per_template_agent_and_model_overrides_support_individual_and_one_click
     );
     user.click("Codex");
     user.press("escape");
-    assert_eq!(kept_templates(&user).agents.len(), 2);
+    assert!(
+        kept_templates(&user)
+            .agent_for("frontend-engineer")
+            .is_some()
+    );
+    assert!(kept_templates(&user).agent_for("reviewer").is_some());
 
     // Per-template "Reset to default" resets only Frontend engineer.
     user.click("Reset to default: Frontend engineer");
     let after_one = kept_templates(&user);
-    assert!(!after_one.agents.contains_key("frontend-engineer"));
-    assert!(after_one.agents.contains_key("reviewer"));
+    assert!(after_one.agent_for("frontend-engineer").is_none());
+    assert!(after_one.agent_for("reviewer").is_some());
 
     // Header "Reset all to default" clears all remaining agent/model overrides in one click.
     user.click("Reset all to default");
-    assert!(kept_templates(&user).agents.is_empty());
+    assert!(!kept_templates(&user).has_overrides());
 }
 
 #[gpui_kit::test]
@@ -964,8 +969,8 @@ async fn custom_templates_and_custom_duties_are_created_edited_and_removed(
     user.click("Create template");
 
     let created = kept_templates(&user);
-    assert_eq!(created.custom.len(), 1);
-    let tpl = &created.custom[0];
+    assert_eq!(created.custom().len(), 1);
+    let tpl = &created.custom()[0];
     assert_eq!(tpl.position, "Localization Specialist");
     assert_eq!(tpl.duty, Duty::Custom(custom_duty_id));
     assert_eq!(
@@ -980,12 +985,12 @@ async fn custom_templates_and_custom_duties_are_created_edited_and_removed(
         "Translates every Fluent catalogue and checks keys.",
     );
     assert_eq!(
-        kept_templates(&user).custom[0].job,
+        kept_templates(&user).custom()[0].job,
         "Translates every Fluent catalogue and checks keys."
     );
     user.click("Remove Localization Specialist…");
     user.click("Remove Localization Specialist");
-    assert!(kept_templates(&user).custom.is_empty());
+    assert!(kept_templates(&user).custom().is_empty());
 
     // Remove the custom duty too.
     user.click("Edit Translate, Translate every new text.");

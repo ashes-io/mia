@@ -445,6 +445,7 @@ fn deleting_a_template_or_archived_home_does_not_respawn_a_replacement() {
     let lead = bench.stage.enter();
     lead.begins();
     let tpl_home = bench.now().sessions[0].id;
+    let tpl_bot = bench.now().session(tpl_home).unwrap().bot().unwrap();
     assert_eq!(
         bench.now().session(tpl_home).unwrap().template.as_deref(),
         Some("tech-lead")
@@ -454,12 +455,17 @@ fn deleting_a_template_or_archived_home_does_not_respawn_a_replacement() {
     let wb = bench.now();
     assert!(wb.session(tpl_home).is_none());
     assert!(
+        wb.bot(tpl_bot).is_none(),
+        "orphaned auto-generated project bot must be reclaimed when its last session is deleted"
+    );
+    assert!(
         wb.sessions.iter().all(|s| s.project != Some(project)),
         "expected no zombie Home after deleting template Home, found: {:?}",
         wb.sessions
     );
 
-    // 2. Archived manual `BotCommand::Join` Home is also deleted completely without respawning.
+    // 2. Archived manual `BotCommand::Join` Home is also deleted completely without respawning,
+    // while keeping the manual bot alive because its projectless Home still exists.
     let ada = bench.bot("Ada");
     let ada_space = bench.joins(ada, project);
     let manual_home = bench.now().home(ada_space).unwrap().id;
@@ -471,8 +477,50 @@ fn deleting_a_template_or_archived_home_does_not_respawn_a_replacement() {
     bench.does(SessionCommand::Delete(manual_home));
     let wb = bench.now();
     assert!(wb.session(manual_home).is_none());
+    assert!(wb.bot(ada).is_some());
     assert_eq!(wb.home(ada_space), None);
     assert_eq!(wb.contents_of(&[ada_space]).sessions, 0);
+
+    // 3. Auto-generated bot with a worker stays alive when its Home is deleted first, and is
+    // reclaimed once its last worker session is deleted too.
+    bench.does(ProjectCommand::Say {
+        project,
+        words: "Check parser".into(),
+    });
+    let second_lead = bench.stage.enter();
+    second_lead.begins();
+    let second_home = bench
+        .now()
+        .sessions
+        .iter()
+        .find(|s| s.in_project(project) && matches!(s.role, Role::Home(_)))
+        .unwrap()
+        .id;
+    let second_bot = bench.now().session(second_home).unwrap().bot().unwrap();
+    starts(&second_lead, "decoder", "Inspect parser tokens");
+    let worker = bench.stage.enter();
+    worker.begins();
+    let worker_id = bench
+        .now()
+        .sessions
+        .iter()
+        .find(|s| s.is_worker() && s.bot() == Some(second_bot))
+        .unwrap()
+        .id;
+
+    bench.does(SessionCommand::Delete(second_home));
+    second_lead.leaves();
+    assert!(
+        bench.now().bot(second_bot).is_some(),
+        "bot must remain while its worker session still exists"
+    );
+
+    bench.does(SessionCommand::Delete(worker_id));
+    worker.leaves();
+    assert!(
+        bench.now().bot(second_bot).is_none(),
+        "bot must be reclaimed once its last remaining session is deleted"
+    );
 }
 
 #[test]

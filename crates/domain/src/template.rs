@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AgentChoice, Duty};
+use crate::{AgentChoice, AgentId, Duty};
 
 /// A specialist role template from which Mia automatically generates task bots, workers and mission
 /// members on demand.
@@ -22,31 +22,156 @@ pub struct BotTemplate {
 /// User-configured custom bot templates, per-template agent/model overrides for built-in
 /// templates, and optional naming script preference, stored under [`TemplateSettings::NAME`].
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "StoredTemplateSettings")]
 pub struct TemplateSettings {
     /// User-created templates.
-    pub custom: Vec<BotTemplate>,
-    /// Optional agent/model overrides for built-in templates, keyed by built-in template `id`.
-    pub agents: BTreeMap<String, AgentChoice>,
-    /// Preferred naming script when engine auto-generates bot names ("zh-Hans", "zh-Hant", "en").
+    custom: Vec<BotTemplate>,
+    /// Optional agent/model overrides keyed by template `id`.
+    agents: BTreeMap<String, AgentChoice>,
+    /// Preferred naming script when engine auto-generates bot names.
     #[serde(default)]
     pub language: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct StoredTemplateSettings {
+    custom: Vec<BotTemplate>,
+    agents: BTreeMap<String, AgentChoice>,
+    language: Option<String>,
+}
+
+impl From<StoredTemplateSettings> for TemplateSettings {
+    fn from(stored: StoredTemplateSettings) -> Self {
+        let mut settings = Self {
+            custom: Vec::with_capacity(stored.custom.len()),
+            agents: stored.agents,
+            language: stored.language,
+        };
+        for mut tpl in stored.custom {
+            tpl.builtin = false;
+            match (tpl.agent.take(), settings.agents.get(&tpl.id).cloned()) {
+                (Some(choice), _) => {
+                    settings.agents.insert(tpl.id.clone(), choice.clone());
+                    tpl.agent = Some(choice);
+                }
+                (None, Some(choice)) => {
+                    tpl.agent = Some(choice);
+                }
+                (None, None) => {}
+            }
+            settings.custom.push(tpl);
+        }
+        settings
+    }
 }
 
 impl TemplateSettings {
     pub const NAME: &'static str = "templates";
 
-    /// All effective templates: the 14 built-in templates (with `agents` overrides applied and
-    /// `position` localized for `language`) followed by user-created `custom` templates.
-    pub fn effective(&self, language: &str) -> Vec<BotTemplate> {
+    pub fn custom(&self) -> &[BotTemplate] {
+        &self.custom
+    }
+
+    pub fn custom_template(&self, id: &str) -> Option<&BotTemplate> {
+        self.custom.iter().find(|it| it.id == id)
+    }
+
+    pub fn agent_for(&self, id: &str) -> Option<&AgentChoice> {
+        self.agents.get(id)
+    }
+
+    pub fn configured_agents(&self) -> impl Iterator<Item = &AgentId> {
+        self.agents.values().map(|choice| &choice.agent)
+    }
+
+    /// Preferred agent/model choices configured across all templates for `duty`, in display order.
+    pub fn duty_agents(&self, duty: &Duty) -> Vec<AgentChoice> {
         let builtins = BUILTIN_TEMPLATES
             .iter()
-            .map(|tpl| tpl.to_bot_template(language, self));
-        let custom = self.custom.iter().cloned().map(|mut tpl| {
-            tpl.builtin = false;
-            tpl
+            .filter(|tpl| tpl.duty == *duty)
+            .filter_map(|tpl| self.agent_for(tpl.id).cloned());
+        let custom = self
+            .custom
+            .iter()
+            .filter(|tpl| tpl.duty == *duty)
+            .filter_map(|tpl| tpl.agent.clone());
+        let mut choices = Vec::new();
+        for choice in builtins.chain(custom) {
+            if !choices.contains(&choice) {
+                choices.push(choice);
+            }
+        }
+        choices
+    }
+
+    pub fn has_overrides(&self) -> bool {
+        !self.agents.is_empty()
+    }
+
+    /// Sets or clears the preferred agent/model override for a built-in or custom template.
+    pub fn set_agent(&mut self, id: &str, choice: Option<AgentChoice>) {
+        let Some(choice) = choice else {
+            return self.reset_template(id);
+        };
+        self.agents.insert(id.to_owned(), choice.clone());
+        if let Some(custom) = self.custom.iter_mut().find(|it| it.id == id) {
+            custom.agent = Some(choice);
+        }
+    }
+
+    /// Adds a custom template or updates an existing one with the same `id`, keeping its agent
+    /// override synchronized.
+    pub fn upsert_custom(&mut self, mut template: BotTemplate) {
+        template.builtin = false;
+        match &template.agent {
+            Some(choice) => {
+                self.agents.insert(template.id.clone(), choice.clone());
+            }
+            None => {
+                self.agents.remove(&template.id);
+            }
+        }
+        if let Some(existing) = self.custom.iter_mut().find(|it| it.id == template.id) {
+            *existing = template;
+        } else {
+            self.custom.push(template);
+        }
+    }
+
+    /// Removes a custom template and any stored agent override for it.
+    pub fn remove_custom(&mut self, id: &str) -> bool {
+        let before = self.custom.len();
+        self.custom.retain(|it| it.id != id);
+        self.agents.remove(id);
+        self.custom.len() != before
+    }
+
+    /// Materializes all 14 built-in templates (using `localize` for `(position, job)`) followed
+    /// by user-created custom templates, with all agent overrides applied.
+    pub fn effective_with<'a>(
+        &self,
+        localize: impl Fn(&BuiltinTemplate) -> (&'a str, &'a str),
+    ) -> Vec<BotTemplate> {
+        let builtins = BUILTIN_TEMPLATES.iter().map(|tpl| {
+            let (position, job) = localize(tpl);
+            BotTemplate {
+                id: tpl.id.to_owned(),
+                position: position.to_owned(),
+                duty: tpl.duty.clone(),
+                job: job.to_owned(),
+                identity: tpl.identity.to_owned(),
+                agent: self.agent_for(tpl.id).cloned(),
+                builtin: true,
+            }
         });
-        builtins.chain(custom).collect()
+        builtins.chain(self.custom.iter().cloned()).collect()
+    }
+
+    /// All effective templates: the 14 built-in templates (with `agents` overrides applied)
+    /// followed by user-created `custom` templates.
+    pub fn effective(&self) -> Vec<BotTemplate> {
+        self.effective_with(|tpl| (tpl.position, tpl.job))
     }
 
     /// Clears all built-in agent/model overrides and resets custom template agent overrides back
@@ -75,39 +200,8 @@ pub struct BuiltinTemplate {
     pub id: &'static str,
     pub duty: Duty,
     pub position: &'static str,
-    pub position_zh_hans: &'static str,
-    pub position_zh_hant: &'static str,
     pub job: &'static str,
     pub identity: &'static str,
-}
-
-impl BuiltinTemplate {
-    /// Localized position label for `language` ("zh-Hans", "zh-Hant", or English).
-    pub fn localized_position(&self, language: &str) -> &'static str {
-        let lower = language.trim().to_ascii_lowercase();
-        if lower.starts_with("zh-hant") || lower == "zh-tw" || lower == "zh-hk" || lower == "zh-mo"
-        {
-            self.position_zh_hant
-        } else if lower.starts_with("zh") {
-            self.position_zh_hans
-        } else {
-            self.position
-        }
-    }
-
-    /// Materializes this built-in template as a [`BotTemplate`] localized for `language` and with
-    /// any user `AgentChoice` override applied from `settings`.
-    pub fn to_bot_template(&self, language: &str, settings: &TemplateSettings) -> BotTemplate {
-        BotTemplate {
-            id: self.id.to_owned(),
-            position: self.localized_position(language).to_owned(),
-            duty: self.duty.clone(),
-            job: self.job.to_owned(),
-            identity: self.identity.to_owned(),
-            agent: settings.agents.get(self.id).cloned(),
-            builtin: true,
-        }
-    }
 }
 
 /// Finds a built-in template by its `id`.
@@ -373,8 +467,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "tech-lead",
         duty: Duty::Lead,
         position: "Tech lead",
-        position_zh_hans: "技术领队",
-        position_zh_hant: "技術領隊",
         job: "Breaks goals into clear slices, coordinates the team and keeps quality steady.",
         identity: TECH_LEAD_IDENTITY,
     },
@@ -382,8 +474,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "architect",
         duty: Duty::Lead,
         position: "Architect",
-        position_zh_hans: "架构师",
-        position_zh_hant: "架構師",
         job: "Shapes module boundaries and data models so the whole stays simple as it grows.",
         identity: ARCHITECT_IDENTITY,
     },
@@ -391,8 +481,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "researcher",
         duty: Duty::Explore,
         position: "Researcher",
-        position_zh_hans: "调研员",
-        position_zh_hant: "調研員",
         job: "Investigates codebases, protocols and primary sources, returning verified facts.",
         identity: RESEARCHER_IDENTITY,
     },
@@ -400,8 +488,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "issue-sorter",
         duty: Duty::Explore,
         position: "Issue sorter",
-        position_zh_hans: "issue 管理员",
-        position_zh_hant: "issue 管理員",
         job: "Goes through new issues, finds out what is behind them and says what matters.",
         identity: ISSUE_SORTER_IDENTITY,
     },
@@ -409,8 +495,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "builder",
         duty: Duty::Build,
         position: "Engineer",
-        position_zh_hans: "工程师",
-        position_zh_hant: "工程師",
         job: "Builds features and fixes bugs, up to a change that is ready to merge.",
         identity: BUILDER_IDENTITY,
     },
@@ -418,8 +502,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "frontend-engineer",
         duty: Duty::Build,
         position: "Frontend engineer",
-        position_zh_hans: "前端工程师",
-        position_zh_hant: "前端工程師",
         job: "Builds fast, responsive interfaces that feel clean in every state and size.",
         identity: FRONTEND_ENGINEER_IDENTITY,
     },
@@ -427,8 +509,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "systems-engineer",
         duty: Duty::Build,
         position: "Systems engineer",
-        position_zh_hans: "系统工程师",
-        position_zh_hant: "系統工程師",
         job: "Designs reliable services, storage and concurrency that hold up under load.",
         identity: SYSTEMS_ENGINEER_IDENTITY,
     },
@@ -436,8 +516,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "reviewer",
         duty: Duty::Review,
         position: "Reviewer",
-        position_zh_hans: "审查员",
-        position_zh_hant: "審查員",
         job: "Reads every change before it goes in, and says what has to be different.",
         identity: REVIEWER_IDENTITY,
     },
@@ -445,8 +523,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "design-critic",
         duty: Duty::Review,
         position: "Design critic",
-        position_zh_hans: "体验评审",
-        position_zh_hant: "體驗評審",
         job: "Judges layout, contrast, wording and interaction from the user's point of view.",
         identity: DESIGN_CRITIC_IDENTITY,
     },
@@ -454,8 +530,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "qa-engineer",
         duty: Duty::Challenge,
         position: "QA engineer",
-        position_zh_hans: "测试工程师",
-        position_zh_hant: "測試工程師",
         job: "Verifies user flows end to end across edge cases, themes and failure paths.",
         identity: QA_ENGINEER_IDENTITY,
     },
@@ -463,8 +537,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "bug-hunter",
         duty: Duty::Challenge,
         position: "Bug hunter",
-        position_zh_hans: "捉虫师",
-        position_zh_hant: "捉蟲師",
         job: "Probes assumptions with counterexamples, races and bad inputs to break weak spots.",
         identity: BUG_HUNTER_IDENTITY,
     },
@@ -472,8 +544,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "security-auditor",
         duty: Duty::Audit,
         position: "Security auditor",
-        position_zh_hans: "安全审计员",
-        position_zh_hant: "安全稽核員",
         job: "Traces trust boundaries, secrets and inputs to stop vulnerabilities before they ship.",
         identity: SECURITY_AUDITOR_IDENTITY,
     },
@@ -481,8 +551,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "docs-keeper",
         duty: Duty::Audit,
         position: "Docs keeper",
-        position_zh_hans: "文档管理员",
-        position_zh_hant: "文件管理員",
         job: "Keeps the documentation true, whatever changes in the code.",
         identity: DOCS_KEEPER_IDENTITY,
     },
@@ -490,8 +558,6 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         id: "release-manager",
         duty: Duty::Audit,
         position: "Release manager",
-        position_zh_hans: "发布经理",
-        position_zh_hant: "發布經理",
         job: "Prepares new versions and brings them out without surprises.",
         identity: RELEASE_MANAGER_IDENTITY,
     },
@@ -544,13 +610,8 @@ mod tests {
                 "expected at least 2 templates for {duty:?}, got {count}"
             );
         }
-        for lang in ["en", "zh-Hans", "zh-Hant"] {
-            let positions: HashSet<_> = BUILTIN_TEMPLATES
-                .iter()
-                .map(|t| t.localized_position(lang))
-                .collect();
-            assert_eq!(positions.len(), 14, "duplicate position in {lang}");
-        }
+        let positions: HashSet<_> = BUILTIN_TEMPLATES.iter().map(|t| t.position).collect();
+        assert_eq!(positions.len(), 14);
         for tpl in BUILTIN_TEMPLATES {
             assert!(!tpl.identity.trim().is_empty() && tpl.identity.is_ascii());
             assert!(!tpl.job.trim().is_empty() && tpl.job.is_ascii());
@@ -571,49 +632,108 @@ mod tests {
     }
 
     #[test]
-    fn template_settings_merge_overrides_custom_templates_and_reset_cleanly() {
-        let custom = BotTemplate {
-            id: "rust-perf".into(),
-            position: "Rust性能专家".into(),
-            duty: Duty::Build,
-            job: "Optimizes hot loops and SIMD.".into(),
-            identity: "Benchmark before and after.".into(),
-            agent: Some(choice("codex", Some("o3"))),
-            builtin: true,
-        };
-        let mut settings = TemplateSettings {
-            custom: vec![custom],
-            agents: [
-                ("tech-lead".into(), choice("claude", Some("opus"))),
-                ("security-auditor".into(), choice("codex", Some("large"))),
-            ]
-            .into(),
-            language: Some("zh-Hans".into()),
-        };
+    fn template_settings_encapsulate_overrides_custom_lifecycle_and_legacy_json_loading() {
+        let legacy_json = serde_json::json!({
+            "custom": [
+                {
+                    "id": "only-in-custom",
+                    "position": "Perf tuner",
+                    "duty": "Build",
+                    "job": "Optimizes hot loops.",
+                    "identity": "Measure first.",
+                    "agent": choice("codex", Some("o3")),
+                    "builtin": true
+                },
+                {
+                    "id": "only-in-agents-map",
+                    "position": "Fuzzer",
+                    "duty": "Challenge",
+                    "job": "Fuzzes parsers.",
+                    "identity": "Find crashes.",
+                    "agent": null
+                }
+            ],
+            "agents": {
+                "tech-lead": choice("claude", Some("opus")),
+                "only-in-agents-map": choice("pi", None)
+            },
+            "language": "zh-Hans"
+        });
 
-        let serialized = serde_json::to_value(&settings).unwrap();
-        let restored: TemplateSettings = serde_json::from_value(serialized).unwrap();
-        assert_eq!(restored, settings);
+        let mut settings: TemplateSettings = serde_json::from_value(legacy_json).unwrap();
+        assert!(settings.has_overrides());
+        assert_eq!(
+            settings.agent_for("tech-lead"),
+            Some(&choice("claude", Some("opus")))
+        );
+        assert_eq!(
+            settings.agent_for("only-in-custom"),
+            Some(&choice("codex", Some("o3")))
+        );
+        assert_eq!(
+            settings.agent_for("only-in-agents-map"),
+            Some(&choice("pi", None))
+        );
+        assert_eq!(
+            settings
+                .custom_template("only-in-agents-map")
+                .and_then(|t| t.agent.as_ref()),
+            Some(&choice("pi", None))
+        );
+        assert!(
+            settings.custom().iter().all(|t| !t.builtin),
+            "custom templates must never stay marked builtin"
+        );
 
-        let effective = settings.effective("zh-Hans");
-        assert_eq!(effective.len(), 15);
-        assert_eq!(effective[0].position, "技术领队");
+        let effective = settings.effective();
+        assert_eq!(effective.len(), 16);
         assert_eq!(effective[0].agent, Some(choice("claude", Some("opus"))));
-        assert!(effective[0].builtin);
-        assert_eq!(effective[14].id, "rust-perf");
-        assert!(!effective[14].builtin);
         assert_eq!(effective[14].agent, Some(choice("codex", Some("o3"))));
+        assert_eq!(effective[15].agent, Some(choice("pi", None)));
 
+        // Cohesive mutations keep both representations synchronized:
+        settings.set_agent("only-in-custom", Some(choice("claude", Some("sonnet"))));
+        assert_eq!(
+            settings.agent_for("only-in-custom"),
+            Some(&choice("claude", Some("sonnet")))
+        );
+        assert_eq!(
+            settings.custom_template("only-in-custom").unwrap().agent,
+            Some(choice("claude", Some("sonnet")))
+        );
+
+        settings.upsert_custom(BotTemplate {
+            id: "only-in-custom".into(),
+            position: "SIMD tuner".into(),
+            duty: Duty::Build,
+            job: "Vectorizes inner loops.".into(),
+            identity: "Check assembly.".into(),
+            agent: None,
+            builtin: true,
+        });
+        assert_eq!(settings.custom().len(), 2);
+        assert_eq!(
+            settings.custom_template("only-in-custom").unwrap().position,
+            "SIMD tuner"
+        );
+        assert_eq!(settings.agent_for("only-in-custom"), None);
+
+        assert!(settings.remove_custom("only-in-agents-map"));
+        assert!(!settings.remove_custom("only-in-agents-map"));
+        assert_eq!(settings.custom().len(), 1);
+        assert_eq!(settings.agent_for("only-in-agents-map"), None);
+
+        settings.set_agent("only-in-custom", Some(choice("codex", None)));
         settings.reset_template("tech-lead");
-        assert!(!settings.agents.contains_key("tech-lead"));
-        assert!(settings.agents.contains_key("security-auditor"));
+        assert_eq!(settings.agent_for("tech-lead"), None);
+        assert_eq!(
+            settings.agent_for("only-in-custom"),
+            Some(&choice("codex", None))
+        );
 
-        settings.reset_template("rust-perf");
-        assert_eq!(settings.custom[0].agent, None);
-
-        settings.custom[0].agent = Some(choice("pi", None));
         settings.reset_defaults();
-        assert!(settings.agents.is_empty());
-        assert_eq!(settings.custom[0].agent, None);
+        assert!(!settings.has_overrides());
+        assert_eq!(settings.agent_for("only-in-custom"), None);
+        assert_eq!(settings.custom()[0].agent, None);
     }
 }

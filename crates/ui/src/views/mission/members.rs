@@ -191,9 +191,14 @@ impl MissionView {
         let can_hand_over = !scene.mission.is_over() && !is_replaced && session.has_open_job();
         let mut handover_options: Vec<(AgentChoice, String)> = Vec::new();
         if can_hand_over {
-            if let Some(team) = &scene.mission.terms.team
-                && let Some(duty_row) = team.row(one.duty)
-            {
+            if let Some(bot) = scene.workbench.bot(scene.mission.space.bot) {
+                let judges = one.duty.manner(&scene.mission.terms.duties) == Manner::Judges;
+                let duty_row = scene.people.staff().duty_row(
+                    bot,
+                    one.duty.clone(),
+                    judges,
+                    scene.mission.terms.team.as_ref(),
+                );
                 for entry in &duty_row.entries {
                     if let mia_domain::Who::Agent(choice) = &entry.who
                         && choice != &session.agent

@@ -330,6 +330,9 @@ pub fn confirm_delete_session(
     cx: &mut App,
 ) {
     let workbench = desk.read(cx).workbench().clone();
+    if !workbench.is_session_manageable(session) {
+        return;
+    }
     let Some(found) = workbench.session(session).cloned() else {
         return;
     };
@@ -1311,25 +1314,6 @@ impl Desk {
 
     // The side panel
 
-    /// The latest session with changes or a worktree in `project`.
-    pub fn changes_session_in(&self, project: ProjectId) -> Option<&Session> {
-        if let Some(mission) = self
-            .workbench
-            .missions
-            .iter()
-            .rfind(|m| m.space.project == Some(project) && m.landing.is_some())
-            && let Some(landing) = mission.landing.and_then(|id| self.workbench.session(id))
-        {
-            return Some(landing);
-        }
-        self.workbench.sessions.iter().rfind(|s| {
-            !s.archived
-                && (s.project == Some(project)
-                    || s.space().and_then(|sp| sp.project) == Some(project))
-                && (s.worktree.is_some() || s.landing.is_some())
-        })
-    }
-
     /// The session whose changes belong in the side panel: that of the active session, the
     /// landing session of an active mission, or the latest changed session in an active Room.
     pub fn changes_session(&self) -> Option<&Session> {
@@ -1338,7 +1322,7 @@ impl Desk {
                 let landing = self.workbench.mission(mission)?.landing?;
                 self.workbench.session(landing)
             }
-            Content::Room { project } => self.changes_session_in(project),
+            Content::Room { project } => self.workbench.changes_session_in(project),
             Content::Session(_) | Content::Page(..) => self.current(),
         }
     }
@@ -1347,7 +1331,7 @@ impl Desk {
     pub fn offered_panels(&self) -> &'static [Panel] {
         use mia_domain::Formation;
         match self.shown() {
-            Some(Content::Room { project }) => match self.changes_session_in(project) {
+            Some(Content::Room { project }) => match self.workbench.changes_session_in(project) {
                 Some(_) => &[Panel::Changes],
                 None => &[],
             },

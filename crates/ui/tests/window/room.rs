@@ -106,19 +106,16 @@ async fn project_room_dispatches_tasks_with_work_mode_and_completes_template_and
         projects: sample::workbench(Language::EN).projects,
         ..Workbench::default()
     };
-    let custom_settings = TemplateSettings {
-        custom: vec![BotTemplate {
-            id: "custom-db-tuner".into(),
-            position: "Database Tuner".into(),
-            duty: Duty::Build,
-            job: "Optimizes slow SQL queries and indexes.".into(),
-            identity: "You tune database queries carefully.".into(),
-            agent: None,
-            builtin: false,
-        }],
-        agents: Default::default(),
-        language: None,
-    };
+    let mut custom_settings = TemplateSettings::default();
+    custom_settings.upsert_custom(BotTemplate {
+        id: "custom-db-tuner".into(),
+        position: "Database Tuner".into(),
+        duty: Duty::Build,
+        job: "Optimizes slow SQL queries and indexes.".into(),
+        identity: "You tune database queries carefully.".into(),
+        agent: None,
+        builtin: false,
+    });
     workbench.settings.insert(
         TemplateSettings::NAME.into(),
         serde_json::to_value(custom_settings).unwrap(),

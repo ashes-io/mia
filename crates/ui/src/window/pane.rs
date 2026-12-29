@@ -30,12 +30,9 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, PLAIN, Sign,
-    Surfaces as _, TextSize as _, button, choice, height, icon_button,
-    mission::MissionStands,
-    portrait, pt,
-    setup::read_checked_out_branch,
-    sign, small_button, spoken, text_field,
-    views::room::{active_project_roles, project_sign},
+    Surfaces as _, TextSize as _, button, choice, height, icon_button, mission::MissionStands,
+    portrait, pt, setup::read_checked_out_branch, sign, small_button, spoken, text_field,
+    views::room::project_sign,
 };
 
 /// From this width on, in points, there is room for the choice between Chat and Terminal.
@@ -278,8 +275,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
     let steer = steer.and_then(|mission| pause(desk, mission, l));
     let session_actions = session
         .filter(|session| {
-            content == Some(session.id.into())
-                && crate::views::room::can_manage_session(session, workbench)
+            content == Some(session.id.into()) && workbench.is_session_manageable(session.id)
         })
         .map(|session| {
             let (desk, id, archived) = (desk.clone(), session.id, session.archived);
@@ -418,7 +414,7 @@ fn room_actions(
                 desk.update(cx, |desk, cx| desk.open_settings(Spot::Templates, cx));
             })
     };
-    let changes = state.changes_session_in(project).map(|_| {
+    let changes = state.workbench().changes_session_in(project).map(|_| {
         let desk = desk.clone();
         use gpui_kit::component::button::ButtonVariants as _;
         small_button("room-changes", l.changes())
@@ -481,7 +477,7 @@ fn name(content: Option<Content>, desk: &Desk, cx: &App) -> Div {
             .then(|| read_checked_out_branch(&proj.path))
             .flatten();
         let has_branch = branch.is_some();
-        let active = active_project_roles(project, workbench, desk.now());
+        let active = workbench.active_project_roles(project, desk.now());
         let status = match active.len() {
             0 => l.roles_on_demand().to_owned(),
             count => l.roles_collaborating(count),
@@ -586,7 +582,7 @@ fn standing(
 ) -> Option<Div> {
     let l = cx.language();
     if let Some(Content::Room { project }) = content {
-        let active = active_project_roles(project, workbench, now);
+        let active = workbench.active_project_roles(project, now);
         let portraits: Vec<_> = active
             .iter()
             .filter_map(|s| {

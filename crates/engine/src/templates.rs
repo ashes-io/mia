@@ -4,9 +4,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mia_domain::{
-    AgentChoice, AgentId, AgentSettings, BUILTIN_TEMPLATES, Bot, BotFile, BotTemplate, Duty,
-    Gender, MissionSettings, Mode, Obstacle, PermissionMode, Portrait, ProjectId, Refused, Role,
-    Selection, Session, SessionId, Space, TemplateSettings, Words,
+    AgentChoice, AgentId, AgentSettings, Bot, BotFile, BotTemplate, Duty, Gender, MissionSettings,
+    Mode, Obstacle, PermissionMode, Portrait, ProjectId, Refused, Role, Selection, Session,
+    SessionId, Space, TemplateSettings, Words,
 };
 use mia_language::{Language, is_cjk};
 use uuid::Uuid;
@@ -54,33 +54,25 @@ pub fn hash_hint(text: &str) -> u128 {
 }
 
 impl Core {
-    /// Naming script `(Language, tag)` for auto-generated bot names and localized built-in
-    /// positions: `"zh-Hans"` / `"zh-Hant"` use 2–3 character Chinese names; all other locales
-    /// (including `"en"` and `"ja"`) use 3–8 letter ASCII English names.
-    pub fn naming_language(&self) -> (Language, &'static str) {
+    /// Active language for localized built-in template positions/jobs and auto-generated bot names.
+    pub fn template_language(&self) -> Language {
         let settings: TemplateSettings = self.setting(TemplateSettings::NAME);
         let chosen = settings
             .language
             .as_deref()
             .map(str::trim)
             .filter(|it| !it.is_empty());
-        let tag = chosen.unwrap_or_else(|| Language::of_user(self.ledger.workbench()).tag());
-        let lower = tag.to_ascii_lowercase();
-        if lower.starts_with("zh-hant") || lower == "zh-tw" || lower == "zh-hk" || lower == "zh-mo"
-        {
-            (Language::ZH_HANT, "zh-Hant")
-        } else if lower.starts_with("zh") {
-            (Language::ZH_HANS, "zh-Hans")
-        } else {
-            (Language::EN, "en")
+        match chosen {
+            Some(tag) => Language::of_tag(tag),
+            None => Language::of_user(self.ledger.workbench()),
         }
     }
 
-    /// Effective templates (`BUILTIN_TEMPLATES` with user `agents` overrides + `custom` templates).
+    /// Effective templates (`BUILTIN_TEMPLATES` localized in the active language with user
+    /// overrides + `custom` templates).
     pub fn effective_templates(&self) -> Vec<BotTemplate> {
-        let (_, tag) = self.naming_language();
         let settings: TemplateSettings = self.setting(TemplateSettings::NAME);
-        settings.effective(tag)
+        self.template_language().effective_templates(&settings)
     }
 
     pub fn template_by_id(&self, id: &str) -> Option<BotTemplate> {
@@ -173,7 +165,7 @@ impl Core {
 
     /// Generates a collision-free, gender-matched `(given_name, Person portrait)`.
     pub fn generate_persona(&self, project: Option<ProjectId>, seed: u128) -> (String, Portrait) {
-        let (language, _) = self.naming_language();
+        let language = self.template_language();
         let workbench = self.ledger.workbench();
         let mut rng = Rng::new(seed);
         let gender = Gender::ALL[rng.index(Gender::ALL.len())];
@@ -187,7 +179,7 @@ impl Core {
             .collect();
 
         for session in &workbench.sessions {
-            if project.is_none() || session.project == project {
+            if project.is_none_or(|proj| session.in_project(proj)) {
                 if let Some(portrait) = session.portrait {
                     taken_portraits.push(portrait);
                 }
@@ -450,9 +442,9 @@ impl Core {
         let session_match = {
             let workbench = self.ledger.workbench();
             workbench
-                .sessions
-                .iter()
-                .filter(|s| !s.archived && s.project == Some(project) && !s.title.trim().is_empty())
+                .project_sessions(project)
+                .into_iter()
+                .filter(|s| !s.title.trim().is_empty())
                 .filter(|s| has_mention_prefix(after_at, s.title.trim()))
                 .max_by_key(|s| s.title.trim().len())
                 .map(|s| s.id)
@@ -525,10 +517,14 @@ fn has_mention_prefix(after_at: &str, candidate: &str) -> bool {
 
 fn template_labels(tpl: &BotTemplate) -> Vec<&str> {
     let mut labels = vec![tpl.id.as_str(), tpl.position.as_str()];
-    if let Some(builtin) = BUILTIN_TEMPLATES.iter().find(|b| b.id == tpl.id) {
-        labels.push(builtin.position);
-        labels.push(builtin.position_zh_hans);
-        labels.push(builtin.position_zh_hant);
+    if tpl.builtin {
+        for lang in Language::all() {
+            if let Some(pos) = lang.builtin_position(&tpl.id)
+                && !labels.contains(&pos)
+            {
+                labels.push(pos);
+            }
+        }
     }
     labels
 }

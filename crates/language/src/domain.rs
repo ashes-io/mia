@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, ChainId, Contents, Dialog, Failure, Fate, Gender, Hurdle, ItemError, Landing,
+    Bot, BotTemplate, ChainId, Contents, Dialog, Failure, Fate, Gender, Hurdle, ItemError, Landing,
     LandingState, Mission, MissionLimit, Mode, NoPicture, NoReport, Obstacle, Outcome, Party,
     PermissionMode, Permit, Proposal, Refused, Role, ScriptError, ScriptFault, Session,
-    SessionState, Space, Standstill, Verdict, Wish, Words, Workbench,
+    SessionState, Space, Standstill, TemplateSettings, Verdict, Wish, Words, Workbench,
 };
 
 use crate::Language;
@@ -59,6 +59,69 @@ impl Language {
             Gender::Female => self.female_names(),
         };
         pool.split_whitespace()
+    }
+
+    /// Localized position title of a built-in template.
+    pub fn builtin_position(self, id: &str) -> Option<&'static str> {
+        Some(match id.trim() {
+            "tech-lead" => self.tech_lead(),
+            "architect" => self.architect(),
+            "researcher" => self.researcher(),
+            "issue-sorter" => self.issue_sorter(),
+            "builder" => self.builder(),
+            "frontend-engineer" => self.frontend_engineer(),
+            "systems-engineer" => self.systems_engineer(),
+            "reviewer" => self.reviewer(),
+            "design-critic" => self.design_critic(),
+            "qa-engineer" => self.qa_engineer(),
+            "bug-hunter" => self.bug_hunter(),
+            "security-auditor" => self.security_auditor(),
+            "docs-keeper" => self.docs_keeper(),
+            "release-manager" => self.release_manager(),
+            _ => return None,
+        })
+    }
+
+    /// Localized one-sentence job description of a built-in template.
+    pub fn builtin_job(self, id: &str) -> Option<&'static str> {
+        Some(match id.trim() {
+            "tech-lead" => self.tech_lead_job(),
+            "architect" => self.architect_job(),
+            "researcher" => self.researcher_job(),
+            "issue-sorter" => self.issue_sorter_job(),
+            "builder" => self.builder_job(),
+            "frontend-engineer" => self.frontend_engineer_job(),
+            "systems-engineer" => self.systems_engineer_job(),
+            "reviewer" => self.reviewer_job(),
+            "design-critic" => self.design_critic_job(),
+            "qa-engineer" => self.qa_engineer_job(),
+            "bug-hunter" => self.bug_hunter_job(),
+            "security-auditor" => self.security_auditor_job(),
+            "docs-keeper" => self.docs_keeper_job(),
+            "release-manager" => self.release_manager_job(),
+            _ => return None,
+        })
+    }
+
+    /// All built-in and custom role templates with localized positions and jobs for this language,
+    /// user agent/model overrides applied, and built-in English identities preserved verbatim.
+    pub fn effective_templates(self, settings: &TemplateSettings) -> Vec<BotTemplate> {
+        settings.effective_with(|tpl| {
+            let position = self.builtin_position(tpl.id).unwrap_or(tpl.position);
+            let job = self.builtin_job(tpl.id).unwrap_or(tpl.job);
+            (position, job)
+        })
+    }
+
+    /// Whether `current` is empty or matches the localized position of built-in template `id` in
+    /// any supported language.
+    pub fn is_builtin_position(id: &str, current: &str) -> bool {
+        let current = current.trim();
+        current.is_empty()
+            || Self::all().any(|lang| {
+                lang.builtin_position(id)
+                    .is_some_and(|pos| pos.eq_ignore_ascii_case(current))
+            })
     }
 
     /// The position of a bot as it stands right behind its name, or nothing if it has none.
@@ -501,5 +564,64 @@ mod tests {
         ] {
             assert_eq!(language.script_error(&error), words);
         }
+    }
+
+    #[test]
+    fn builtin_templates_localize_positions_and_jobs_across_all_four_locales_with_english_identities()
+     {
+        use mia_domain::{BUILTIN_TEMPLATES, TemplateSettings};
+        use std::collections::HashSet;
+
+        let settings = TemplateSettings::default();
+        for language in [
+            Language::EN,
+            Language::JA,
+            Language::ZH_HANS,
+            Language::ZH_HANT,
+        ] {
+            let effective = language.effective_templates(&settings);
+            assert_eq!(effective.len(), BUILTIN_TEMPLATES.len());
+            let positions: HashSet<_> = effective.iter().map(|t| t.position.as_str()).collect();
+            let jobs: HashSet<_> = effective.iter().map(|t| t.job.as_str()).collect();
+            assert_eq!(
+                positions.len(),
+                14,
+                "duplicate position in {}",
+                language.tag()
+            );
+            assert_eq!(jobs.len(), 14, "duplicate job in {}", language.tag());
+            for (tpl, builtin) in effective.iter().zip(BUILTIN_TEMPLATES) {
+                assert_eq!(tpl.identity, builtin.identity);
+                assert!(tpl.identity.is_ascii());
+                if language != Language::EN {
+                    assert_ne!(
+                        tpl.position,
+                        builtin.position,
+                        "{} fell back to English position for {}",
+                        language.tag(),
+                        tpl.id
+                    );
+                    assert_ne!(
+                        tpl.job,
+                        builtin.job,
+                        "{} fell back to English job for {}",
+                        language.tag(),
+                        tpl.id
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            Language::JA.builtin_position("tech-lead"),
+            Some("テックリード")
+        );
+        assert_eq!(Language::JA.builtin_position("builder"), Some("エンジニア"));
+        for matched in ["", "Tech lead", "技术领队", "技術領隊", "テックリード"] {
+            assert!(
+                Language::is_builtin_position("tech-lead", matched),
+                "{matched}"
+            );
+        }
+        assert!(!Language::is_builtin_position("tech-lead", "Chief"));
     }
 }

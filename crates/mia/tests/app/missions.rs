@@ -245,27 +245,30 @@ fn prepare_four_agents(
         agent: AgentId(name.into()),
         selection: Selection::default(),
     };
-    let team = Team {
-        id: Uuid::new_v4().into(),
-        name: "Four agents".into(),
-        rows: team_rows
+    let mut templates = TemplateSettings::default();
+    for (duty, names) in team_rows {
+        let builtins: Vec<&str> = BUILTIN_TEMPLATES
             .iter()
-            .map(|(duty, names)| TeamRow {
-                duty: duty.clone(),
-                entries: names
-                    .iter()
-                    .map(|name| Who::Agent(choice(name)).into())
-                    .collect(),
-                elsewhere: true,
-            })
-            .collect(),
-    };
-    let teams = serde_json::to_value(TeamSettings {
-        usual: Some(team.id),
-        teams: vec![team],
-        ..Default::default()
-    })
-    .unwrap();
+            .filter(|b| b.duty == *duty)
+            .map(|b| b.id)
+            .collect();
+        for (idx, name) in names.iter().enumerate() {
+            if let Some(&id) = builtins.get(idx) {
+                templates.set_agent(id, Some(choice(name)));
+            } else {
+                templates.upsert_custom(BotTemplate {
+                    id: format!("{}-{idx}", duty.name(&[])),
+                    position: format!("Specialist {idx}"),
+                    duty: duty.clone(),
+                    job: "Works on the project.".into(),
+                    identity: "You are thorough.".into(),
+                    agent: Some(choice(name)),
+                    builtin: false,
+                });
+            }
+        }
+    }
+    let templates = serde_json::to_value(templates).unwrap();
     let limits = json!({"sessions": 8});
     let window = json!({"knows_mia_goes_on": true});
 
@@ -282,7 +285,7 @@ fn prepare_four_agents(
         .save(&[
             Change::Project(&project),
             Change::Setting(AgentSettings::NAME, &agents),
-            Change::Setting(TeamSettings::NAME, &teams),
+            Change::Setting(TemplateSettings::NAME, &templates),
             Change::Setting(Limits::NAME, &limits),
             Change::Setting("window", &window),
         ])

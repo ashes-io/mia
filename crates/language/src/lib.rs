@@ -77,6 +77,25 @@ impl Language {
         Self::of_locales(sys_locale::get_locales())
     }
 
+    /// Resolves a stored or BCP-47 language tag (such as `"en"`, `"ja"`, `"zh-Hans"`, `"zh-TW"`),
+    /// falling back to [`Self::EN`] when unknown.
+    pub fn of_tag(tag: &str) -> Self {
+        let tag = tag.trim();
+        #[cfg(feature = "pseudo")]
+        if tag == Self::PSEUDO.tag() {
+            return Self::PSEUDO;
+        }
+        let normalized = match tag {
+            "English" => "en",
+            "Chinese" => "zh-Hans",
+            other => other,
+        };
+        if let Some(exact) = Self::all().find(|it| it.tag().eq_ignore_ascii_case(normalized)) {
+            return exact;
+        }
+        Self::of_locales([normalized.to_owned()])
+    }
+
     /// The first of the user's languages that mia speaks, or else English.
     fn of_locales(locales: impl IntoIterator<Item = String>) -> Self {
         let mut spoken = locales.into_iter().filter_map(|locale| {

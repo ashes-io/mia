@@ -13,7 +13,6 @@ use crate::{
     ActiveLanguage as _, FormLine, Language, LiveLines, LiveText, Tile, button, form, hint,
     main_button,
     mission::{change_missions, missions},
-    team::change_teams,
     tiles,
     window::desk::{Desk, Spot},
 };
@@ -100,7 +99,6 @@ impl OwnDuty {
         let (desk, id, name) = (self.desk.clone(), self.id, name.to_owned());
         let remove = move |_: &mut Window, cx: &mut App| {
             back(&desk, cx);
-            change_teams(&desk, |teams| teams.forget_duty(id), cx);
             change_missions(&desk, |it| it.duties.retain(|duty| duty.id != id), cx);
         };
         ask_once(

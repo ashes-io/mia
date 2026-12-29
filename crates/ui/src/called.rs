@@ -29,8 +29,8 @@ impl Called {
             if let Some(pos) = session
                 .template
                 .as_deref()
-                .filter(|id| matches_builtin_position(id, &bot.position))
-                .and_then(|id| crate::bot::builtin_position(id, l))
+                .filter(|id| mia_language::Language::is_builtin_position(id, &bot.position))
+                .and_then(|id| l.builtin_position(id))
             {
                 return Self {
                     name: l.bot(bot).into(),
@@ -43,7 +43,7 @@ impl Called {
         let localized = session
             .template
             .as_deref()
-            .and_then(|id| crate::bot::builtin_position(id, l));
+            .and_then(|id| l.builtin_position(id));
         let position = localized.or_else(|| {
             session
                 .position
@@ -108,17 +108,6 @@ impl From<&'static str> for Called {
     fn from(name: &'static str) -> Self {
         SharedString::from(name).into()
     }
-}
-
-fn matches_builtin_position(id: &str, current: &str) -> bool {
-    let current = current.trim();
-    if current.is_empty() {
-        return true;
-    }
-    let same = |candidate: &str| candidate.eq_ignore_ascii_case(current);
-    mia_domain::builtin_template(id).is_some_and(|tpl| {
-        same(tpl.position) || same(tpl.position_zh_hans) || same(tpl.position_zh_hant)
-    }) || Language::all().any(|lang| crate::bot::builtin_position(id, lang).is_some_and(same))
 }
 
 #[cfg(test)]

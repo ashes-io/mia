@@ -7,7 +7,7 @@ use std::{
 };
 
 use mia_domain::*;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::{agent::*, bench::*, landing::write, missions::Led, proposals::as_proposed, script};
 
@@ -16,8 +16,8 @@ fn runs(agent: &str) -> Who {
 }
 
 impl Bench {
-    /// The team of all missions that begin from now on.
-    fn sets_up(&self, rows: &[(Duty, &[Who])]) -> Team {
+    /// Sets the team of the active mission.
+    fn sets_team(&self, rows: &[(Duty, &[Who])]) -> Team {
         let rows = rows.iter().map(|(duty, entries)| TeamRow {
             duty: duty.clone(),
             entries: entries.iter().cloned().map(Into::into).collect(),
@@ -28,15 +28,7 @@ impl Bench {
             name: "Every day".into(),
             rows: rows.collect(),
         };
-        let settings = TeamSettings {
-            usual: Some(team.id),
-            teams: vec![team.clone()],
-            ..TeamSettings::default()
-        };
-        self.does(Command::Set {
-            name: TeamSettings::NAME.into(),
-            value: serde_json::to_value(settings).unwrap(),
-        });
+        self.does(MissionCommand::SetTeam(self.mission().id, team.clone()));
         team
     }
 
@@ -44,9 +36,10 @@ impl Bench {
         self.mission().members.last().unwrap().clone()
     }
 
-    /// A builder with something in its worktree that is not committed.
-    fn builds(&self) -> (Led, Actor, std::path::PathBuf) {
+    /// A builder with something in its worktree that is not committed, under a mission `team`.
+    fn builds_with(&self, rows: &[(Duty, &[Who])]) -> (Led, Actor, std::path::PathBuf) {
         let led = self.led();
+        self.sets_team(rows);
         led.plans("Codec", &[], &["codec.rs"]);
         led.adds("Codec", "build", Some(2)).unwrap();
         let (builder, folder) = self.next_member();
@@ -64,11 +57,11 @@ fn is_there(folder: &Path) -> bool {
 fn a_duty_is_done_by_the_first_of_the_team_who_can() {
     let bench = Bench::new();
     let [gone, other] = [runs("gone"), runs(OTHER)];
-    bench.sets_up(&[
+    let led = bench.led();
+    bench.sets_team(&[
         (Duty::Explore, &[gone.clone(), other.clone(), Who::AsTheBot]),
         (Duty::Build, std::slice::from_ref(&gone)),
     ]);
-    let led = bench.led();
     led.adds("Scout", "explore", None).unwrap();
     assert_eq!(bench.next_member().0.agent, OTHER);
     let missing = WhyNot::CannotStart(Obstacle::UnknownAgent("gone".into()));
@@ -95,8 +88,8 @@ fn without_a_team_all_run_like_the_bot_and_judges_elsewhere() {
 #[test]
 fn whoever_leads_can_ask_for_somebody_in_the_team() {
     let bench = Bench::new();
-    bench.sets_up(&[(Duty::Explore, &[Who::AsTheBot, runs(OTHER), runs("gone")])]);
     let led = bench.led();
+    bench.sets_team(&[(Duty::Explore, &[Who::AsTheBot, runs(OTHER), runs("gone")])]);
     let sees = led.home.calls("overview", json!({})).unwrap();
     assert!(sees.contains("`explore`: 1. "), "{sees}");
     assert!(sees.contains(&format!("2. {OTHER}; 3. gone")), "{sees}");
@@ -115,11 +108,10 @@ fn whoever_leads_can_ask_for_somebody_in_the_team() {
 #[test]
 fn at_a_limit_the_next_in_the_team_goes_on_in_the_same_worktree() {
     let bench = Bench::new();
-    bench.sets_up(&[
+    let (led, first, folder) = bench.builds_with(&[
         (Duty::Build, &[runs(OTHER), runs(SUPPLE)]),
         (Duty::Review, &[runs(SUPPLE), Who::AsTheBot]),
     ]);
-    let (led, first, folder) = bench.builds();
     for (name, duty, agent) in [("Scout", "explore", SCRIPTED), ("Critic", "review", SUPPLE)] {
         led.adds(name, duty, None).unwrap();
         let (other, _) = bench.next_member();
@@ -156,8 +148,7 @@ fn at_a_limit_the_next_in_the_team_goes_on_in_the_same_worktree() {
 fn a_member_waits_for_the_end_of_a_limit_if_nobody_else_can_go_on() {
     let bench = Bench::new();
     bench.at("2026-12-25T09:00:00Z");
-    bench.sets_up(&[(Duty::Build, &[runs(OTHER), runs("gone")])]);
-    let (led, builder, _) = bench.builds();
+    let (led, builder, _) = bench.builds_with(&[(Duty::Build, &[runs(OTHER), runs("gone")])]);
     let ends = "2026-12-25T09:05:00Z".parse().unwrap();
     builder.ends(Outcome::Failed {
         reason: "429".into(),
@@ -199,8 +190,8 @@ fn a_bot_of_the_user_takes_part_as_itself() {
         bot: grace.clone(),
         identity: "You are patient.".into(),
     });
-    bench.sets_up(&[(Duty::Explore, &[who.clone(), Who::AsTheBot])]);
     let led = bench.led();
+    bench.sets_team(&[(Duty::Explore, &[who.clone(), Who::AsTheBot])]);
     led.adds("Scout", "explore", None).unwrap();
     let (scout, _) = bench.next_member();
     assert_eq!(scout.agent, OTHER);
@@ -228,8 +219,7 @@ fn a_bot_of_the_user_takes_part_as_itself() {
 #[test]
 fn the_user_changes_who_works_while_the_mission_goes_on() {
     let bench = Bench::new();
-    bench.sets_up(&[(Duty::Build, &[Who::AsTheBot])]);
-    let (led, builder, folder) = bench.builds();
+    let (led, builder, folder) = bench.builds_with(&[(Duty::Build, &[Who::AsTheBot])]);
     let mission = bench.mission().id;
     let team = Team {
         rows: vec![TeamRow {
@@ -242,9 +232,6 @@ fn the_user_changes_who_works_while_the_mission_goes_on() {
     bench.does(MissionCommand::SetTeam(mission, team));
     led.adds("Scout", "explore", None).unwrap();
     assert_eq!(bench.next_member().0.agent, OTHER);
-    // The settings are for other missions.
-    let kept: Value = bench.now().settings[TeamSettings::NAME].clone();
-    assert!(!kept.to_string().contains(OTHER));
 
     let reassign = MissionCommand::Reassign {
         member: bench.mission().members[0].session,
@@ -264,11 +251,11 @@ fn the_user_changes_who_works_while_the_mission_goes_on() {
 #[test]
 fn the_user_reassigns_a_judge_to_another_agent_without_losing_handed_in_work() {
     let bench = Bench::new();
-    bench.sets_up(&[
+    let led = bench.led();
+    bench.sets_team(&[
         (Duty::Build, &[Who::AsTheBot]),
         (Duty::Review, &[runs(OTHER)]),
     ]);
-    let led = bench.led();
     led.home
         .calls(
             "add_part",
@@ -379,9 +366,8 @@ fn ending_mia_cancels_in_flight_team_probes_without_waiting_for_them() {
             options: Default::default(),
         },
     });
-    bench.sets_up(&[(Duty::Review, std::slice::from_ref(&slow))]);
-
     let led = bench.led();
+    bench.sets_team(&[(Duty::Review, std::slice::from_ref(&slow))]);
     let space = bench.mission().space;
     led.home
         .calls(

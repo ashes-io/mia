@@ -26,10 +26,17 @@ impl Bench {
 
     /// The user has agreed to a script, and its bot rests.
     fn led_by(&self, script: &str) -> Actor {
+        self.led_by_with_team(script, None)
+    }
+
+    fn led_by_with_team(&self, script: &str, team: Option<Team>) -> Actor {
         let (home, told) = self.hands_in(script);
         told.unwrap();
         home.ends(Outcome::Completed);
-        let proposal = self.now().proposals[0].clone();
+        let mut proposal = self.now().proposals[0].clone();
+        if let Some(team) = team {
+            proposal.terms.team = Some(team);
+        }
         self.does(ProposalCommand::Begin {
             proposal: proposal.id,
             title: "Fast decoder".into(),
@@ -407,23 +414,14 @@ fn each_call_gets_whoever_in_the_team_can_do_its_duty_and_entry() {
             },
         ],
     };
-    let settings = TeamSettings {
-        usual: Some(team.id),
-        teams: vec![team],
-        ..TeamSettings::default()
-    };
-    bench.does(Command::Set {
-        name: TeamSettings::NAME.into(),
-        value: serde_json::to_value(settings).unwrap(),
-    });
-
-    let home = bench.led_by(
+    let home = bench.led_by_with_team(
         r#"
 a = agent("Look.", duty="explore")
 b = agent("Easy.", duty="build")
 c = agent("Hard.", duty="build", entry="hard parts")
 print(a, b, c)
 "#,
+        Some(team),
     );
     let about = home.calls("read_about_workflows", json!({})).unwrap();
     assert!(
@@ -609,16 +607,8 @@ fn ending_mia_while_a_script_call_probes_the_team_leaves_the_call_open() {
             elsewhere: true,
         }],
     };
-    bench.does(Command::Set {
-        name: TeamSettings::NAME.into(),
-        value: json!(TeamSettings {
-            usual: Some(team.id),
-            teams: vec![team],
-            ..TeamSettings::default()
-        }),
-    });
 
-    let home = bench.led_by("print(agent('Check.', duty='explore'))");
+    let home = bench.led_by_with_team("print(agent('Check.', duty='explore'))", Some(team));
     home.exits();
     wait_until(|| bench.folder.path().join("probing").exists());
     assert!(bench.engine.quit(Duration::from_secs(2)));

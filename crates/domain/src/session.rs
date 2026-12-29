@@ -176,6 +176,17 @@ impl Session {
         self.role.space()
     }
 
+    /// Whether this session works in or belongs to `project`. A projectless Home belongs to none.
+    pub fn in_project(&self, project: ProjectId) -> bool {
+        match self.role {
+            Role::Home(space) => space.project == Some(project),
+            _ => {
+                self.project == Some(project)
+                    || self.space().and_then(|sp| sp.project) == Some(project)
+            }
+        }
+    }
+
     pub fn is_worker(&self) -> bool {
         matches!(self.role, Role::Worker { .. })
     }
@@ -647,5 +658,54 @@ mod tests {
         );
         let restored: Session = serde_json::from_str(&archived_json).unwrap();
         assert!(restored.archived);
+    }
+
+    #[test]
+    fn project_membership_distinguishes_project_spaces_from_projectless_homes() {
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
+        };
+        let bot: BotId = Uuid::from_u128(1).into();
+        let project: ProjectId = Uuid::from_u128(10).into();
+        let other: ProjectId = Uuid::from_u128(11).into();
+        let now = Timestamp::UNIX_EPOCH;
+
+        let mut projectless_home = Session::new(
+            Uuid::from_u128(1).into(),
+            Role::Home(Space::without_project(bot)),
+            agent.clone(),
+            now,
+        );
+        projectless_home.project = Some(project);
+        assert!(!projectless_home.in_project(project));
+
+        let project_home = Session::new(
+            Uuid::from_u128(2).into(),
+            Role::Home(Space::in_project(bot, project)),
+            agent.clone(),
+            now,
+        );
+        assert!(project_home.in_project(project));
+        assert!(!project_home.in_project(other));
+
+        let mut space_worker = Session::new(
+            Uuid::from_u128(3).into(),
+            Role::Worker {
+                space: Space::in_project(bot, project),
+                item: None,
+            },
+            agent.clone(),
+            now,
+        );
+        space_worker.project = None;
+        assert!(space_worker.in_project(project));
+        assert!(!space_worker.in_project(other));
+
+        let mut direct = Session::new(Uuid::from_u128(4).into(), Role::Direct, agent, now);
+        assert!(!direct.in_project(project));
+        direct.project = Some(project);
+        assert!(direct.in_project(project));
+        assert!(!direct.in_project(other));
     }
 }

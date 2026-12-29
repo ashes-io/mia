@@ -5,10 +5,9 @@ use std::path::Path;
 
 use mia_bridge::{Report, Responder, ToolResult};
 use mia_domain::{
-    Act, BotId, CallState, Cause, Delivery, Duty, Ending, Gate, Item, ItemId, Kind, Manner,
-    MessageId, Mission, MissionId, MissionSettings, NoReport, Part, Party, Role, ScriptCall,
-    ScriptError, ScriptFault, ScriptJob, Session, SessionId, Space, TeamSettings, Terms, Verdict,
-    Workflow,
+    Act, CallState, Cause, Delivery, Duty, Ending, Gate, Item, ItemId, Kind, Manner, MessageId,
+    Mission, MissionId, MissionSettings, NoReport, Part, Party, Role, ScriptCall, ScriptError,
+    ScriptFault, ScriptJob, Session, SessionId, Space, Terms, Verdict, Workflow,
 };
 use mia_workflow::{Answer, Answers, Input, Next, Progress, check, run_apart};
 use serde_json::Value;
@@ -306,7 +305,10 @@ impl Core {
     /// How to write a script that leads a mission of this bot, and who there is for it.
     pub fn read_about_workflows(&mut self, session: SessionId, answer: Responder<ToolResult>) {
         let space = self.known(session).ok().and_then(Session::space);
-        let duties = space.map_or(String::new(), |space| self.duties_for_scripts(space.bot));
+        let duties = match space {
+            Some(space) => self.duties_for_scripts(space),
+            None => String::new(),
+        };
         let shelf = self.shelf(space);
         self.in_background(
             move || shelf.list(),
@@ -332,11 +334,16 @@ impl Core {
         Shelf(own.into_iter().chain([self.workflows.clone()]).collect())
     }
 
-    /// The duties of members, with the entries of the bot's team that a script can ask for.
-    fn duties_for_scripts(&self, bot: BotId) -> String {
+    /// The duties of members, with any entries configured on the active mission or proposal in
+    /// `space` that a script can ask for.
+    fn duties_for_scripts(&self, space: Space) -> String {
         let MissionSettings { duties, .. } = self.setting(MissionSettings::NAME);
-        let teams: TeamSettings = self.setting(TeamSettings::NAME);
-        let team = teams.team(bot);
+        let workbench = self.ledger.workbench();
+        let team = workbench
+            .mission_in(space)
+            .map(|mission| &mission.terms)
+            .or_else(|| workbench.proposal_in(space).map(|proposal| &proposal.terms))
+            .and_then(|terms| terms.team.as_ref());
         let lines = Duty::of_members(&duties).map(|duty| {
             let row = team.and_then(|team| team.row(&duty));
             let entries = row.into_iter().flat_map(|row| &row.entries);

@@ -15,7 +15,7 @@ use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, BrowserSettings, Command, Delivery, Limits, Live, MissionId,
     MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, SessionId,
-    SessionState, TeamSettings, TemplateSettings, UserSettings, Workbench,
+    SessionState, TemplateSettings, UserSettings, Workbench,
 };
 use mia_keyring::Keyring;
 use mia_language::Language;
@@ -321,7 +321,6 @@ impl Core {
             BrowserSettings::NAME => check::<BrowserSettings>(&value)?,
             MissionSettings::NAME => check::<MissionSettings>(&value)?,
             NoticeSettings::NAME => check::<NoticeSettings>(&value)?,
-            TeamSettings::NAME => check::<TeamSettings>(&value)?,
             TemplateSettings::NAME => check::<TemplateSettings>(&value)?,
             UserSettings::NAME => check::<UserSettings>(&value)?,
             _ => {}

@@ -127,7 +127,8 @@ fn project_say_on_untrusted_refuses_and_on_trusted_auto_spawns_gender_matched_te
     home_actor.ends(Outcome::Completed);
     assert_eq!(home_actor.does(), "顺便补上基准测试");
 
-    // In `ja` UI locale, auto-generated names use the 3-8 letter ASCII English name pool (zero Japanese names).
+    // In `ja` UI locale, auto-generated names use the 3-8 letter ASCII English name pool while
+    // positions and jobs localize to Japanese and Identity instructions stay in verbatim English.
     set_window_language(&bench, "ja");
     let second_project = bench.repository("encoder");
     bench.does(ProjectCommand::Say {
@@ -147,9 +148,39 @@ fn project_say_on_untrusted_refuses_and_on_trusted_auto_spawns_gender_matched_te
         "expected ASCII English name, got {}",
         en_bot.name
     );
-    assert_eq!(en_bot.position, "Tech lead");
+    assert_eq!(en_bot.position, "テックリード");
+    assert!(
+        en_actor
+            .setup
+            .instructions
+            .contains("You turn a broad goal into well-cut slices"),
+        "{}",
+        en_actor.setup.instructions
+    );
     assert_gender_matched_name_and_portrait(&en_bot.name, en_bot.portrait, Language::EN);
     assert_eq!(en_actor.does(), "Build encoder");
+    en_actor.ends(Outcome::Completed);
+
+    // `@エンジニア` in `ja` locale spawns a Japanese-positioned `builder` specialist.
+    bench.does(ProjectCommand::Say {
+        project: second_project,
+        words: "@エンジニア エンコーダを実装して".into(),
+    });
+    let ja_builder = bench.stage.enter();
+    assert_eq!(ja_builder.does(), "@エンジニア エンコーダを実装して");
+    let ja_builder_bot = bench
+        .now()
+        .bots
+        .iter()
+        .find(|b| b.position == "エンジニア")
+        .expect("Japanese builder bot spawned")
+        .clone();
+    assert_gender_matched_name_and_portrait(
+        &ja_builder_bot.name,
+        ja_builder_bot.portrait,
+        Language::EN,
+    );
+    ja_builder.ends(Outcome::Completed);
 }
 
 #[test]
@@ -165,13 +196,12 @@ fn workers_and_mission_members_auto_generate_from_builtin_and_custom_templates_a
         agent: Some(agent_of(SUPPLE)),
         builtin: false,
     };
+    let mut tpl_settings = TemplateSettings::default();
+    tpl_settings.language = Some("zh-Hans".into());
+    tpl_settings.upsert_custom(custom_simd);
     bench.does(Command::Set {
         name: TemplateSettings::NAME.into(),
-        value: json!(TemplateSettings {
-            custom: vec![custom_simd],
-            agents: Default::default(),
-            language: Some("zh-Hans".into()),
-        }),
+        value: json!(tpl_settings),
     });
 
     let project = bench.repository("decoder");
@@ -264,7 +294,7 @@ fn workers_and_mission_members_auto_generate_from_builtin_and_custom_templates_a
     lead.ends(Outcome::Completed);
     let _reports = lead.begins();
 
-    // 2. Mission (`Swarm`, so every build part has an automatic `Review` gate) with 0 `TeamSettings`:
+    // 2. Mission (`Swarm`, so every build part has an automatic `Review` gate) with no per-mission team:
     // custom template `rust-simd` runs on its preferred `SUPPLE` agent, and the auto-spawned
     // `Review` judge diversifies onto a different agent (`SCRIPTED` or `OTHER`).
     lead.calls(
@@ -307,7 +337,7 @@ fn workers_and_mission_members_auto_generate_from_builtin_and_custom_templates_a
     let builder = bench.stage.enter();
     assert_eq!(
         builder.agent, SUPPLE,
-        "custom template agent preference honored without TeamSettings"
+        "custom template agent preference honored without a per-mission team"
     );
     assert!(
         builder
@@ -350,7 +380,7 @@ fn workers_and_mission_members_auto_generate_from_builtin_and_custom_templates_a
     let judge = bench.stage.enter();
     assert_ne!(
         judge.agent, SUPPLE,
-        "judge diversifies away from builder's agent without TeamSettings"
+        "judge diversifies away from builder's agent without a per-mission team"
     );
     let judge_prompt = judge.begins();
     assert!(

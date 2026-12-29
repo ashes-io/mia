@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use mia_domain::{
     BotId, Formation, Hurdle, KeptWorkflow, MissionId, NeedsApproval, ProjectCommand, Proposal,
-    ProposalCommand, Space, Team, TeamRow, TeamSettings, Terms, Who, WishedMission, Words,
+    ProposalCommand, Space, Team, TeamRow, Terms, Who, WishedMission, Words,
 };
 use uuid::Uuid;
 
@@ -22,9 +22,9 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, LiveLines, LiveText,
     Measures as _, Surfaces as _, TextSize as _,
     bot::Paper,
-    button, icon_button, long_choice, main_button, note, problem_note, pt, radius, rows,
-    small_button, small_heading, spoken,
-    team::{People, change_teams, teams},
+    button, icon_button, main_button, note, problem_note, pt, radius, rows, small_button,
+    small_heading, spoken,
+    team::People,
     text_field,
     views::{open_keep_workflow_dialog, settings::Problem},
     window::desk::Desk,
@@ -194,7 +194,7 @@ impl ProposalCard {
         let words = Words {
             wish: Some(WishedMission {
                 formation: self.terms.formation,
-                team: self.terms.team.as_ref().map(|team| team.id),
+                team: None,
             }),
             ..Words::default()
         };
@@ -360,60 +360,7 @@ impl ProposalCard {
             this.update(cx, |card, cx| card.set_row(row, cx)).ok();
         };
         let table = line_up.table(&desk, &people, set, cx);
-        Some(section(l.team(), self.which_team(l, cx), table))
-    }
-
-    /// Another team can be taken, and what was changed in this one can be kept.
-    fn which_team(&self, l: Language, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let all = teams(&self.desk, cx).teams;
-        if all.is_empty() {
-            self.terms.team.as_ref()?;
-            let default_name = l.first_team_name();
-            let save = small_button("save-team", l.save_as_a_team()).on_click(cx.listener(
-                move |card, _, _, cx| {
-                    let Some(mut team) = card.terms.team.clone() else {
-                        return;
-                    };
-                    if team.name.trim().is_empty() {
-                        team.name = default_name.to_owned();
-                    }
-                    card.terms.team = Some(team.clone());
-                    change_teams(&card.desk, move |settings| settings.add(team), cx);
-                    card.changed(cx);
-                },
-            ));
-            return Some(save.into_any_element());
-        }
-        let nth = |team: &Team| all.iter().position(|it| it.id == team.id);
-        let chosen = self.terms.team.as_ref().and_then(nth);
-        let is_changed = chosen.is_some_and(|nth| Some(&all[nth]) != self.terms.team.as_ref());
-        let keep = is_changed.then(|| {
-            small_button("keep", l.keep_in_the_team()).on_click(cx.listener(|card, _, _, cx| {
-                let Some(team) = card.terms.team.clone() else {
-                    return;
-                };
-                let keep = |teams: &mut TeamSettings| {
-                    if let Some(it) = teams.teams.iter_mut().find(|it| it.id == team.id) {
-                        *it = team;
-                    }
-                };
-                change_teams(&card.desk, keep, cx);
-            }))
-        });
-        let names: Vec<SharedString> = all.iter().map(|it| it.name.clone().into()).collect();
-        let shown = chosen.map_or_else(|| l.no_team().into(), |nth| names[nth].clone());
-        let this = cx.weak_entity();
-        let take = move |nth: usize, _: &mut Window, cx: &mut App| {
-            let team = all[nth].clone();
-            let take = |card: &mut Self, cx: &mut Context<Self>| {
-                card.terms.team = Some(team);
-                card.changed(cx);
-            };
-            this.update(cx, take).ok();
-        };
-        let choice = long_choice("team", shown, names, chosen, take, cx);
-        let row = div().h_flex().gap(pt(6.)).children(keep).child(choice);
-        Some(row.into_any_element())
+        Some(section(l.team(), None, table))
     }
 
     /// What only the user can mend before it can begin.

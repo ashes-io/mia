@@ -1,11 +1,9 @@
-use std::collections::BTreeMap;
-
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentChoice, AgentId, AgentSettings, Bot, BotId, Duty, DutyId, Installation, ModelSpec,
-    Obstacle, Profile, Selection, TeamId,
+    AgentChoice, AgentId, AgentSettings, Bot, BotId, Duty, Installation, ModelSpec, Obstacle,
+    Profile, Selection, TeamId, TemplateSettings,
 };
 
 /// Who does which duty. A duty without a row is done by whoever does it
@@ -57,64 +55,6 @@ impl From<Who> for TeamEntry {
     }
 }
 
-/// The teams that the user has, in the form they are stored in: as JSON under
-/// [`TeamSettings::NAME`].
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct TeamSettings {
-    pub teams: Vec<Team>,
-    /// The one of every bot for which no other is chosen.
-    pub usual: Option<TeamId>,
-    pub bots: BTreeMap<BotId, TeamId>,
-}
-
-impl TeamSettings {
-    /// The part of the settings that holds this.
-    pub const NAME: &str = "teams";
-
-    /// The team that the missions of a bot use. `None` if the user has set up none.
-    pub fn team(&self, bot: BotId) -> Option<&Team> {
-        let known = |id: &TeamId| self.teams.iter().find(|team| team.id == *id);
-        let own = self.bots.get(&bot).and_then(known);
-        own.or_else(|| self.usual.as_ref().and_then(known))
-    }
-
-    /// The first team is the usual one.
-    pub fn add(&mut self, team: Team) {
-        self.usual.get_or_insert(team.id);
-        self.teams.push(team);
-    }
-
-    /// Bots that have used it go on with the usual one.
-    pub fn remove(&mut self, id: TeamId) {
-        self.teams.retain(|team| team.id != id);
-        self.bots.retain(|_, team| *team != id);
-        self.usual.take_if(|usual| *usual == id);
-        self.usual = self.usual.or(self.teams.first().map(|team| team.id));
-    }
-
-    pub fn make_usual(&mut self, id: TeamId) {
-        self.usual = Some(id);
-        self.bots.retain(|_, team| *team != id);
-    }
-
-    /// The missions of a bot use this team from now on. Without one it is the usual one, whichever
-    /// that will be.
-    pub fn choose(&mut self, bot: BotId, id: Option<TeamId>) {
-        match id.filter(|id| self.usual != Some(*id)) {
-            Some(id) => self.bots.insert(bot, id),
-            None => self.bots.remove(&bot),
-        };
-    }
-
-    /// The user has given up a duty of their own.
-    pub fn forget_duty(&mut self, id: DutyId) {
-        for team in &mut self.teams {
-            team.rows.retain(|row| row.duty != Duty::Custom(id));
-        }
-    }
-}
-
 impl Team {
     pub fn row(&self, duty: &Duty) -> Option<&TeamRow> {
         self.rows.iter().find(|row| row.duty == *duty)
@@ -152,6 +92,7 @@ pub struct Staff<'a> {
     /// All agents there are.
     pub agents: &'a [AgentNow],
     pub settings: &'a AgentSettings,
+    pub templates: &'a TemplateSettings,
 }
 
 /// What decides whether an agent can work now.
@@ -244,6 +185,34 @@ pub enum InCommon {
 }
 
 impl Staff<'_> {
+    /// Who does a duty when `team` overrides it for one mission, or else as configured in
+    /// [`TemplateSettings`], falling back to [`Self::usual_row`].
+    pub fn duty_row(&self, bot: &Bot, duty: Duty, judges: bool, team: Option<&Team>) -> TeamRow {
+        if let Some(row) = team
+            .and_then(|team| team.row(&duty))
+            .filter(|row| !row.entries.is_empty())
+        {
+            return row.clone();
+        }
+        let mut preferred = self.templates.duty_agents(&duty);
+        match preferred.len() {
+            0 => self.usual_row(bot, duty, judges),
+            1 => TeamRow {
+                duty,
+                entries: vec![Who::Agent(preferred.remove(0)).into(), Who::AsTheBot.into()],
+                elsewhere: false,
+            },
+            _ => TeamRow {
+                duty,
+                entries: preferred
+                    .into_iter()
+                    .map(|c| Who::Agent(c).into())
+                    .collect(),
+                elsewhere: true,
+            },
+        }
+    }
+
     /// Who does a duty for `bot` if nothing is set up for it: whoever runs like the bot. For whoever
     /// `judges`, the other agents stand behind that.
     pub fn usual_row(&self, bot: &Bot, duty: Duty, judges: bool) -> TeamRow {
@@ -479,6 +448,7 @@ mod tests {
         bots: Vec<Bot>,
         agents: Vec<AgentNow>,
         settings: AgentSettings,
+        templates: TemplateSettings,
     }
 
     impl House {
@@ -500,14 +470,20 @@ mod tests {
                     },
                 ],
                 settings: AgentSettings::default(),
+                templates: TemplateSettings::default(),
             }
         }
 
         fn staff(&self) -> Staff<'_> {
+            self.staff_with(&self.templates)
+        }
+
+        fn staff_with<'a>(&'a self, templates: &'a TemplateSettings) -> Staff<'a> {
             Staff {
                 bots: &self.bots,
                 agents: &self.agents,
                 settings: &self.settings,
+                templates,
             }
         }
 
@@ -740,59 +716,6 @@ mod tests {
     }
 
     #[test]
-    fn a_bot_has_a_team_of_its_own_or_the_usual_one() {
-        let team = |n| Team {
-            id: id(n),
-            name: n.to_string(),
-            rows: Vec::new(),
-        };
-        let settings = TeamSettings {
-            teams: vec![team(1), team(2)],
-            usual: Some(id(1)),
-            bots: [(id(11), id(2)), (id(12), id(9))].into(),
-        };
-        let teams = [10, 11, 12].map(|bot| settings.team(id(bot)).map(|team| team.id));
-        // The team of the last one is no longer there.
-        assert_eq!(teams, [Some(id(1)), Some(id(2)), Some(id(1))]);
-        assert_eq!(TeamSettings::default().team(id(10)), None);
-    }
-
-    #[test]
-    fn there_is_a_usual_team_as_long_as_there_is_any() {
-        let team = |n| Team {
-            id: id(n),
-            name: n.to_string(),
-            rows: Vec::new(),
-        };
-        let mut settings = TeamSettings::default();
-        settings.add(team(1));
-        settings.add(team(2));
-        assert_eq!(settings.usual, Some(id(1)));
-
-        settings.choose(id(11), Some(id(2)));
-        settings.choose(id(12), Some(id(1)));
-        assert_eq!(
-            settings.bots,
-            [(id(11), id(2))].into(),
-            "it is the usual one"
-        );
-        settings.make_usual(id(2));
-        assert_eq!(settings.bots, [].into());
-
-        settings.choose(id(11), Some(id(1)));
-        settings.choose(id(11), None);
-        assert_eq!(settings.bots, [].into());
-        settings.choose(id(11), Some(id(1)));
-        settings.remove(id(1));
-        assert_eq!((settings.usual, settings.bots.len()), (Some(id(2)), 0));
-        settings.add(team(3));
-        settings.remove(id(2));
-        assert_eq!(settings.usual, Some(id(3)));
-        settings.remove(id(3));
-        assert_eq!(settings, TeamSettings::default());
-    }
-
-    #[test]
     fn a_team_keeps_only_what_is_not_as_usual() {
         let translate = Duty::Custom(id(5));
         let mut team = Team {
@@ -821,11 +744,6 @@ mod tests {
         assert_eq!(row.entries, [Who::AsTheBot.into()]);
         team.set_row(nobody(true));
         assert_eq!(team.row(&Duty::Review), None);
-
-        let mut settings = TeamSettings::default();
-        settings.add(team);
-        settings.forget_duty(id(5));
-        assert_eq!(settings.teams[0].rows, []);
     }
 
     #[test]
@@ -888,5 +806,95 @@ mod tests {
         assert_eq!(team.row(&Duty::Build), None);
         let again = serde_json::to_value(&team).unwrap();
         assert_eq!(serde_json::from_value::<Team>(again).unwrap(), team);
+    }
+
+    #[test]
+    fn template_preferences_staff_duties_and_per_mission_team_overrides_them() {
+        use crate::TemplateSettings;
+
+        let house = House::new();
+        let ada = house.bots[0].clone();
+
+        // 1. Single template preference on Build (`codex/small`) and Review (`claude/haiku`):
+        let mut templates = TemplateSettings::default();
+        templates.set_agent("builder", Some(runs("codex/small", None)));
+        templates.set_agent("reviewer", Some(runs("claude/haiku", Some("high"))));
+        let staff = house.staff_with(&templates);
+
+        let build_row = staff.duty_row(&ada, Duty::Build, false, None);
+        let built = staff.choose(&ada, &build_row, None).unwrap();
+        assert_eq!(built.runs, runs("codex/small", None));
+
+        let review_row = staff.duty_row(&ada, Duty::Review, true, None);
+        let reviewed = staff.choose(&ada, &review_row, Some(&built.runs)).unwrap();
+        assert_eq!(reviewed.runs, runs("claude/haiku", Some("high")));
+        assert_eq!(reviewed.shares, None);
+
+        // Even when the user explicitly configures Reviewer on the same agent as the builder,
+        // that single explicit template preference wins over unconfigured agents; if missing, it
+        // falls back to AsTheBot.
+        templates.set_agent("builder", None);
+        templates.set_agent("reviewer", Some(runs("claude/haiku", None)));
+        let staff = house.staff_with(&templates);
+        let default_build = staff
+            .choose(&ada, &staff.duty_row(&ada, Duty::Build, false, None), None)
+            .unwrap();
+        assert_eq!(default_build.runs, runs("claude", None));
+        let same_agent_review = staff
+            .choose(
+                &ada,
+                &staff.duty_row(&ada, Duty::Review, true, None),
+                Some(&default_build.runs),
+            )
+            .unwrap();
+        assert_eq!(same_agent_review.runs, runs("claude/haiku", None));
+        assert_eq!(same_agent_review.shares, Some(Agent));
+
+        templates.set_agent("reviewer", Some(runs("pi", None)));
+        let staff = house.staff_with(&templates);
+        let fallback = staff
+            .choose(
+                &ada,
+                &staff.duty_row(&ada, Duty::Review, true, None),
+                Some(&default_build.runs),
+            )
+            .unwrap();
+        assert_eq!(fallback.runs, runs("claude", None));
+        assert_eq!(
+            fallback.passed_over,
+            [PassedOver {
+                entry: 0,
+                why: CannotStart(Obstacle::NotInstalled("pi".into())),
+            }]
+        );
+
+        // 2. Multiple template preferences on a duty preserve order and per-mission Team overrides win:
+        templates.set_agent("builder", Some(runs("codex/large", None)));
+        templates.set_agent("frontend-engineer", Some(runs("claude/haiku", None)));
+        let staff = house.staff_with(&templates);
+        let multi_build = staff.duty_row(&ada, Duty::Build, false, None);
+        assert_eq!(
+            multi_build.entries,
+            vec![
+                Who::Agent(runs("codex/large", None)).into(),
+                Who::Agent(runs("claude/haiku", None)).into(),
+            ]
+        );
+
+        let mut override_team = Team {
+            id: id(99),
+            name: String::new(),
+            rows: Vec::new(),
+        };
+        override_team.set_row(TeamRow {
+            duty: Duty::Build,
+            entries: vec![Who::Agent(runs("claude/opus", None)).into()],
+            elsewhere: true,
+        });
+        let overridden = staff.duty_row(&ada, Duty::Build, false, Some(&override_team));
+        assert_eq!(
+            overridden.entries,
+            vec![Who::Agent(runs("claude/opus", None)).into()]
+        );
     }
 }

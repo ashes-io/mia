@@ -169,35 +169,23 @@ fn a_mission_begins_with_what_the_user_has_changed() {
 #[test]
 fn a_mission_begins_with_the_team_that_the_user_has_seen() {
     let bench = Bench::new();
-    let [usual, chosen] = ["Everyday", "Careful"].map(|name| Team {
+    let chosen = Team {
         id: new_id(),
-        name: name.into(),
+        name: "Careful".into(),
         rows: vec![TeamRow {
             duty: Duty::Build,
             entries: vec![Who::Agent(agent_of("elsewhere")).into()],
             elsewhere: false,
         }],
-    });
-    let teams = |settings: TeamSettings| {
-        let (name, value) = (TeamSettings::NAME.into(), json!(settings));
-        bench.does(Command::Set { name, value });
     };
-    teams(TeamSettings {
-        usual: Some(usual.id),
-        teams: vec![usual, chosen.clone()],
-        ..TeamSettings::default()
-    });
-    let asked = bench.wished(Some(WishedMission {
-        team: Some(chosen.id),
-        ..SWARM
-    }));
+    let asked = bench.wished(Some(SWARM));
     asked.proposes().unwrap();
-    let proposal = bench.proposal();
-    assert_eq!(proposal.terms.team, Some(chosen));
+    let mut proposal = bench.proposal();
+    assert_eq!(proposal.terms.team, None);
 
-    teams(TeamSettings::default());
+    proposal.terms.team = Some(chosen.clone());
     bench.agrees_to(&proposal).unwrap();
-    assert_eq!(bench.now().missions[0].terms, proposal.terms);
+    assert_eq!(bench.now().missions[0].terms.team, Some(chosen));
 }
 
 #[test]

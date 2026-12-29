@@ -123,8 +123,8 @@ pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
 pub use shared_list::SharedList;
 pub use space::{Contents, Space};
 pub use team::{
-    AgentNow, Appointment, Chosen, InCommon, PassedOver, Staff, Team, TeamEntry, TeamRow,
-    TeamSettings, Who, WhyNot,
+    AgentNow, Appointment, Chosen, InCommon, PassedOver, Staff, Team, TeamEntry, TeamRow, Who,
+    WhyNot,
 };
 pub use template::{
     BUILTIN_TEMPLATES, BotTemplate, BuiltinTemplate, TemplateSettings, builtin_template,

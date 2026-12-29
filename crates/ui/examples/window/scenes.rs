@@ -2785,9 +2785,7 @@ fn proposed(formation: Formation, mut state: State, l: Language) -> State {
     proposal.hurdle = None;
     let terms = &mut proposal.terms;
     terms.formation = formation;
-    let teams = workbench.settings.get(TeamSettings::NAME).cloned();
-    let teams = teams.map(|teams| serde_json::from_value::<TeamSettings>(teams).unwrap());
-    terms.team = teams.and_then(|teams| teams.team(proposal.space.bot).cloned());
+    terms.team = None;
     match formation.arrangement().needs_approval {
         Some(NeedsApproval::Brief) => terms.brief = Some(brief(l)),
         Some(NeedsApproval::Script) => terms.script = Some(SCRIPT.into()),

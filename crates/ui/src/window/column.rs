@@ -33,11 +33,7 @@ use crate::{
     count_badge, height, icon_button, mark,
     mission::{Everybody, MissionStands},
     portrait, pt, radius, sign, spoken, user_picture,
-    views::{
-        overview,
-        room::{archived_project_sessions, can_manage_session, project_sessions, project_sign},
-        settings,
-    },
+    views::{overview, room::project_sign, settings},
 };
 
 /// How long a finished session stays visible beneath an open project in the sidebar.
@@ -318,7 +314,7 @@ impl Column {
         let how = l.progress(session, now);
         let id = session.id;
         let archived = session.archived;
-        let can_manage = can_manage_session(session, workbench);
+        let can_manage = workbench.is_session_manageable(id);
         let row = Entry {
             content: id.into(),
             picture,
@@ -480,7 +476,8 @@ impl Column {
             };
             let sessions: Vec<_> = {
                 let state = self.desk.read(cx);
-                project_sessions(project.id, &workbench)
+                workbench
+                    .project_sessions(project.id)
                     .into_iter()
                     .filter(|s| {
                         !in_mission(s.id)
@@ -496,7 +493,7 @@ impl Column {
             for session in sessions {
                 rows.push(self.session(session, pt(21.), cx));
             }
-            let archived = archived_project_sessions(project.id, &workbench);
+            let archived = workbench.archived_project_sessions(project.id);
             if !archived.is_empty() {
                 let is_expanded = self.expanded_archived.contains(&project.id);
                 rows.push(self.archived_disclosure(project.id, archived.len(), is_expanded, cx));
@@ -751,7 +748,7 @@ fn should_show_below_project(
     workbench: &Workbench,
     now: Timestamp,
 ) -> bool {
-    if matches!(session.role, SessionRole::Home(sp) if sp.project.is_none()) {
+    if !session.in_project(project) {
         return false;
     }
     if desk.is_current(session.id)

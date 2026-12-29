@@ -181,7 +181,7 @@ impl Core {
         Ok(())
     }
 
-    fn delete_bot(&mut self, bot: BotId) -> Result<(), Refused> {
+    pub(crate) fn delete_bot(&mut self, bot: BotId) -> Result<(), Refused> {
         self.ledger.workbench().bot(bot).ok_or(Refused::Gone)?;
         self.clear(Space::without_project(bot));
         for space in self.occupied_spaces(|space| space.bot == bot && space.project.is_some()) {

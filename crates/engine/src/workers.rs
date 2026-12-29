@@ -187,6 +187,12 @@ impl Core {
         };
         let item = session.item();
         let verdict = Verdict::Missing(reason);
+        if let Party::Bot(space) = to
+            && self.ledger.workbench().home(space).is_none()
+        {
+            self.set_verdict(worker, verdict);
+            return;
+        }
         let text = format!(
             "This worker did not report. {why}\n\nWhat it has done so far is still there: see \
              `read_worker`."
