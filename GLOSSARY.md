@@ -77,7 +77,7 @@ _Avoid_: System prompt, soul
 ### Where it happens
 
 **Project**:
-A folder the user has added to Mia and decided whether to trust. Each trusted project opens in a unified **Room**.
+A folder the user has added to Mia and decided whether to trust. Selecting a trusted project opens Start pre-selected to it, while its ongoing group conversation and background collaboration live in its unified **Room**.
 _Avoid_: Repo, workspace
 
 **Room**:
@@ -85,7 +85,7 @@ The unified group-chat view of a trusted **Project**, where the user gives tasks
 _Avoid_: Channel, lobby, thread
 
 **Session**:
-One conversation with an **Agent**, which can be resumed after the program behind it has ended.
+One conversation with an **Agent**, which can be resumed after the program behind it has ended. When archived, it keeps its **Transcript** under the **Project**'s archived list, is left out of active lists, **Room** feeds, `@`-mentions and **Presence**, and returns when unarchived or spoken to again.
 _Avoid_: Chat, thread, tab
 
 **Home**:
@@ -167,7 +167,7 @@ How a **Mission** is arranged: who leads, who talks to whom, and who judges. The
 _Avoid_: Mode, pattern, strategy
 
 **Proposal**:
-A **Mission** before it begins: goal, **Formation**, **Team** and limits, and the **Brief** or script that the user has to approve. The user changes it, begins it or dismisses it.
+A **Mission** before it begins: goal, **Formation** and limits, and the **Brief** or script that the user has to approve. The user changes it, begins it or dismisses it.
 _Avoid_: Draft, plan, request
 
 **Lead**:

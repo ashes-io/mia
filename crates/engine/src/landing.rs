@@ -1,6 +1,7 @@
-//! What becomes of a worker's changes once its job is over. The bot has the first word, and only
-//! the user decides. mia does what they say, tells the bot, and clears away what nobody needs any
-//! more. By itself it merges, publishes and discards nothing.
+//! What becomes of a worker's or a mission's changes once the work is over: verified local merges
+//! into the target branch run automatically when clean, and unneeded worktrees are cleared away.
+//! Merge conflicts, uncommitted local obstacles, early halts, pull requests, revisions, and
+//! escalated discards are decided with the user.
 
 use std::collections::HashMap;
 
