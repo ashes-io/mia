@@ -35,6 +35,7 @@ impl Complaint {
         tell(
             Language::of_system().cannot_open_window(),
             &self.to_string(),
+            true,
         );
     }
 }
@@ -56,15 +57,68 @@ impl Display for Complaint {
 /// Tells the user why the window they want does not open yet.
 pub fn tell_of_older_mia() {
     let l = Language::of_system();
-    tell(l.opens_later(), l.older_mia_works());
+    tell(l.opens_later(), l.older_mia_works(), false);
 }
 
-fn tell(title: &str, words: &str) {
+fn tell(title: &str, words: &str, modal: bool) {
     eprintln!("mia: {words}");
     if io::stderr().is_terminal() {
         return;
     }
-    let _ = mia_service::show_notice(title, words);
+    #[cfg(unix)]
+    {
+        let _ = modal;
+        let _ = mia_service::show_notice(title, words);
+    }
+    #[cfg(windows)]
+    if modal && !has_stderr() {
+        show_error_dialog(title, words);
+    }
+}
+
+#[cfg(windows)]
+fn has_stderr() -> bool {
+    use windows_sys::Win32::{
+        Foundation::INVALID_HANDLE_VALUE,
+        Storage::FileSystem::{FILE_TYPE_UNKNOWN, GetFileType},
+        System::Console::{GetStdHandle, STD_ERROR_HANDLE},
+    };
+    #[expect(
+        unsafe_code,
+        reason = "Win32 standard handle inspection avoids modal dialogs when stderr is attached"
+    )]
+    // SAFETY: `GetStdHandle` takes a standard handle constant, and `GetFileType` is only called
+    // on non-null, non-invalid handles.
+    unsafe {
+        let handle = GetStdHandle(STD_ERROR_HANDLE);
+        !handle.is_null()
+            && handle != INVALID_HANDLE_VALUE
+            && GetFileType(handle) != FILE_TYPE_UNKNOWN
+    }
+}
+
+#[cfg(windows)]
+fn show_error_dialog(title: &str, words: &str) {
+    use std::ptr;
+
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+
+    let title: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let words: Vec<u16> = words.encode_utf16().chain(std::iter::once(0)).collect();
+    #[expect(
+        unsafe_code,
+        reason = "Win32 MessageBoxW surfaces startup failures when launched without stderr"
+    )]
+    // SAFETY: `title` and `words` are NUL-terminated UTF-16 buffers that outlive the call, and a
+    // null owner HWND opens an unowned top-level error dialog.
+    unsafe {
+        MessageBoxW(
+            ptr::null_mut(),
+            words.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
 }
 
 impl From<io::Error> for Complaint {
@@ -76,5 +130,15 @@ impl From<io::Error> for Complaint {
 impl From<serde_json::Error> for Complaint {
     fn from(error: serde_json::Error) -> Self {
         Self::other(error)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_runner_has_stderr_attached() {
+        assert!(has_stderr());
     }
 }

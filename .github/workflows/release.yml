@@ -84,6 +84,7 @@ jobs:
             -p mia-keyring -p mia-bridge -p mia-link -p mia-language -p mia-models
           cargo test --locked --no-fail-fast -p mia-agents -p mia-browser --lib
           cargo test --locked --no-fail-fast -p mia --bin mia
+          cargo test --locked --no-fail-fast -p mia --test service_start
 
       - name: Build Windows package
         shell: bash
