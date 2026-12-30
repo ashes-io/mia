@@ -591,3 +591,80 @@ async fn trusted_home_session_composer_offers_work_mode_and_renders_formation_pi
     user.show(Ok(workbench));
     assert!(!user.sees("How it works: Auto"));
 }
+
+#[gpui_kit::test]
+async fn refusal_notice_does_not_overlap_composer_footer_controls(cx: &mut TestAppContext) {
+    let mut user = looking_at(idle(), Talk::default(), cx).await;
+    let mut workbench = user.workbench();
+    let project_id = workbench.projects[0].id;
+    let space = Space::in_project(id(crate::sample::CELIA), project_id);
+    workbench.sessions[0].role = Role::Home(space);
+    workbench.sessions[0].project = Some(project_id);
+    user.show(Ok(workbench));
+
+    // Open the side panel so the stage matches a workspace beside Changes/Items.
+    user.resize(1400., 860.);
+    if user.see(|window| window.try_find("side")).is_none() {
+        user.click("Side panel");
+    }
+    assert!(user.see(|window| window.try_find("side")).is_some());
+
+    let conflict = Refused::Landing(Hurdle::Conflicts(vec!["models.py".into()]));
+    user.backstage.refuses.replace(Some(conflict));
+    let notice_text = "That was not done: both sides have changed models.py";
+    user.write("Check models");
+    user.press("enter");
+    assert!(user.sees(notice_text));
+
+    // The notice must not steal keyboard focus from the field.
+    user.type_in(" again");
+    assert_eq!(user.draft(), "Check models again");
+
+    let check = |user: &mut User, width: f32, height: f32, label: &str| {
+        user.resize(width, height);
+        let (refusal, close, controls) = user.see(|window| {
+            let refusal = window.find("refusal").bounds();
+            let close = window.within("refusal").find("close").bounds();
+            let controls = [
+                ("permission", window.find("permission").bounds()),
+                ("wish", window.find("wish").bounds()),
+                ("model", window.find("agent").bounds()),
+                ("send", window.find("send").bounds()),
+            ];
+            (refusal, close, controls)
+        });
+        assert!(
+            refusal.size.width > gpui_kit::px(0.)
+                && refusal.size.height > gpui_kit::px(0.)
+                && refusal.left() >= gpui_kit::px(0.)
+                && refusal.top() >= gpui_kit::px(0.)
+                && refusal.right() <= gpui_kit::px(width)
+                && refusal.bottom() <= gpui_kit::px(height),
+            "refusal notice clipped ({label} {width}x{height}): {refusal:?}"
+        );
+        assert!(
+            close.size.width > gpui_kit::px(0.)
+                && close.right() <= gpui_kit::px(width)
+                && close.bottom() <= gpui_kit::px(height),
+            "refusal close button clipped ({label} {width}x{height}): {close:?}"
+        );
+        for (name, control) in controls {
+            assert!(
+                !refusal.intersects(&control),
+                "refusal notice overlaps composer {name} ({label} {width}x{height}): refusal={refusal:?}, {name}={control:?}"
+            );
+        }
+    };
+
+    check(&mut user, 1400., 860., "with side panel");
+
+    // Close the side panel so narrow widths show the active pane unobstructed.
+    user.click("Side panel");
+    assert!(user.see(|window| window.try_find("side")).is_none());
+    for (width, height) in [(1400., 860.), (860., 700.), (420., 600.)] {
+        check(&mut user, width, height, "stage only");
+    }
+
+    user.click_in("refusal", "Close");
+    assert!(!user.sees(notice_text));
+}

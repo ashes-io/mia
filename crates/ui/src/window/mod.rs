@@ -689,15 +689,16 @@ impl Render for MainWindow {
                 let main = parts.main(window, cx);
                 let warning = warning::warning(&parts.desk, cx);
                 let refusal = refusal::refusal(&parts.desk, cx);
-                let content = div()
-                    .relative()
+                div()
                     .v_flex()
                     .size_full()
                     .children(
                         warning.map(|warning| div().flex_none().pt(pt(MARGIN)).child(warning)),
                     )
-                    .child(div().flex_1().min_h_0().child(main));
-                content.children(refusal)
+                    .child(div().flex_1().min_h_0().child(main))
+                    .children(
+                        refusal.map(|refusal| div().flex_none().pb(pt(MARGIN)).child(refusal)),
+                    )
             }
         };
         let desk = self.content.as_ref().ok().map(|parts| parts.desk.read(cx));
