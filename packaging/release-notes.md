@@ -6,8 +6,8 @@
 
 ## @VERSION@ 更新内容
 
-- **界面内远程绑定与多环境实时切换（`PR #364`、`#365`）**：支持随时在界面内绑定、重命名和移除多台远程 Mia 服务（覆盖起始页、侧栏环境切换器、`设置 -> 其他电脑` 与 `Ctrl K` 命令面板），并配套 `mia env [use|rename|remove]` 和 `mia disconnect [--all | <name>]` 命令行操作；客户端支持在同一窗口中于本机（`此电脑`）与多台已配对远程环境间实时切换（切换前自动保存窗口记忆与草稿、干净关闭旧连接且不中断本机正在运行的后台任务）；远程服务优雅关闭或连接断开时保留客户端窗口并通过「在此电脑上工作」一键切回本机而不丢失已保存配对，空闲本地服务在切回远程后立即退出；全部连接诊断与断开提示均已完成四语本地化（`en`、`zh-Hans`、`zh-Hant`、`ja`）。
-- **统一默认数据与缓存目录为 `~/.mia`（`PR #363`）**：未指定 `--data` 时，所有持久化数据与缓存（`mia.db`、`memory/memory.db`、浏览器数据与缓存、会话、worktree、远程设备注册表与崩溃报告）统一存放于 `~/.mia`（Windows 上为 `%USERPROFILE%\.mia`）；该变更采用全新目录路径，不自动迁移旧目录（`~/.local/share/mia` / `%LOCALAPPDATA%\mia`），`--data` 自定义路径覆盖与卸载保留数据行为保持不变。
+- **修复 Windows 启动死锁并补充无终端错误弹窗（`PR #368`）**：修复 Windows 上启动后台服务 `mia serve` 时因标准输出/错误管道句柄继承导致 `mia.exe` 长时间阻塞、无法打开主窗口以及管道调用（如 `mia devices on`）挂起的问题——在拉起后台服务前清除标准句柄的 `HANDLE_FLAG_INHERIT` 标志并直接拉起分离式服务进程，补充原生 Windows `service_start` 回归测试；同时在脱离终端（无 stderr 句柄，如资源管理器双击启动）遇到致命启动错误时弹出 Win32 `MessageBoxW` 错误提示对话框，避免静默退出。
+- **修复 Windows 标题栏拖拽区吞掉顶部控件与窗口按钮点击（`PR #369`）**：修复 Windows 标题栏 `WindowControlArea::Drag`（`HTCAPTION`）拦截并吞掉所有可拖拽顶部栏控件（设置页 `←` 返回、侧栏折叠、环境切换器、窗格与侧边面板按钮及标签页等）与窗口控制按钮（最小化 `—` / 最大化 `□` / 关闭 `×`）点击事件的问题，同时保留空白标题栏的原生拖拽与双击最大化；并修复在全新的空白远程工作台进入设置页或其他非起始页后无法通过返回按钮或 `Esc` 离开页面的问题。
 
 ## 安装
 
@@ -45,8 +45,8 @@ Arch 上还需要适合你显卡的 Vulkan 驱动：`vulkan-radeon`、`vulkan-in
 
 ## What's new in @VERSION@
 
-- **In-GUI remote binding & live multi-environment switching (`PR #364`, `#365`)**: bind, rename, and remove multiple remote Mia services anytime inside the GUI (Start, the side-column environment switcher, `Settings -> Other computers`, and `Ctrl K`), alongside `mia env [use|rename|remove]` and `mia disconnect [--all | <name>]` in the CLI; switch live in the same window between `This computer` and paired remotes (flushing window memory/drafts and closing old connections cleanly without interrupting busy local background work); recover from graceful remote shutdown or lost connections via `Work on this computer` without losing saved pairings while letting idle local services exit promptly; and view localized connection diagnostics across all four locales (`en`, `zh-Hans`, `zh-Hant`, `ja`).
-- **Unified default data & cache directory `~/.mia` (`PR #363`)**: when `--data` is omitted, all persistent data and caches (`mia.db`, `memory/memory.db`, browser profile/downloads/caches, sessions, worktrees, remote registry, and crash reports) now live under a single root `~/.mia` (`%USERPROFILE%\.mia` on Windows); this is a clean break with no automatic migration from `~/.local/share/mia` or `%LOCALAPPDATA%\mia`, while `--data` overrides and uninstall data preservation remain unchanged.
+- **Windows launch deadlock fix & fatal startup error dialog (`PR #368`)**: fixed a Windows startup deadlock where spawning detached `mia serve` inherited stdout/stderr pipe handles—causing `mia.exe` to hang without opening a window and piped invocations (such as `mia devices on`) to block indefinitely—by launching the detached service directly and clearing `HANDLE_FLAG_INHERIT` on std handles before spawning, backed by native Windows `service_start` regression tests; also added a Win32 `MessageBoxW` error dialog for fatal startup failures when launched outside a terminal (no stderr handle attached) instead of exiting silently.
+- **Windows titlebar & window button click fix + empty-remote Settings Back/`Esc` fix (`PR #369`)**: stopped Windows titlebar `WindowControlArea::Drag` (`HTCAPTION`) hit-testing from swallowing clicks on all draggable header controls (Settings `←` Back, sidebar fold, environment switcher, pane/side-panel controls, and tabs) and all window buttons (`—` / `□` / `×`), while keeping empty titlebar drag and double-click maximize intact; also fixed navigation guards so users can leave Settings and other non-Start pages via Back or `Esc` on fresh/empty remote workbenches.
 
 ## Install
 

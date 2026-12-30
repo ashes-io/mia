@@ -4,7 +4,7 @@
 
 A desktop workbench in which lasting bots put your coding agents to work, and which shows you what needs your decision.
 
-0.0.8 is an early release, to try out.
+0.0.9 is an early release, to try out.
 
 English · [简体中文](README.zh-CN.md)
 
