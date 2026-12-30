@@ -401,6 +401,84 @@ fn switching_to_remote_keeps_a_busy_local_service_alive() {
     );
 }
 
+#[test]
+fn graceful_remote_shutdown_keeps_window_open_and_idle_local_exits_after_roundtrip() {
+    let mut studio_desk = Desktop::new();
+    studio_desk.end_display();
+    studio_desk.unlock_keyring();
+    let studio_on =
+        studio_desk.run_headless(&["devices", "on", "--name", "studio.example", "--port", "0"]);
+    assert!(studio_on.status.success());
+    let studio_addr = String::from_utf8_lossy(&studio_on.stdout)
+        .split_whitespace()
+        .find(|w| w.starts_with("127.0.0.1:"))
+        .expect("studio listen address")
+        .to_owned();
+    let studio_pair = studio_desk.run_headless(&["devices", "pair", "--address", &studio_addr]);
+    assert!(studio_pair.status.success());
+    let studio_code = String::from_utf8_lossy(&studio_pair.stdout)
+        .split_whitespace()
+        .find(|w| w.starts_with("mia1-"))
+        .expect("studio pairing code")
+        .to_owned();
+
+    // Start client already paired with studio.example so no local service exists yet.
+    let mut client_desk = Desktop::new();
+    client_desk.unlock_keyring();
+    let connected = client_desk.run_headless(&["connect", &studio_code, "--name", "Laptop"]);
+    assert!(
+        connected.status.success(),
+        "{}",
+        String::from_utf8_lossy(&connected.stderr)
+    );
+    assert!(!client_desk.has_service());
+
+    let mut client_mia = client_desk.start(&["--debug"]);
+    let mut tools = Tools::on(&client_desk, &["mcp"]);
+    tools.wait_for_window(&client_desk);
+    tools.waits_for("studio.example");
+
+    // Live round-trip Remote -> Local (spawns idle local service) -> Remote.
+    tools.clicks(r#"button "studio.example""#);
+    tools.clicks("This computer");
+    tools.wait_for_window(&client_desk);
+    tools.waits_for(r#"button "This computer""#);
+    assert!(client_desk.has_service());
+
+    tools.clicks(r#"button "This computer""#);
+    tools.clicks("studio.example");
+    let switched = std::time::Instant::now();
+    client_desk.wait_until(
+        "idle local service exits promptly after switching away",
+        |d| !d.has_service(),
+    );
+    assert!(
+        switched.elapsed() < std::time::Duration::from_secs(5),
+        "idle local service lingered {:?} after live switch back to remote",
+        switched.elapsed()
+    );
+    tools.wait_for_window(&client_desk);
+    tools.waits_for("studio.example");
+
+    // Graceful shutdown of the remote service must keep the client window open with the warning
+    // band and allow switching cleanly back to This computer.
+    let window_id = client_desk.sees_window();
+    let quit = studio_desk.run_headless(&["quit"]);
+    assert!(quit.status.success());
+    studio_desk.wait_until("remote service ended", |d| !d.has_service());
+
+    tools.waits_for(r#"button "Work on this computer""#);
+    assert_eq!(client_desk.windows(), [window_id.as_str()]);
+
+    tools.clicks(r#"button "Work on this computer""#);
+    tools.wait_for_window(&client_desk);
+    tools.waits_for(r#"button "This computer""#);
+    assert_eq!(client_desk.windows(), [window_id.as_str()]);
+
+    client_desk.close(&window_id);
+    assert!(client_mia.ends().success());
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct CrossContainerSetup {
     service_ip: String,

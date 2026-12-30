@@ -115,6 +115,10 @@ fn environment_switcher_layout(
                 Some(Away::Lost(reason)) => {
                     (Sign::Failed, l.remote_lost(&line.service_name, reason))
                 }
+                Some(Away::RemoteLost(error)) => (
+                    Sign::Failed,
+                    l.remote_lost(&line.service_name, &l.connect_error(error)),
+                ),
             };
             let text = if waiting > 0 {
                 l.remote_badge_waiting(waiting, &line.service_name)

@@ -29,14 +29,16 @@ use jiff::SignedDuration;
 use mia_bridge::{DebugCall, DebugQuestion, Debugging, PageCall, Responder, ToolResult};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, ClientEnvironments, Command,
-    DataError, DeviceId, EnvironmentTarget, Event, FolderListing, Installation, KeptWorkflow, Loss,
-    Matter, ModelSpec, Obstacle, Picture, PictureId, Profile, ProjectId, Refused, RemoteChange,
-    RemoteLine, RemoteStatus, Run, Secret, SessionId, SessionInstructions, Space, Trouble,
-    Workbench, Written,
+    ConnectError, DataError, DeviceId, EnvironmentTarget, Event, FolderListing, Installation,
+    KeptWorkflow, Loss, Matter, ModelSpec, Obstacle, Picture, PictureId, Profile, ProjectId,
+    Refused, RemoteChange, RemoteLine, RemoteStatus, Run, Secret, SessionId, SessionInstructions,
+    Space, Trouble, Workbench, Written,
 };
 use mia_engine::{Answer, Position};
 use mia_keyring::SystemKeyring;
-use mia_link::{Build, Presence, Reply, Service, StoredTarget, open_remote_window, pair_device};
+use mia_link::{
+    Build, Called, Presence, Reply, Service, StoredTarget, open_remote_window, pair_device,
+};
 use mia_models::{Draft, Helper};
 use mia_service::{Call, Desktop, Mia, Notice, Noticeboard, Request, Wish, Word};
 use mia_ui::{
@@ -177,7 +179,9 @@ async fn run_window(
     let (loop_tx, loop_rx) = async_channel::unbounded::<LoopEvent>();
     let registry = remote::load_registry(&mia.data)?;
     let initial_target = registry.active;
-    let dialed = dial_environment(&mia, &build, initial_target, cx).await?;
+    let initial_desktop = call.desktop.clone();
+    let dialed =
+        dial_environment(&mia, &build, initial_target, initial_desktop.clone(), cx).await?;
     let initial_state = initial_workbench(&dialed.service).await?;
     let initial_mia = dialed.mia.clone();
 
@@ -259,7 +263,15 @@ async fn run_window(
                         old.close();
                     }
 
-                    let dialed = match dial_environment(&current_mia, &build, wanted, cx).await {
+                    let dialed = match dial_environment(
+                        &current_mia,
+                        &build,
+                        wanted,
+                        initial_desktop.clone(),
+                        cx,
+                    )
+                    .await
+                    {
                         Ok(dialed) => dialed,
                         Err(complaint) => {
                             // Never trap the user on a switch dial error: reconnect to Local if a
@@ -342,6 +354,7 @@ async fn dial_environment(
     mia: &Mia,
     build: &Build,
     wanted: EnvironmentTarget,
+    desktop: Desktop,
     cx: &mut AsyncApp,
 ) -> Result<Dialed, Complaint> {
     let mia = mia.clone();
@@ -405,7 +418,22 @@ async fn dial_environment(
                 notice_rx,
             });
         }
-        let caller = reach(&mia, &build)?;
+        let caller = match mia_link::call(&mia.run, &build)? {
+            Called::Service(caller) => caller,
+            Called::Nobody | Called::Other(_) => {
+                // Starting a fresh local service for this window: tell it a window is opening so
+                // opening the connection immediately clears the startup grace period.
+                let caller = reach(&mia, &build)?;
+                let show = Call {
+                    wish: Wish::Show { folder: None },
+                    desktop,
+                };
+                if let Ok(word) = serde_json::to_value(&show) {
+                    let _ = caller.ask(word);
+                }
+                reach(&mia, &build)?
+            }
+        };
         // Preserve debug mode across local/remote switches and when somebody else started it.
         let is_debugged = mia.is_debugged || Debugging::is_open(&mia.run);
         let mia = Mia { is_debugged, ..mia };
@@ -652,7 +680,9 @@ impl Link {
             while let Ok((word, reply)) = words.recv().await {
                 match word {
                     Word::Close => {
-                        if let Some(window) = link.window() {
+                        if link.remote_target.is_none()
+                            && let Some(window) = link.window()
+                        {
                             in_window(&window, cx, |window, _| window.remove_window());
                         }
                     }
@@ -710,7 +740,10 @@ impl Link {
         let mut presence = self.service.presence();
         let mut was_gone = false;
         while let Some(presence) = presence.next().await {
-            self.is_lost.set(matches!(presence, Presence::Failed(_)));
+            self.is_lost.set(matches!(
+                presence,
+                Presence::Failed(_) | Presence::ConnectFailed(_)
+            ));
             let away = match presence {
                 Presence::Here if was_gone => {
                     was_gone = false;
@@ -733,8 +766,22 @@ impl Link {
                     was_gone = true;
                     Some(Away::Lost(reason))
                 }
-                Presence::Replaced(_) => return Ok(After::StartAgain),
-                Presence::Ended => break,
+                Presence::ConnectFailed(error) => {
+                    was_gone = true;
+                    Some(Away::RemoteLost(error))
+                }
+                Presence::Replaced(_) if self.remote_target.is_none() => {
+                    return Ok(After::StartAgain);
+                }
+                Presence::Replaced(_) => {
+                    was_gone = true;
+                    Some(Away::Returning)
+                }
+                Presence::Ended if self.remote_target.is_none() => break,
+                Presence::Ended => {
+                    was_gone = true;
+                    Some(Away::Returning)
+                }
             };
             self.with_window(cx, |window, cx| window.miss_service(away, cx));
         }
@@ -1024,7 +1071,7 @@ impl Host for Behind {
         device_name: &str,
         code: &str,
         cx: &mut App,
-    ) -> Task<Result<RemoteLine, String>> {
+    ) -> Task<Result<RemoteLine, ConnectError>> {
         let name = if device_name.trim().is_empty() {
             remote::default_device_name()
         } else {
@@ -1035,11 +1082,11 @@ impl Host for Behind {
         let build = self.0.build.clone();
         let loop_tx = self.0.loop_tx.clone();
         let paired = cx.background_spawn(async move {
-            let (target, _caller) =
-                pair_device(&code, &name, &SystemKeyring, &build).map_err(|e| e.to_string())?;
+            let (target, _caller) = pair_device(&code, &name, &SystemKeyring, &build)?;
             let line = target.line();
-            remote::add_and_activate(&data, target, &SystemKeyring).map_err(|e| e.to_string())?;
-            Ok::<_, String>(line)
+            remote::add_and_activate(&data, target, &SystemKeyring)
+                .map_err(|e| ConnectError::Unreachable(e.to_string()))?;
+            Ok::<_, ConnectError>(line)
         });
         cx.spawn(async move |_| {
             let line = paired.await?;

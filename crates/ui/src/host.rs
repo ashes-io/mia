@@ -10,10 +10,10 @@ use gpui_kit::{App, Task, WeakEntity};
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, ClientEnvironments, Command,
-    DeviceId, EnvironmentTarget, FolderListing, Installation, KeptWorkflow, Loss, MemoryFilter,
-    MemoryHit, MemoryQuery, MemoryRecord, ModelSpec, Obstacle, Picture, PictureId, Profile,
-    ProjectId, Refused, RemoteChange, RemoteLine, RemoteStatus, Review, Run, Secret, SessionId,
-    SessionInstructions, Space, Written,
+    ConnectError, DeviceId, EnvironmentTarget, FolderListing, Installation, KeptWorkflow, Loss,
+    MemoryFilter, MemoryHit, MemoryQuery, MemoryRecord, ModelSpec, Obstacle, Picture, PictureId,
+    Profile, ProjectId, Refused, RemoteChange, RemoteLine, RemoteStatus, Review, Run, Secret,
+    SessionId, SessionInstructions, Space, Written,
 };
 use mia_models::{Draft, Helper};
 
@@ -149,8 +149,8 @@ pub trait Host: 'static {
         _device_name: &str,
         _code: &str,
         _cx: &mut App,
-    ) -> Task<Result<RemoteLine, String>> {
-        Task::ready(Err("not supported here".into()))
+    ) -> Task<Result<RemoteLine, ConnectError>> {
+        Task::ready(Err(ConnectError::InvalidCode))
     }
 
     /// Switches the active window live to `target` without restarting or stopping background work.

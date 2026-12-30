@@ -67,6 +67,50 @@ pub struct RemoteLine {
     pub address: String,
 }
 
+/// Why pairing with or connecting to a remote Mia service failed.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ConnectError {
+    #[error("the pairing code is not valid")]
+    InvalidCode,
+    #[error("the pairing code was rejected, expired, or used already")]
+    CodeRejected,
+    #[error("the certificate of the other computer does not match the pairing code")]
+    UntrustedCertificate,
+    #[error("this device was turned away or access from other computers is off")]
+    TurnedAway,
+    #[error("too many attempts; wait a moment and try again")]
+    TooManyAttempts,
+    #[error(
+        "the other computer runs Mia {service_version}, and this computer has {window_version}"
+    )]
+    VersionMismatch {
+        service_version: String,
+        window_version: String,
+    },
+    #[error("an unencrypted address is allowed only on 127.0.0.1 or ::1")]
+    UnencryptedAddress,
+    #[error("{0}")]
+    Keyring(String),
+    #[error("{0}")]
+    Unreachable(String),
+}
+
+impl ConnectError {
+    /// Whether retrying automatically cannot succeed until the user intervenes.
+    pub fn is_fatal(&self) -> bool {
+        matches!(
+            self,
+            Self::InvalidCode
+                | Self::CodeRejected
+                | Self::UntrustedCertificate
+                | Self::TurnedAway
+                | Self::VersionMismatch { .. }
+                | Self::UnencryptedAddress
+                | Self::Keyring(_)
+        )
+    }
+}
+
 /// Which Mia service the client window connects to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum EnvironmentTarget {

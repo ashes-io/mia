@@ -12,9 +12,10 @@ use mia_browser::{
     DownloadError, Event::Died, Fetched, NoBrowser, PageId, Program, Refusal, Screen, Size,
 };
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, Event, FolderListing,
-    Installation, KeptWorkflow, Loss, ModelSpec, Picture, PictureId, Profile, ProjectId, Refused,
-    Review, Run, Secret, SessionId, SessionInstructions, Space, Trouble, Workbench, Written,
+    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, ConnectError, Event,
+    FolderListing, Installation, KeptWorkflow, Loss, ModelSpec, Picture, PictureId, Profile,
+    ProjectId, Refused, Review, Run, Secret, SessionId, SessionInstructions, Space, Trouble,
+    Workbench, Written,
 };
 use mia_engine::{Answer, Feed, Follower, News, Page, Position};
 use mia_models::{Draft, Helper};
@@ -49,6 +50,8 @@ pub enum Presence {
     Gone,
     /// It cannot be started or found, for this reason. [`Service::try_again`] has another go.
     Failed(String),
+    /// A remote service refused or could not be verified. [`Service::try_again`] has another go.
+    ConnectFailed(ConnectError),
     /// A service of another build has taken over, and this window cannot speak to it.
     Replaced(Build),
     /// It has said goodbye. Nothing comes any more.
@@ -81,6 +84,7 @@ pub(crate) struct Line {
 pub(crate) enum DialError {
     Transient,
     Fatal(String),
+    FatalConnect(ConnectError),
 }
 
 type DialPage = Box<dyn Fn() -> io::Result<Caller> + Send + Sync>;
@@ -159,13 +163,13 @@ impl Service {
     }
 
     pub(crate) fn open_remote_waiting(
-        initial_failure: Option<String>,
+        initial_failure: Option<ConnectError>,
         dial_page: DialPage,
         reconnect: Reconnect,
         hear: impl Fn(Value, Reply) + Send + 'static,
     ) -> io::Result<Self> {
         let initial_presence = match &initial_failure {
-            Some(reason) => Presence::Failed(reason.clone()),
+            Some(err) => Presence::ConnectFailed(err.clone()),
             None => Presence::Gone,
         };
         let line = Arc::new(Line {
@@ -878,9 +882,9 @@ const PAUSE: Duration = Duration::from_millis(20);
 const REDIAL: Duration = Duration::from_millis(120);
 
 impl Listener {
-    fn listen_from_away(self, initial_failure: Option<String>) {
-        if let Some(reason) = initial_failure
-            && self.fail(reason).is_none()
+    fn listen_from_away(self, initial_failure: Option<ConnectError>) {
+        if let Some(err) = initial_failure
+            && self.fail_connect(err).is_none()
         {
             self.line.finish();
             return;
@@ -898,7 +902,7 @@ impl Listener {
         loop {
             let was_meant = self.talk(&mut frames);
             self.line.lose();
-            if was_meant {
+            if was_meant && !self.line.is_remote {
                 self.line.is(Presence::Ended);
                 break;
             }
@@ -994,6 +998,10 @@ impl Listener {
                     self.line.fail_waiting();
                     self.fail(reason)?;
                 }
+                Err(DialError::FatalConnect(err)) => {
+                    self.line.fail_waiting();
+                    self.fail_connect(err)?;
+                }
             }
         }
     }
@@ -1001,6 +1009,14 @@ impl Listener {
     /// Says what has gone wrong, and waits until the user wants another try.
     fn fail(&self, reason: String) -> Option<()> {
         self.line.is(Presence::Failed(reason));
+        self.line.is_to_try_again().then_some(())?;
+        self.line.is(Presence::Gone);
+        Some(())
+    }
+
+    /// Says why a remote computer could not be used, and waits until the user tries again.
+    fn fail_connect(&self, err: ConnectError) -> Option<()> {
+        self.line.is(Presence::ConnectFailed(err));
         self.line.is_to_try_again().then_some(())?;
         self.line.is(Presence::Gone);
         Some(())

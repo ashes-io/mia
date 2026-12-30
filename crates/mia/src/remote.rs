@@ -247,7 +247,7 @@ pub fn connect(mia: &Mia, args: &[&str]) -> Result<(), Complaint> {
     let device_name = name.unwrap_or_else(default_device_name);
     let build = Build::of_this_program()?;
     let (target, _caller) = pair_device(code, &device_name, &SystemKeyring, &build)
-        .map_err(|e| Complaint::other(e.to_string()))?;
+        .map_err(|e| Complaint::other(mia_language::Language::of_system().connect_error(&e)))?;
     let (service_name, address) = (target.service_name.clone(), target.address.clone());
     add_and_activate(&mia.data, target, &SystemKeyring)?;
     println!("connected to {service_name} ({address})");

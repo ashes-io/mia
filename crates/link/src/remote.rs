@@ -1252,47 +1252,7 @@ impl StoredTarget {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum ConnectError {
-    #[error("the pairing code is not valid")]
-    InvalidCode,
-    #[error("the pairing code was rejected, expired, or used already")]
-    CodeRejected,
-    #[error("the certificate of the other computer does not match the pairing code")]
-    UntrustedCertificate,
-    #[error("this device was turned away or access from other computers is off")]
-    TurnedAway,
-    #[error("too many attempts; wait a moment and try again")]
-    TooManyAttempts,
-    #[error(
-        "the other computer runs Mia {service_version}, and this computer has {window_version}"
-    )]
-    VersionMismatch {
-        service_version: String,
-        window_version: String,
-    },
-    #[error("an unencrypted address is allowed only on 127.0.0.1 or ::1")]
-    UnencryptedAddress,
-    #[error("{0}")]
-    Keyring(String),
-    #[error("{0}")]
-    Unreachable(String),
-}
-
-impl ConnectError {
-    fn is_fatal(&self) -> bool {
-        matches!(
-            self,
-            Self::InvalidCode
-                | Self::CodeRejected
-                | Self::UntrustedCertificate
-                | Self::TurnedAway
-                | Self::VersionMismatch { .. }
-                | Self::UnencryptedAddress
-                | Self::Keyring(_)
-        )
-    }
-}
+pub use mia_domain::ConnectError;
 
 struct Admitted {
     device_id: DeviceId,
@@ -1454,7 +1414,7 @@ pub fn open_remote_window(
     let reconnect = Box::new(
         move |_line: &_| match call_remote(&target, &*keyring, &build) {
             Ok(caller) => Ok(Called::Service(caller)),
-            Err(err) if err.is_fatal() => Err(DialError::Fatal(err.to_string())),
+            Err(err) if err.is_fatal() => Err(DialError::FatalConnect(err)),
             Err(_) => Err(DialError::Transient),
         },
     );
@@ -1462,7 +1422,7 @@ pub fn open_remote_window(
         Ok(caller) => Service::open_remote(caller, dial_page, reconnect, hear)
             .map_err(|e| ConnectError::Unreachable(e.to_string())),
         Err(err) => {
-            let fatal = err.is_fatal().then(|| err.to_string());
+            let fatal = err.is_fatal().then_some(err);
             Service::open_remote_waiting(fatal, dial_page, reconnect, hear)
                 .map_err(|e| ConnectError::Unreachable(e.to_string()))
         }
@@ -1546,7 +1506,7 @@ fn dial_transport(
         }
         TransportScheme::WebpkiTls { host, .. } => {
             let tls = establish_tls_webpki(stream, &host, deadline)
-                .map_err(|e| ConnectError::UntrustedCertificate.or_unreachable(e))?;
+                .map_err(|e| tls_or_unreachable(ConnectError::UntrustedCertificate, e))?;
             Box::new(tls)
         }
         TransportScheme::LoopbackPlain { .. } => {
@@ -1563,14 +1523,12 @@ fn dial_transport(
     Ok((pre_auth, voice, frames))
 }
 
-impl ConnectError {
-    fn or_unreachable(self, err: io::Error) -> Self {
-        let msg = err.to_string();
-        if msg.contains("Certificate") || msg.contains("UnknownIssuer") {
-            self
-        } else {
-            Self::Unreachable(msg)
-        }
+fn tls_or_unreachable(untrusted: ConnectError, err: io::Error) -> ConnectError {
+    let msg = err.to_string();
+    if msg.contains("Certificate") || msg.contains("UnknownIssuer") {
+        untrusted
+    } else {
+        ConnectError::Unreachable(msg)
     }
 }
 

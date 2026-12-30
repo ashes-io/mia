@@ -288,6 +288,13 @@ remove-environment = Remove
 remove-environment-question = Remove { $name }?
 remove-environment-loss = This removes the saved connection and its key from this computer. You will need a new pairing code to connect again.
 work-on-this-computer = Work on this computer
+connect-error-invalid-code = The pairing code is not valid.
+connect-error-code-rejected = The pairing code was rejected, expired, or used already.
+connect-error-untrusted-certificate = The certificate of the other computer does not match the pairing code.
+connect-error-turned-away = This device was turned away or access from other computers is off.
+connect-error-too-many-attempts = Too many attempts; wait a moment and try again.
+connect-error-version-mismatch = The other computer runs Mia { $service }, and this computer has { $window }.
+connect-error-unencrypted-address = An unencrypted address is allowed only on 127.0.0.1 or ::1.
 
 unlimited = Unlimited
 unlimited-all = Unlimited all

@@ -46,7 +46,7 @@ async fn already_used_local_install_binds_remote_from_header_switcher_and_switch
     user.click("Connect");
     assert_eq!(
         user.names(Role::Alert),
-        ["the pairing code was rejected, expired, or used already"]
+        ["The pairing code was rejected, expired, or used already."]
     );
 
     // Valid code pairs, closes dialog, and activates studio.example.
@@ -221,4 +221,61 @@ async fn main_window_reconnect_flushes_old_memory_closes_dialogs_and_swaps_workb
     assert!(!user.sees("Pairing code"));
     assert!(user.everything().contains("studio.example"));
     assert!(user.everything().contains("remote-only-repo"));
+}
+
+#[gpui_kit::test]
+async fn connect_errors_and_remote_lost_warning_localize_across_languages(cx: &mut TestAppContext) {
+    let studio = remote(501, "studio.example", "198.51.100.10:7443");
+    let backstage = Backstage::default();
+    backstage.saved_remotes.borrow_mut().push(studio.clone());
+    backstage.remote_line.replace(Some(studio));
+    let wb = sample::workbench(Language::EN);
+    let mut user = User::with(Ok(Arc::new(wb)), backstage, cx).await;
+    user.press("ctrl-,");
+    user.click("简体中文");
+    user.click("退出设置");
+
+    // Connect modal shows localized Simplified Chinese errors instead of English strings.
+    user.click("studio.example");
+    user.choose("连接到另一台电脑");
+    user.fill("配对码", "not-a-code");
+    user.click("连接");
+    assert_eq!(user.names(Role::Alert), ["配对码无效。"]);
+    user.fill("配对码", "mia1-expired");
+    user.click("连接");
+    assert_eq!(
+        user.names(Role::Alert),
+        ["配对码已被拒绝、已过期或已使用。"]
+    );
+    user.click("取消");
+
+    // Lost remote warning band localizes TurnedAway and VersionMismatch in Simplified Chinese.
+    user.miss_service(Some(Away::RemoteLost(mia_domain::ConnectError::TurnedAway)));
+    let turned_away = user.everything();
+    assert!(
+        turned_away.contains("此设备已被撤回，或另一台电脑已关闭远程连接。"),
+        "{turned_away}"
+    );
+    assert!(!turned_away.contains("turned away"), "{turned_away}");
+
+    user.miss_service(Some(Away::RemoteLost(
+        mia_domain::ConnectError::VersionMismatch {
+            service_version: "0.9.9".into(),
+            window_version: "0.0.7".into(),
+        },
+    )));
+    let mismatch = user.everything();
+    assert!(
+        mismatch.contains("另一台电脑运行的是 Mia 0.9.9，本机为 0.0.7。"),
+        "{mismatch}"
+    );
+    assert!(!mismatch.contains("runs Mia"), "{mismatch}");
+
+    // Switching language to Japanese immediately localizes the active Lost warning band too.
+    user.press("ctrl-,");
+    user.click("日本語");
+    user.click("設定を閉じる");
+    let ja = user.everything();
+    assert!(ja.contains("別のコンピューターは"), "{ja}");
+    assert!(!ja.contains("runs Mia"), "{ja}");
 }
