@@ -12,8 +12,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    BotCommand, BotFile, ChangeKind, FileChange, Hunk, Refused, SessionId, SessionInstructions,
-    Space, Written,
+    BotCommand, BotFile, ChangeKind, Command, FileChange, Hunk, MemoryTier, ProjectCommand,
+    ProjectId, Refused, SessionId, SessionInstructions, Space, Written,
 };
 
 use super::Paper;
@@ -28,14 +28,36 @@ use crate::{
 const PREVIEW_LINES: usize = 8;
 const PREVIEW_COLS: usize = 44;
 
-/// The files of a bot in one of its spaces, and what the user is writing into them.
+/// Emitted when a project-scoped memory file is saved so sibling views in the same project
+/// refresh their cached sheets immediately.
+pub struct ProjectMemorySaved(pub ProjectId);
+
+impl EventEmitter<ProjectMemorySaved> for Files {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FilesSource {
+    Space(Space),
+    Project(ProjectId),
+}
+
+impl FilesSource {
+    fn project(self) -> Option<ProjectId> {
+        match self {
+            Self::Space(space) => space.project,
+            Self::Project(project) => Some(project),
+        }
+    }
+}
+
+/// The files of a bot in one of its spaces (or of a project directly), and what the user is
+/// writing into them.
 ///
 /// The bot may change them at any time, and so may the user with an editor of their own. What the
 /// user writes here therefore says which text it was made from. If the file holds another one by
 /// then, both stay until the user has decided.
 pub struct Files {
     host: Rc<dyn Host>,
-    space: Space,
+    source: FilesSource,
     sheets: BTreeMap<BotFile, Sheet>,
     unfolded: BTreeSet<BotFile>,
     /// Why the files cannot be read, or the last thing could not be written.
@@ -67,9 +89,17 @@ enum Way {
 
 impl Files {
     pub fn new(host: Rc<dyn Host>, space: Space, cx: &mut Context<Self>) -> Self {
+        Self::with_source(host, FilesSource::Space(space), cx)
+    }
+
+    pub fn for_project(host: Rc<dyn Host>, project: ProjectId, cx: &mut Context<Self>) -> Self {
+        Self::with_source(host, FilesSource::Project(project), cx)
+    }
+
+    fn with_source(host: Rc<dyn Host>, source: FilesSource, cx: &mut Context<Self>) -> Self {
         let mut files = Self {
             host,
-            space,
+            source,
             sheets: BTreeMap::new(),
             unfolded: BTreeSet::new(),
             problem: None,
@@ -93,11 +123,31 @@ impl Files {
         sheet.is_some_and(|sheet| !sheet.paper.read(cx).text(cx).trim().is_empty())
     }
 
+    /// Whether any non-identity memory file holds text.
+    pub fn has_any_memory(&self, cx: &App) -> bool {
+        self.sheets.iter().any(|(file, sheet)| {
+            *file != BotFile::Identity && !sheet.paper.read(cx).text(cx).trim().is_empty()
+        })
+    }
+
     pub fn topics(&self) -> impl Iterator<Item = &str> {
         self.sheets.keys().filter_map(|file| match file {
             BotFile::Topic(topic) => Some(&**topic),
             _ => None,
         })
+    }
+
+    pub fn project_topics(&self) -> impl Iterator<Item = &str> {
+        self.sheets.keys().filter_map(|file| match file {
+            BotFile::ProjectTopic(topic) => Some(&**topic),
+            _ => None,
+        })
+    }
+
+    pub fn unfold(&mut self, file: &BotFile, cx: &mut Context<Self>) {
+        if self.unfolded.insert(file.clone()) {
+            cx.notify();
+        }
     }
 
     pub fn problem(&self) -> Option<&Refused> {
@@ -110,7 +160,10 @@ impl Files {
         if self.reading.is_some() || self.saving.is_some() {
             return;
         }
-        let files = self.host.files(self.space, cx);
+        let files = match self.source {
+            FilesSource::Space(space) => self.host.files(space, cx),
+            FilesSource::Project(project) => self.host.project_files(project, cx),
+        };
         self.reading = Some(cx.spawn(async move |this, cx| {
             let files = files.await;
             this.update(cx, |this, cx| {
@@ -130,7 +183,16 @@ impl Files {
 
     fn follow(&mut self, mut files: BTreeMap<BotFile, Written>, cx: &mut Context<Self>) {
         let l = cx.language();
-        let always = [BotFile::Identity, BotFile::Memory];
+        let always: Vec<BotFile> = match self.source {
+            FilesSource::Space(space) => {
+                let mut list = vec![BotFile::Identity, BotFile::Memory];
+                if space.project.is_some() {
+                    list.push(BotFile::ProjectMemory);
+                }
+                list
+            }
+            FilesSource::Project(_) => vec![BotFile::ProjectMemory],
+        };
         let all: BTreeSet<_> = files.keys().cloned().chain(always).collect();
         for file in &all {
             self.sheets.entry(file.clone()).or_insert_with(|| Sheet {
@@ -173,13 +235,37 @@ impl Files {
             return;
         };
         let text = sheet.paper.read(cx).text(cx).to_string();
-        let command = BotCommand::Write {
-            space: self.space,
-            file: file.clone(),
-            seen: sheet.seen.clone(),
-            text: text.clone(),
+        let command: Command = match self.source {
+            FilesSource::Space(space) => BotCommand::Write {
+                space,
+                file: file.clone(),
+                seen: sheet.seen.clone(),
+                text: text.clone(),
+            }
+            .into(),
+            FilesSource::Project(project) => {
+                let (tier, topic) = match file {
+                    BotFile::ProjectShortTermMemory => (MemoryTier::ShortTerm, None),
+                    BotFile::ProjectTopic(topic) => (MemoryTier::LongTerm, Some(topic.clone())),
+                    _ => (MemoryTier::LongTerm, None),
+                };
+                ProjectCommand::WriteMemory {
+                    project,
+                    tier,
+                    topic,
+                    seen: sheet.seen.clone(),
+                    text: text.clone(),
+                }
+                .into()
+            }
         };
-        let written = self.host.send(command.into(), cx);
+        let project_shared = matches!(
+            file,
+            BotFile::ProjectMemory | BotFile::ProjectShortTermMemory | BotFile::ProjectTopic(_)
+        )
+        .then(|| self.source.project())
+        .flatten();
+        let written = self.host.send(command, cx);
         let file = file.clone();
         self.reading = None;
         self.saving = Some(cx.spawn(async move |this, cx| {
@@ -190,6 +276,9 @@ impl Files {
                     Ok(()) => {
                         if let Some(sheet) = this.sheets.get_mut(&file) {
                             sheet.settle(text, cx);
+                        }
+                        if let Some(project) = project_shared {
+                            cx.emit(ProjectMemorySaved(project));
                         }
                     }
                     // What it holds now comes to light in a moment.

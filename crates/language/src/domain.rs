@@ -30,12 +30,22 @@ impl Language {
         }
     }
 
-    /// What a session is called where it is listed. A Home goes by the name of its bot.
+    /// The distinct task title of a Home session when it differs from its bot's name.
+    pub fn home_task_title<'a>(self, session: &'a Session, bot: &Bot) -> Option<&'a str> {
+        let title = session.title.trim();
+        let bot_name = self.bot(bot);
+        (!title.is_empty() && title != bot_name && title != bot.name.trim()).then_some(title)
+    }
+
+    /// What a session is called where it is listed. A Home goes by its task title when it has one,
+    /// or otherwise by the name of its bot.
     pub fn session(self, session: &Session, workbench: &Workbench) -> String {
         if let Role::Home(space) = session.role
             && let Some(bot) = workbench.bot(space.bot)
         {
-            return self.bot(bot);
+            return self
+                .home_task_title(session, bot)
+                .map_or_else(|| self.bot(bot), str::to_owned);
         }
         if session.title.trim().is_empty() {
             self.untitled_session().into()

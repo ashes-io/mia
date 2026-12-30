@@ -79,6 +79,10 @@ pub struct Backstage {
     pub added: Rc<RefCell<Findings>>,
     /// The files of the bots, as seen from each of their spaces.
     pub files: Rc<RefCell<HashMap<Space, BTreeMap<BotFile, String>>>>,
+    /// Project-level shared memory files, keyed by project.
+    pub project_files: Rc<RefCell<HashMap<ProjectId, BTreeMap<BotFile, String>>>>,
+    /// Structured tiered memory records returned by `list_memory` / `search_memory`.
+    pub memories: Rc<RefCell<Vec<MemoryRecord>>>,
     /// The startup instructions and Mia tools of each session.
     pub instructions: Rc<RefCell<HashMap<SessionId, SessionInstructions>>>,
     /// Kept workflow scripts, keyed by project (`None` for shared scripts across all projects).
@@ -124,6 +128,8 @@ impl Default for Backstage {
                 Ok(Vec::new()),
             ))),
             files: Rc::default(),
+            project_files: Rc::default(),
+            memories: Rc::default(),
             instructions: Rc::default(),
             workflows: Rc::default(),
             runs: Rc::default(),
@@ -261,29 +267,182 @@ impl Host for Backstage {
         if let Some(refused) = self.refuses.borrow().clone() {
             return Task::ready(Err(refused));
         }
-        let BotCommand::Write {
-            space,
-            file,
-            seen,
-            text,
-        } = (match command {
+        match command {
             Command::KeepPicture { id, picture } => {
                 self.pictures.borrow_mut().push((id, picture));
-                return Task::ready(Ok(()));
+                Task::ready(Ok(()))
             }
-            Command::Bot(command) => command,
-            _ => return Task::ready(Ok(())),
-        })
-        else {
-            return Task::ready(Ok(()));
-        };
-        let mut files = self.files.borrow_mut();
-        let files = files.entry(space).or_default();
-        if files.get(&file) != seen.as_ref() {
-            return Task::ready(Err(Refused::Changed));
+            Command::Bot(BotCommand::Write {
+                space,
+                file,
+                seen,
+                text,
+            }) => {
+                let mut files = self.files.borrow_mut();
+                let bucket = files.entry(space).or_default();
+                if bucket.get(&file) != seen.as_ref() {
+                    return Task::ready(Err(Refused::Changed));
+                }
+                bucket.insert(file.clone(), text.clone());
+                if matches!(
+                    file,
+                    BotFile::ProjectMemory
+                        | BotFile::ProjectShortTermMemory
+                        | BotFile::ProjectTopic(_)
+                ) && let Some(project) = space.project
+                {
+                    self.project_files
+                        .borrow_mut()
+                        .entry(project)
+                        .or_default()
+                        .insert(file.clone(), text.clone());
+                    for (other_space, other_files) in files.iter_mut() {
+                        if other_space.project == Some(project) {
+                            other_files.insert(file.clone(), text.clone());
+                        }
+                    }
+                }
+                Task::ready(Ok(()))
+            }
+            Command::Project(ProjectCommand::WriteMemory {
+                project,
+                tier,
+                topic,
+                seen,
+                text,
+            }) => {
+                let file = match (tier, topic) {
+                    (_, Some(topic)) => BotFile::ProjectTopic(topic),
+                    (MemoryTier::ShortTerm, None) => BotFile::ProjectShortTermMemory,
+                    (MemoryTier::LongTerm, None) => BotFile::ProjectMemory,
+                };
+                let mut project_files = self.project_files.borrow_mut();
+                let bucket = project_files.entry(project).or_default();
+                if bucket.get(&file) != seen.as_ref() {
+                    return Task::ready(Err(Refused::Changed));
+                }
+                bucket.insert(file.clone(), text.clone());
+                drop(project_files);
+                for (space, space_files) in self.files.borrow_mut().iter_mut() {
+                    if space.project == Some(project) {
+                        space_files.insert(file.clone(), text.clone());
+                    }
+                }
+                Task::ready(Ok(()))
+            }
+            Command::Memory(memory_cmd) => {
+                let now = self.now();
+                let mut records = self.memories.borrow_mut();
+                match memory_cmd {
+                    MemoryCommand::Upsert {
+                        scope,
+                        tier,
+                        kind,
+                        topic,
+                        slot_key,
+                        content,
+                        citations,
+                        ttl_days: _,
+                        pinned,
+                    } => {
+                        let effective_tier = if scope.is_session() {
+                            MemoryTier::ShortTerm
+                        } else {
+                            tier
+                        };
+                        if let Some(key) = &slot_key
+                            && let Some(existing) = records.iter_mut().find(|r| {
+                                r.status == MemoryStatus::Active
+                                    && r.scope == scope
+                                    && r.slot_key.as_deref() == Some(key.as_str())
+                            })
+                        {
+                            existing.content = content;
+                            existing.citations = citations;
+                            existing.pinned = pinned;
+                            existing.updated_at = now;
+                            return Task::ready(Ok(()));
+                        }
+                        records.push(MemoryRecord {
+                            id: MemoryId::new(),
+                            scope,
+                            tier: effective_tier,
+                            kind,
+                            topic: topic.unwrap_or_default(),
+                            slot_key,
+                            content,
+                            citations,
+                            importance: 0.7,
+                            pinned,
+                            access_count: 0,
+                            distinct_sessions: 1,
+                            promotion_candidate: false,
+                            status: MemoryStatus::Active,
+                            supersedes_id: None,
+                            superseded_by: None,
+                            promoted_from_id: None,
+                            source: MemorySource::User,
+                            source_bot: None,
+                            source_session: None,
+                            trust: MemoryTrust::UserVerified,
+                            created_at: now,
+                            updated_at: now,
+                            last_accessed_at: now,
+                            expires_at: None,
+                        });
+                    }
+                    MemoryCommand::Update {
+                        id,
+                        content,
+                        citations,
+                    } => {
+                        if let Some(rec) = records.iter_mut().find(|r| r.id == id) {
+                            rec.content = content;
+                            if let Some(citations) = citations {
+                                rec.citations = citations;
+                            }
+                            rec.updated_at = now;
+                        }
+                    }
+                    MemoryCommand::Remove { id } => {
+                        records.retain(|r| r.id != id);
+                    }
+                    MemoryCommand::Promote {
+                        id,
+                        target_tier,
+                        target_scope,
+                        topic,
+                        kind,
+                    } => {
+                        if let Some(rec) = records.iter_mut().find(|r| r.id == id) {
+                            rec.tier = target_tier.unwrap_or(MemoryTier::LongTerm);
+                            if let Some(scope) = target_scope {
+                                rec.scope = scope;
+                            }
+                            if let Some(topic) = topic {
+                                rec.topic = topic;
+                            }
+                            if let Some(kind) = kind {
+                                rec.kind = kind;
+                            }
+                            rec.promotion_candidate = false;
+                            rec.updated_at = now;
+                        }
+                    }
+                    MemoryCommand::Pin { id, pinned } => {
+                        if let Some(rec) = records.iter_mut().find(|r| r.id == id) {
+                            rec.pinned = pinned;
+                            rec.updated_at = now;
+                        }
+                    }
+                    MemoryCommand::PurgeSession { session } => {
+                        records.retain(|r| r.scope != MemoryScope::Session(session));
+                    }
+                }
+                Task::ready(Ok(()))
+            }
+            _ => Task::ready(Ok(())),
         }
-        files.insert(file, text);
-        Task::ready(Ok(()))
     }
 
     fn quit(&self, _: &mut App) {
@@ -593,13 +752,132 @@ impl Host for Backstage {
         space: Space,
         _: &mut App,
     ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
-        let files = self.files.borrow().get(&space).cloned();
+        let mut merged = self.files.borrow().get(&space).cloned().unwrap_or_default();
+        if let Some(project) = space.project
+            && let Some(project_files) = self.project_files.borrow().get(&project)
+        {
+            for (file, text) in project_files {
+                merged.entry(file.clone()).or_insert_with(|| text.clone());
+            }
+        }
         let written = |(file, text)| {
             let changed_at = Some(ago(125));
             (file, Written { text, changed_at })
         };
-        let files = files.unwrap_or_default().into_iter().map(written);
+        let files = merged.into_iter().map(written);
         Task::ready(Ok(files.collect()))
+    }
+
+    fn project_files(
+        &self,
+        project: ProjectId,
+        _: &mut App,
+    ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
+        let files = self
+            .project_files
+            .borrow()
+            .get(&project)
+            .cloned()
+            .unwrap_or_default();
+        let written = |(file, text)| {
+            let changed_at = Some(ago(125));
+            (file, Written { text, changed_at })
+        };
+        Task::ready(Ok(files.into_iter().map(written).collect()))
+    }
+
+    fn list_memory(
+        &self,
+        filter: MemoryFilter,
+        _: &mut App,
+    ) -> Task<Result<Vec<MemoryRecord>, Refused>> {
+        let records = self.memories.borrow();
+        let mut matched: Vec<MemoryRecord> = records
+            .iter()
+            .filter(|rec| rec.status == MemoryStatus::Active)
+            .filter(|rec| filter.scopes.is_empty() || filter.scopes.contains(&rec.scope))
+            .filter(|rec| filter.tier.is_none_or(|t| rec.tier == t))
+            .filter(|rec| filter.kind.is_none_or(|k| rec.kind == k))
+            .filter(|rec| filter.topic.as_deref().is_none_or(|t| rec.topic == t))
+            .cloned()
+            .collect();
+        matched.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then_with(|| b.updated_at.cmp(&a.updated_at))
+        });
+        if filter.limit > 0 {
+            matched.truncate(filter.limit);
+        }
+        Task::ready(Ok(matched))
+    }
+
+    fn search_memory(
+        &self,
+        query: MemoryQuery,
+        _: &mut App,
+    ) -> Task<Result<Vec<MemoryHit>, Refused>> {
+        let needle = query.query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Task::ready(Ok(Vec::new()));
+        }
+        let tokens: Vec<&str> = needle.split_whitespace().collect();
+        let records = self.memories.borrow();
+        let mut hits: Vec<MemoryHit> = records
+            .iter()
+            .filter(|rec| rec.status == MemoryStatus::Active)
+            .filter(|rec| query.scopes.is_empty() || query.scopes.contains(&rec.scope))
+            .filter(|rec| query.tier.is_none_or(|t| rec.tier == t))
+            .filter(|rec| query.kind.is_none_or(|k| rec.kind == k))
+            .filter(|rec| {
+                let hay = format!("{} {}", rec.topic, rec.content).to_lowercase();
+                tokens.iter().all(|tok| hay.contains(tok))
+            })
+            .map(|rec| {
+                let file = match (&rec.scope, rec.tier, rec.topic.as_str()) {
+                    (MemoryScope::Bot(_), MemoryTier::LongTerm, "") => Some(BotFile::Memory),
+                    (MemoryScope::Bot(_), MemoryTier::LongTerm, topic) => {
+                        Some(BotFile::Topic(topic.to_owned()))
+                    }
+                    (MemoryScope::Bot(_), MemoryTier::ShortTerm, _) => {
+                        Some(BotFile::ShortTermMemory)
+                    }
+                    (MemoryScope::Project(_), MemoryTier::LongTerm, "") => {
+                        Some(BotFile::ProjectMemory)
+                    }
+                    (MemoryScope::Project(_), MemoryTier::LongTerm, topic) => {
+                        Some(BotFile::ProjectTopic(topic.to_owned()))
+                    }
+                    (MemoryScope::Project(_), MemoryTier::ShortTerm, _) => {
+                        Some(BotFile::ProjectShortTermMemory)
+                    }
+                    _ => None,
+                };
+                MemoryHit {
+                    id: rec.id,
+                    scope: rec.scope.clone(),
+                    tier: rec.tier,
+                    kind: rec.kind,
+                    topic: rec.topic.clone(),
+                    snippet: rec.content.clone(),
+                    score: if rec.pinned { 1.0 } else { 0.8 },
+                    citations: rec.citations.clone(),
+                    updated_at: rec.updated_at,
+                    pinned: rec.pinned,
+                    promotion_candidate: rec.promotion_candidate,
+                    file,
+                }
+            })
+            .collect();
+        hits.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then_with(|| b.updated_at.cmp(&a.updated_at))
+        });
+        if query.limit > 0 {
+            hits.truncate(query.limit);
+        }
+        Task::ready(Ok(hits))
     }
 
     fn instructions(

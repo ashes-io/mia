@@ -825,9 +825,18 @@ pub fn worker(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Row> {
 /// The bot of a session, unless the session has its name or what is around says already which
 /// one it is.
 fn bot_beside(session: &Session, desk: &Desk, l: Language) -> Option<String> {
-    let is_home = matches!(session.role, Role::Home(_));
+    if desk.is_about_one_bot() {
+        return None;
+    }
     let bot = desk.workbench().bot(session.bot()?)?;
-    (!desk.is_about_one_bot() && !is_home).then(|| l.bot(bot))
+    match session.role {
+        Role::Home(_) => l.home_task_title(session, bot).map(|_| {
+            Called::home_bot(bot, session.template.as_deref(), l)
+                .spoken()
+                .to_string()
+        }),
+        _ => Some(l.bot(bot)),
+    }
 }
 
 /// The portrait of whoever owns something.

@@ -112,6 +112,16 @@ impl Conversation {
         );
         let words = (!text.is_empty()).then_some(words);
         let pictures = shown_pictures(&self.album, said, cx);
+        let mode_badge = said.wish.map(|wish| {
+            let p = cx.palette();
+            spoken(l.formation(wish.formation))
+                .px(pt(7.))
+                .py(pt(1.))
+                .rounded(radius::CONTROL)
+                .bg(p.quiet)
+                .label()
+                .text_color(p.soft)
+        });
         let read = is_last.then(|| spoken(l.was_read()).label().text_color(cx.palette().faint));
         div()
             .id("user")
@@ -137,6 +147,7 @@ impl Conversation {
                             .children(words),
                     ),
             )
+            .children(mode_badge)
             .children(is_long.then(|| self.rest(Step::Entry(place), is_whole, cx)))
             .children(read)
             .into_any_element()

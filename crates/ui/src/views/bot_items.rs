@@ -31,6 +31,7 @@ use crate::{
 pub struct BotItems {
     desk: Entity<Desk>,
     space: Space,
+    session: SessionId,
     lines: Vec<Line>,
     list: ListState,
     unfolded: HashSet<Group>,
@@ -85,7 +86,12 @@ impl Group {
 }
 
 impl BotItems {
-    pub fn new(space: Space, desk: &Entity<Desk>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        space: Space,
+        session: SessionId,
+        desk: &Entity<Desk>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(desk, |items, _, cx| {
             items.follow(cx);
             cx.notify();
@@ -97,6 +103,7 @@ impl BotItems {
         let mut items = Self {
             desk: desk.clone(),
             space,
+            session,
             lines: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, px(400.)),
             unfolded: HashSet::new(),
@@ -105,8 +112,8 @@ impl BotItems {
         items
     }
 
-    pub fn space(&self) -> Space {
-        self.space
+    pub fn key(&self) -> (Space, SessionId) {
+        (self.space, self.session)
     }
 
     /// Brings the lines up to date. Those that stay keep their place on the screen.
@@ -127,7 +134,7 @@ impl BotItems {
     fn lines_now(&self, cx: &App) -> Vec<Line> {
         let state = self.desk.read(cx);
         let workbench = state.workbench();
-        let overview = workbench.overview_in(self.space, state.now());
+        let overview = workbench.overview_for_session(self.session, state.now());
         let mut lines = vec![Line::Bot];
         let needs = overview.needs_you.len();
         lines.extend((needs > 0).then_some(Line::Needs(needs)));
@@ -185,7 +192,18 @@ impl BotItems {
                 .is_some_and(|part| part.scope != mia_domain::Scope::Goal)
         };
         let closed = |item: &mia_domain::Item| vec![Line::Item(item.id, None)];
-        let quiet = |session: &mia_domain::Session| vec![Line::Session(session.id)];
+        let mut seen_quiet = HashSet::new();
+        let quiet_entries: Vec<Vec<Line>> = overview
+            .quiet
+            .into_iter()
+            .chain(
+                workbench
+                    .homes(self.space)
+                    .filter(|home| home.id != self.session),
+            )
+            .filter(|session| seen_quiet.insert(session.id))
+            .map(|session| vec![Line::Session(session.id)])
+            .collect();
         let automations = workbench.automations.iter();
         let automations = automations.filter(|it| it.space == self.space);
         let automations = automations.map(|it| vec![Line::Automation(it.id)]);
@@ -193,10 +211,7 @@ impl BotItems {
             (Group::InProgress, work(overview.in_progress)),
             (Group::Waiting, work(overview.waiting)),
             (Group::Planned, work(overview.planned)),
-            (
-                Group::Quiet,
-                overview.quiet.into_iter().map(quiet).collect(),
-            ),
+            (Group::Quiet, quiet_entries),
             (
                 Group::Closed,
                 overview
@@ -318,6 +333,20 @@ impl BotItems {
                 .justify_start()
                 .child(Called::bot(bot, l).drawn(soft).title())
         };
+        let new_session = {
+            let desk = self.desk.clone();
+            icon_button(
+                "new-bot-session",
+                Icon::NewSession,
+                l.new_session_with(&l.bot(bot)),
+            )
+            .on_click(move |event, _, cx| {
+                let beside = event.modifiers().secondary(cx);
+                desk.update(cx, |desk, cx| {
+                    desk.start_bot_session(space, beside, cx);
+                });
+            })
+        };
         let new_item = {
             let desk = self.desk.clone();
             icon_button("new-item", Icon::Add, l.new_item())
@@ -340,7 +369,7 @@ impl BotItems {
                 })
             }
         };
-        let actions = [new_item, pause].map(|it| it.text_color(tones.on_banner));
+        let actions = [new_session, new_item, pause].map(|it| it.text_color(tones.on_banner));
         let job = div()
             .truncate()
             .second()

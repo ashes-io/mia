@@ -30,7 +30,10 @@ use crate::{
     empty_state, icon_button, main_icon_button,
     mission::{ProposalCard, task_mode_choice},
     portrait, pt, radius,
-    room::{FeedItem, FeedTailSignature, ProjectRoom, ReplyItem, RoomDecision, role_portrait},
+    room::{
+        FeedItem, FeedTailSignature, ProjectRoom, ReplyItem, RoomDecision, RoomThread,
+        ThreadTarget, role_portrait, session_in_thread,
+    },
     sign, small_button, spoken,
     team::duty_tag,
     window::{
@@ -50,6 +53,7 @@ pub struct RoomView {
     words: Entity<WordsField>,
     wish: Option<WishedMission>,
     invitation: SharedString,
+    thread: Option<ThreadTarget>,
     spectating: bool,
     watched: HashMap<SessionId, Subscription>,
     prose_cache: HashMap<String, (String, Entity<TextViewState>)>,
@@ -112,6 +116,7 @@ impl RoomView {
             words,
             wish,
             invitation: SharedString::default(),
+            thread: None,
             spectating: false,
             watched: HashMap::new(),
             prose_cache: HashMap::new(),
@@ -145,11 +150,31 @@ impl RoomView {
         self.keep_draft(cx);
     }
 
-    /// Any open text question in this project waiting for a typed answer.
+    fn session_in_scope(&self, session: &mia_domain::Session, workbench: &Workbench) -> bool {
+        match self.thread {
+            None => true,
+            Some(target) => session_in_thread(session, target, workbench),
+        }
+    }
+
+    fn target_session(&self, workbench: &Workbench) -> Option<SessionId> {
+        match self.thread? {
+            ThreadTarget::Session(sid) => workbench.session(sid).map(|s| s.id),
+            ThreadTarget::Mission(mid) => workbench
+                .mission(mid)
+                .and_then(|m| workbench.mission_owner_session(m))
+                .map(|s| s.id),
+        }
+    }
+
+    /// Any open text question in this project (or active thread) waiting for a typed answer.
     fn open_text_question(&self, cx: &App) -> Option<(SessionId, asking::Asked)> {
         let state = self.desk.read(cx);
         let workbench = state.workbench();
         for session in workbench.project_sessions(self.project) {
+            if !self.session_in_scope(session, workbench) {
+                continue;
+            }
             if let Some(asked) = state.text_question(session.id, cx) {
                 return Some((session.id, asked));
             }
@@ -157,11 +182,14 @@ impl RoomView {
         None
     }
 
-    /// First open question (tool approval or decision) in this project for `Alt 1..9`.
+    /// First open question (tool approval or decision) in this project (or active thread) for `Alt 1..9`.
     fn first_open_question(&self, cx: &App) -> Option<asking::Asked> {
         let state = self.desk.read(cx);
         let workbench = state.workbench();
         for session in workbench.project_sessions(self.project) {
+            if !self.session_in_scope(session, workbench) {
+                continue;
+            }
             if let Some(asked) = state.question(session.id, cx) {
                 return Some(asked);
             }
@@ -200,8 +228,17 @@ impl RoomView {
             return;
         }
 
+        let target = {
+            let workbench = self.desk.read(cx).workbench();
+            self.target_session(workbench)
+                .map(|sid| (sid, workbench.can_start_mission(sid)))
+        };
+        let wish = match target {
+            Some((_, can_start)) => can_start.then_some(self.wish).flatten(),
+            None => self.wish,
+        };
         let words = Words {
-            wish: self.wish,
+            wish,
             ..self.words.read(cx).said(cx)
         };
         if words.is_empty() {
@@ -211,9 +248,18 @@ impl RoomView {
         self.wish = None;
         self.write(Words::default(), window, cx);
         self.scroll.scroll_to_bottom();
-        let command = ProjectCommand::Say {
-            project: self.project,
-            words: words.clone(),
+        let command: mia_domain::Command = match target {
+            Some((session, _)) => SessionCommand::Say {
+                session,
+                words: words.clone(),
+                steer: false,
+            }
+            .into(),
+            None => ProjectCommand::Say {
+                project: self.project,
+                words: words.clone(),
+            }
+            .into(),
         };
         let sent = self.desk.update(cx, |desk, cx| desk.order(command, cx));
         cx.spawn_in(window, async move |this, cx| {
@@ -231,26 +277,58 @@ impl RoomView {
     }
 
     fn stop_running(&self, cx: &mut Context<Self>) {
+        let thread = self.thread;
         self.desk.update(cx, |desk, cx| {
             let workbench = desk.workbench().clone();
-            let active_missions: Vec<_> = workbench
-                .missions
-                .iter()
-                .filter(|m| m.space.project == Some(self.project) && m.is_at_work())
-                .map(|m| m.id)
-                .collect();
-            for mission in &active_missions {
-                desk.send(MissionCommand::Stop(*mission), cx);
-            }
-            if active_missions.is_empty() {
-                let running_sessions: Vec<_> = workbench
-                    .project_sessions(self.project)
-                    .into_iter()
-                    .filter(|s| s.state.is_running())
-                    .map(|s| s.id)
-                    .collect();
-                for session in running_sessions {
-                    desk.send(SessionCommand::Interrupt(session), cx);
+            match thread {
+                Some(ThreadTarget::Mission(mid)) => {
+                    if workbench.mission(mid).is_some_and(|m| m.is_at_work()) {
+                        desk.send(MissionCommand::Stop(mid), cx);
+                        return;
+                    }
+                    for session in workbench.project_sessions(self.project) {
+                        if session.state.is_running()
+                            && session_in_thread(session, ThreadTarget::Mission(mid), &workbench)
+                        {
+                            desk.send(SessionCommand::Interrupt(session.id), cx);
+                        }
+                    }
+                }
+                Some(ThreadTarget::Session(sid)) => {
+                    if workbench
+                        .session(sid)
+                        .is_some_and(|session| session.state.is_running())
+                    {
+                        desk.send(SessionCommand::Interrupt(sid), cx);
+                        return;
+                    }
+                    for worker in workbench.workers_of_session(sid) {
+                        if worker.state.is_running() {
+                            desk.send(SessionCommand::Interrupt(worker.id), cx);
+                        }
+                    }
+                }
+                None => {
+                    let active_missions: Vec<_> = workbench
+                        .missions
+                        .iter()
+                        .filter(|m| m.space.project == Some(self.project) && m.is_at_work())
+                        .map(|m| m.id)
+                        .collect();
+                    for mission in &active_missions {
+                        desk.send(MissionCommand::Stop(*mission), cx);
+                    }
+                    if active_missions.is_empty() {
+                        let running_sessions: Vec<_> = workbench
+                            .project_sessions(self.project)
+                            .into_iter()
+                            .filter(|s| s.state.is_running())
+                            .map(|s| s.id)
+                            .collect();
+                        for session in running_sessions {
+                            desk.send(SessionCommand::Interrupt(session), cx);
+                        }
+                    }
                 }
             }
         });
@@ -343,10 +421,104 @@ impl RoomView {
         view
     }
 
+    fn render_threads_strip(
+        &self,
+        threads: &[RoomThread],
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if threads.len() < 2 {
+            return None;
+        }
+        let l = cx.language();
+        let p = cx.palette();
+
+        let this_all = cx.weak_entity();
+        let all_btn = thread_pill(
+            "thread-all".into(),
+            l.all_threads().into(),
+            self.thread.is_none(),
+            None,
+            None,
+            move |_, _, cx| {
+                this_all
+                    .update(cx, |this, cx| {
+                        this.thread = None;
+                        cx.notify();
+                    })
+                    .ok();
+            },
+            cx,
+        );
+
+        let thread_btns = threads.iter().enumerate().map(|(nth, item)| {
+            let target = item.target;
+            let selected = self.thread == Some(target);
+            let label = item.title.spoken();
+            let icon = match (target, item.portrait) {
+                (ThreadTarget::Mission(_), _) => Some(
+                    Icon::Team
+                        .regular()
+                        .size(pt(13.))
+                        .text_color(p.soft)
+                        .into_any_element(),
+                ),
+                (ThreadTarget::Session(_), Some(pic)) => {
+                    Some(portrait(pic, pt(15.)).into_any_element())
+                }
+                (ThreadTarget::Session(_), None) => None,
+            };
+            let this = cx.weak_entity();
+            let desk = self.desk.clone();
+            thread_pill(
+                ElementId::named_usize("thread", nth),
+                label,
+                selected,
+                icon,
+                item.sign,
+                move |event, _, cx| {
+                    if event.modifiers().secondary(cx) {
+                        let content = match target {
+                            ThreadTarget::Session(sid) => Content::Session(sid),
+                            ThreadTarget::Mission(mid) => Content::Mission { mission: mid },
+                        };
+                        desk.update(cx, |desk, cx| desk.open_beside(content, cx));
+                    } else {
+                        this.update(cx, |this, cx| {
+                            this.thread = Some(target);
+                            cx.notify();
+                        })
+                        .ok();
+                    }
+                },
+                cx,
+            )
+        });
+
+        Some(
+            div()
+                .id("room-threads")
+                .role(Role::Navigation)
+                .test_support()
+                .h_flex()
+                .flex_none()
+                .flex_wrap()
+                .gap(pt(6.))
+                .px(pt(16.))
+                .py(pt(8.))
+                .border_b_1()
+                .border_color(p.line)
+                .child(all_btn)
+                .children(thread_btns)
+                .into_any_element(),
+        )
+    }
+
     fn render_user_item(
         &self,
         key: &str,
+        session_id: SessionId,
         words: &Words,
+        show_thread_chip: bool,
         workbench: &Workbench,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -369,6 +541,41 @@ impl RoomView {
                 },
             )
         });
+        let thread_chip = show_thread_chip
+            .then(|| workbench.session(session_id))
+            .flatten()
+            .map(|session| {
+                let title = Called::session(session, workbench, l).spoken();
+                let target = workbench
+                    .mission_of_session(session_id)
+                    .or_else(|| workbench.mission_of(session_id))
+                    .map(|m| ThreadTarget::Mission(m.id))
+                    .unwrap_or(ThreadTarget::Session(session_id));
+                let this = cx.weak_entity();
+                let desk = self.desk.clone();
+                base::Button::new(ElementId::Name(format!("chip-{key}").into()))
+                    .accessibility_label(title.clone())
+                    .on_click(move |event, _, cx| {
+                        if event.modifiers().secondary(cx) {
+                            desk.update(cx, |desk, cx| desk.open_beside(session_id, cx));
+                        } else {
+                            this.update(cx, |this, cx| {
+                                this.thread = Some(target);
+                                cx.notify();
+                            })
+                            .ok();
+                        }
+                    })
+                    .keyboard_ring(cx)
+                    .px(pt(7.))
+                    .py(pt(1.))
+                    .rounded(radius::CONTROL)
+                    .bg(p.quiet)
+                    .hover(|it| it.bg(p.hover))
+                    .label()
+                    .text_color(p.faint)
+                    .child(title)
+            });
         let mode_badge = words.wish.map(|wish| {
             div()
                 .px(pt(7.))
@@ -378,6 +585,13 @@ impl RoomView {
                 .label()
                 .text_color(p.soft)
                 .child(l.formation(wish.formation))
+        });
+        let foot = (thread_chip.is_some() || mode_badge.is_some()).then(|| {
+            div()
+                .h_flex()
+                .gap(pt(6.))
+                .children(thread_chip)
+                .children(mode_badge)
         });
         div()
             .id(ElementId::Name(key.to_owned().into()))
@@ -395,7 +609,7 @@ impl RoomView {
                     .children(pictures)
                     .children(body),
             )
-            .children(mode_badge)
+            .children(foot)
             .into_any_element()
     }
 
@@ -542,19 +756,41 @@ impl RoomView {
                 cx.notify();
             }));
 
-        let latest_mission = room.missions.last().copied();
-        let open_mission = latest_mission.map(|mission| {
-            let desk = self.desk.clone();
-            let id = mission.id;
-            small_button("open-mission-beside", l.open_mission_beside())
-                .ghost()
-                .icon(Icon::SplitRight.regular())
-                .on_click(move |_, _, cx| {
-                    desk.update(cx, |desk, cx| {
-                        desk.open_beside(Content::Mission { mission: id }, cx);
-                    });
+        let mission_buttons: Vec<AnyElement> = match room.missions.as_slice() {
+            [] => Vec::new(),
+            [mission] => {
+                let desk = self.desk.clone();
+                let id = mission.id;
+                vec![
+                    small_button("open-mission-beside", l.open_mission_beside())
+                        .ghost()
+                        .icon(Icon::SplitRight.regular())
+                        .on_click(move |_, _, cx| {
+                            desk.update(cx, |desk, cx| {
+                                desk.open_beside(Content::Mission { mission: id }, cx);
+                            });
+                        })
+                        .into_any_element(),
+                ]
+            }
+            many => many
+                .iter()
+                .map(|mission| {
+                    let desk = self.desk.clone();
+                    let id = mission.id;
+                    let title = l.mission(mission, workbench);
+                    small_button(ElementId::Name(format!("open-mission-{id}").into()), title)
+                        .ghost()
+                        .icon(Icon::SplitRight.regular())
+                        .on_click(move |_, _, cx| {
+                            desk.update(cx, |desk, cx| {
+                                desk.open_beside(Content::Mission { mission: id }, cx);
+                            });
+                        })
+                        .into_any_element()
                 })
-        });
+                .collect(),
+        };
 
         let bar = div()
             .h_flex()
@@ -572,7 +808,7 @@ impl RoomView {
                     .text_color(p.soft)
                     .child(spoken(headline.clone())),
             )
-            .children(open_mission)
+            .children(mission_buttons)
             .child(toggle_btn);
 
         let details = self.spectating.then(|| {
@@ -704,11 +940,22 @@ impl RoomView {
     fn render_inline_decisions(
         &self,
         decisions: &[RoomDecision<'_>],
+        tag_origin: bool,
+        workbench: &Workbench,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        let l = cx.language();
+        let origin_label = |decision: &RoomDecision<'_>| {
+            tag_origin
+                .then(|| decision.origin_session(workbench))
+                .flatten()
+                .and_then(|sid| workbench.session(sid))
+                .map(|session| Called::session(session, workbench, l).spoken())
+        };
         let mut cards = Vec::new();
         for decision in decisions {
+            let origin = origin_label(decision);
             match decision {
                 RoomDecision::Proposal(id) => {
                     if let Some(card) = self.proposals.get(id) {
@@ -722,23 +969,30 @@ impl RoomView {
                     asker,
                     numbered,
                 } => {
+                    let about = origin.filter(|label| *label != asker.spoken());
                     let mut card =
                         asking::card(&self.desk, *session, inquiry, Shown::InPlace, window, cx)
-                            .asker(*portrait, asker.clone(), None);
+                            .asker(*portrait, asker.clone(), about);
                     if *numbered {
                         card = card.numbered();
                     }
                     cards.push(card.into_any_element());
                 }
                 RoomDecision::Session(session) => {
-                    if let Some(card) = entries::dialog(&self.desk, *session, window, cx) {
+                    if let Some(mut card) = entries::dialog(&self.desk, *session, window, cx) {
+                        if let Some(label) = origin {
+                            card = card.about(label);
+                        }
                         cards.push(card.into_any_element());
                     }
                 }
                 RoomDecision::Item(item) => {
-                    if let Some(card) =
+                    if let Some(mut card) =
                         entries::decision(&self.desk, item, Shown::InList, window, cx)
                     {
+                        if let Some(label) = origin {
+                            card = card.about(label);
+                        }
                         cards.push(card.into_any_element());
                     }
                 }
@@ -749,6 +1003,9 @@ impl RoomView {
                 }
                 RoomDecision::Landing { session, detail } => {
                     if let Some(mut card) = landing::changes(&self.desk, *session, cx) {
+                        if let Some(label) = origin {
+                            card = card.about(label);
+                        }
                         if let Some(detail) = detail {
                             card = card.detail(detail.clone());
                         }
@@ -763,6 +1020,7 @@ impl RoomView {
     fn render_input_bar(
         &self,
         any_running: bool,
+        show_mode: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let l = cx.language();
@@ -774,19 +1032,21 @@ impl RoomView {
                     .update(cx, |words, cx| words.add_files(window, cx));
             },
         ));
-        let this_wish = cx.weak_entity();
-        let mode = task_mode_choice(
-            self.wish,
-            move |wish, _, cx| {
-                this_wish
-                    .update(cx, |room, cx| {
-                        room.wish = wish;
-                        room.keep_draft(cx);
-                    })
-                    .ok();
-            },
-            cx,
-        );
+        let mode = show_mode.then(|| {
+            let this_wish = cx.weak_entity();
+            task_mode_choice(
+                self.wish,
+                move |wish, _, cx| {
+                    this_wish
+                        .update(cx, |room, cx| {
+                            room.wish = wish;
+                            room.keep_draft(cx);
+                        })
+                        .ok();
+                },
+                cx,
+            )
+        });
         let stop = any_running.then(|| {
             let stop_btn = match is_empty {
                 true => main_icon_button("stop", Icon::Stop.filled(), l.stop_with_escape()),
@@ -820,7 +1080,7 @@ impl RoomView {
             .px(pt(7.))
             .pt(pt(3.))
             .pb(pt(7.))
-            .child(div().h_flex().gap(pt(4.)).child(add).child(mode))
+            .child(div().h_flex().gap(pt(4.)).child(add).children(mode))
             .child(div().h_flex().gap(pt(6.)).children(stop).children(send));
 
         div()
@@ -860,13 +1120,26 @@ impl Render for RoomView {
         let room = {
             let state = self.desk.read(cx);
             let now = state.now();
-            ProjectRoom::of(
+            ProjectRoom::with_thread(
                 self.project,
+                self.thread,
                 &workbench,
                 |id| state.close_look(id).map(|c| c.read(cx).look()),
                 now,
                 l,
             )
+        };
+        if let Some(active) = self.thread
+            && !room.threads.iter().any(|t| t.target == active)
+        {
+            self.thread = None;
+        }
+        let threads_strip = self.render_threads_strip(&room.threads, cx);
+        let show_thread_chip = self.thread.is_none() && room.front_sessions >= 2;
+        let tag_decisions = self.thread.is_none() && room.threads.len() >= 2;
+        let show_mode = match self.target_session(&workbench) {
+            Some(sid) => workbench.can_start_mission(sid),
+            None => true,
         };
 
         let spectator = self.render_spectator_card(&room, &own_duties, &workbench, cx);
@@ -893,14 +1166,27 @@ impl Render for RoomView {
                 self.scroll.scroll_to_bottom();
             }
         }
-        let decisions = self.render_inline_decisions(&room.decisions, window, cx);
+        let decisions =
+            self.render_inline_decisions(&room.decisions, tag_decisions, &workbench, window, cx);
         let any_running = room.any_running;
 
         let mut rendered_feed: Vec<AnyElement> = Vec::with_capacity(room.feed.len() + 1);
         for item in &room.feed {
             match item {
-                FeedItem::User { key, words, .. } => {
-                    rendered_feed.push(self.render_user_item(key, words, &workbench, cx));
+                FeedItem::User {
+                    key,
+                    session,
+                    words,
+                    ..
+                } => {
+                    rendered_feed.push(self.render_user_item(
+                        key,
+                        *session,
+                        words,
+                        show_thread_chip,
+                        &workbench,
+                        cx,
+                    ));
                 }
                 FeedItem::Reply(reply) => {
                     rendered_feed.push(self.render_reply_item(reply, &workbench, cx));
@@ -985,6 +1271,7 @@ impl Render for RoomView {
                 this.words
                     .update(cx, |words, cx| words.add(Thing::files(files), window, cx));
             }))
+            .children(threads_strip)
             .child(main_area)
             .child(
                 div()
@@ -992,8 +1279,44 @@ impl Render for RoomView {
                     .px(pt(12.))
                     .pb(pt(12.))
                     .children(decision_stack)
-                    .child(self.render_input_bar(any_running, cx)),
+                    .child(self.render_input_bar(any_running, show_mode, cx)),
             )
             .into_any_element()
     }
+}
+
+fn thread_pill(
+    id: ElementId,
+    label: SharedString,
+    selected: bool,
+    icon: Option<AnyElement>,
+    status: Option<Sign>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let p = cx.palette();
+    base::Button::new(id)
+        .accessibility_label(label.clone())
+        .aria_selected(selected)
+        .on_click(on_click)
+        .keyboard_ring(cx)
+        .h_flex()
+        .flex_none()
+        .max_w(pt(220.))
+        .h(pt(26.))
+        .px(pt(8.))
+        .gap(pt(6.))
+        .rounded(radius::CONTROL)
+        .second()
+        .map(|btn| match selected {
+            true => btn.bg(p.card).text_color(p.ink).font_weight(STRONG),
+            false => btn
+                .bg(p.quiet)
+                .text_color(p.soft)
+                .hover(|it| it.bg(p.hover)),
+        })
+        .children(icon)
+        .child(div().min_w_0().truncate().child(label))
+        .children(status.map(|st| sign(st, pt(11.), cx)))
+        .into_any_element()
 }

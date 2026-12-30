@@ -474,7 +474,11 @@ impl BoardView {
     ) -> AnyElement {
         let l = cx.language();
         let session = match from {
-            Party::Bot(space) => workbench.home(space).map(|it| it.id),
+            Party::Bot(space) => workbench
+                .mission_owner_session(mission)
+                .filter(|it| it.space() == Some(space))
+                .or_else(|| workbench.home(space))
+                .map(|it| it.id),
             Party::Session(session) | Party::Worker(session) => Some(session),
         };
         let album = self.album(session, cx);

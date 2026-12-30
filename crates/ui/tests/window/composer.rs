@@ -518,3 +518,76 @@ async fn individual_session_composer_omits_task_work_mode_and_join_project_chips
     assert!(!user.sees("How it works: Auto"));
     assert!(!user.sees("How it works: The bot decides"));
 }
+
+#[gpui_kit::test]
+async fn trusted_home_session_composer_offers_work_mode_and_renders_formation_pill_on_user_bubble(
+    cx: &mut TestAppContext,
+) {
+    let wished = Words {
+        text: "Split this migration".into(),
+        wish: Some(WishedMission {
+            formation: Formation::Swarm,
+            team: None,
+        }),
+        ..Words::default()
+    };
+    let talk = over(vec![Event::new(ago(2), Entry::User(wished.clone()))]);
+    let mut user = looking_at(idle(), talk, cx).await;
+
+    // Role::Direct omits the work-mode chip even inside a trusted project.
+    let mut workbench = user.workbench();
+    workbench.sessions[0].project = Some(id(1));
+    user.show(Ok(workbench.clone()));
+    assert!(!user.sees("How it works: Auto"));
+
+    // User bubble shows the quiet formation pill for wished turns.
+    assert!(user.everything().contains("Swarm"));
+
+    // Trusted Home session without an active mission shows the work-mode chip and sends wish.
+    let space = Space::in_project(id(crate::sample::CELIA), id(1));
+    workbench.sessions[0].role = Role::Home(space);
+    user.show(Ok(workbench.clone()));
+    assert!(user.sees("How it works: Auto"));
+
+    user.click("How it works: Auto");
+    user.click("Teamwork");
+    user.write("Build the checkout");
+    user.press("enter");
+    assert_eq!(
+        user.asked(),
+        [SessionCommand::Say {
+            session: id(SESSION),
+            words: Words {
+                text: "Build the checkout".into(),
+                wish: Some(WishedMission {
+                    formation: Formation::Teamwork,
+                    team: None,
+                }),
+                ..Words::default()
+            },
+            steer: false,
+        }
+        .into()]
+    );
+
+    // Worker sessions omit the work-mode chip.
+    workbench.sessions[0].role = Role::Worker {
+        space,
+        item: None,
+        parent: None,
+    };
+    user.show(Ok(workbench.clone()));
+    assert!(!user.sees("How it works: Auto"));
+
+    // A Home session already hosting an active mission also omits the work-mode chip.
+    workbench.sessions[0].role = Role::Home(space);
+    let mut mission = crate::sample::mission(mia_ui::Language::EN, Formation::Swarm)
+        .missions
+        .pop()
+        .unwrap();
+    mission.space = space;
+    mission.session = Some(id(SESSION));
+    workbench.missions.push(mission);
+    user.show(Ok(workbench));
+    assert!(!user.sees("How it works: Auto"));
+}

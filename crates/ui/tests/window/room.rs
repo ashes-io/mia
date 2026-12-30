@@ -708,7 +708,11 @@ async fn archiving_a_project_session_hides_it_under_archived_closes_its_pane_and
     user.show(Ok(workbench));
 
     user.click_in("column", "Celia (Engineer), Finished its turn, 25 min");
-    assert!(!user.sees("Session actions"));
+    user.click_in("header", "Session actions");
+    assert!(user.sees("New session with Celia"));
+    assert!(!user.sees("Archive session"));
+    assert!(!user.sees("Delete session"));
+    user.press("escape");
     assert!(column_buttons(&mut user).contains(&"Archived (1)".to_owned()));
 }
 
@@ -794,4 +798,219 @@ async fn deleting_a_project_session_asks_once_naming_the_session_and_what_will_b
         user.asked().last(),
         Some(&SessionCommand::Delete(worktree_id).into())
     );
+}
+
+#[gpui_kit::test]
+async fn room_multi_thread_strip_filters_feed_routes_say_and_stop_and_shows_multi_mission_pills(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = Workbench {
+        projects: sample::workbench(Language::EN).projects,
+        bots: sample::workbench(Language::EN).bots,
+        ..Workbench::default()
+    };
+    let space = Space::in_project(id(sample::CELIA), id(1));
+
+    let mut line_a = sample::session(
+        941,
+        Role::Home(space),
+        "Fix checkout totals",
+        SessionState::Working,
+        10,
+    );
+    line_a.project = Some(id(1));
+    let mut line_b = sample::session(
+        942,
+        Role::Home(space),
+        "Audit webhook retries",
+        SessionState::Working,
+        6,
+    );
+    line_b.project = Some(id(1));
+
+    // Also attach two active missions to verify multi-mission spectator pills.
+    let goal_a = sample::item(951, "Checkout totals", sample::CELIA);
+    let goal_b = sample::item(952, "Webhook retries", sample::CELIA);
+    let make_worktree = |branch: &str| Worktree {
+        repository: "/work/shop-web/.git".into(),
+        path: format!("/data/worktrees/shop-web/{branch}").into(),
+        folder: format!("/data/worktrees/shop-web/{branch}").into(),
+        branch: format!("mia/{branch}"),
+        start: CommitId("0123abc".into()),
+        target: Some("main".into()),
+        left_out: 0,
+    };
+    let mission_a = Mission::new(
+        id(961),
+        space,
+        line_a.id,
+        Terms {
+            goal: goal_a.id,
+            formation: Formation::Swarm,
+            limits: MissionLimits::default(),
+            duties: Vec::new(),
+            team: None,
+            brief: None,
+            script: None,
+            args: Default::default(),
+        },
+        make_worktree("checkout"),
+        sample::ago(10),
+    );
+    let mission_b = Mission::new(
+        id(962),
+        space,
+        line_b.id,
+        Terms {
+            goal: goal_b.id,
+            formation: Formation::Orchestrator,
+            limits: MissionLimits::default(),
+            duties: Vec::new(),
+            team: None,
+            brief: None,
+            script: None,
+            args: Default::default(),
+        },
+        make_worktree("webhooks"),
+        sample::ago(6),
+    );
+
+    // Single-session baseline: thread strip is omitted when < 2 threads exist.
+    workbench.sessions = vec![line_a.clone()];
+    let talk_a = Script::since(9)
+        .after(0, user_entry("Fix rounding in checkout"))
+        .after(1, says("Checking tax rounding rules."))
+        .over();
+    let talk_b = Script::since(5)
+        .after(0, user_entry("Audit retry backoff"))
+        .after(1, says("Inspecting webhook retry queue."))
+        .over();
+    let backstage = Backstage::with([(line_a.id, talk_a), (line_b.id, talk_b)]);
+
+    let mut user = User::with(Ok(Arc::new(workbench.clone())), backstage, cx).await;
+    user.resize(1400., 960.);
+    open_room(&mut user, "shop-web");
+    assert!(!user.sees("All"));
+
+    // Add second concurrent thread: Active threads strip appears with All + both threads.
+    workbench.sessions = vec![line_a.clone(), line_b.clone()];
+    user.show(Ok(workbench.clone()));
+    assert!(user.sees("All"));
+    assert!(user.everything().contains("Checking tax rounding rules."));
+    assert!(
+        user.everything()
+            .contains("Inspecting webhook retry queue.")
+    );
+
+    // Clicking a thread pill filters the feed, routes composer Say to SessionCommand::Say, and
+    // stops only that thread.
+    user.click_in("room-threads", "Audit webhook retries");
+    assert!(
+        user.everything()
+            .contains("Inspecting webhook retry queue.")
+    );
+    assert!(!user.everything().contains("Checking tax rounding rules."));
+
+    user.click("Message");
+    user.type_in("Check jitter bounds");
+    user.press("enter");
+    assert_eq!(
+        user.asked().last(),
+        Some(
+            &SessionCommand::Say {
+                session: line_b.id,
+                words: "Check jitter bounds".into(),
+                steer: false,
+            }
+            .into()
+        )
+    );
+
+    user.backstage.sent.borrow_mut().clear();
+    user.click_in("project-room", "Stop");
+    assert_eq!(user.asked(), [SessionCommand::Interrupt(line_b.id).into()]);
+
+    // Ctrl+click on a thread pill opens it beside the Room.
+    let pill_a = user.place_in("room-threads", "Fix checkout totals");
+    user.click_at_holding(Modifiers::control(), pill_a);
+    assert_eq!(open_panes(&mut user), ["shop-web", "Fix checkout totals"]);
+
+    // Returning to All and adding two active missions shows per-mission pills instead of a single
+    // "Open mission beside" button.
+    user.press("alt-left");
+    user.click_in("room-threads", "All");
+    workbench.items = vec![goal_a, goal_b];
+    workbench.missions = vec![mission_a, mission_b];
+    user.show(Ok(workbench));
+    assert!(!user.sees("Open mission beside"));
+    let spectator = user.everything();
+    assert!(spectator.contains("Checkout totals"), "{spectator}");
+    assert!(spectator.contains("Webhook retries"), "{spectator}");
+}
+
+#[gpui_kit::test]
+async fn project_room_and_direct_project_session_offer_files_panel_with_project_memory(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = Workbench {
+        projects: sample::workbench(Language::EN).projects,
+        ..Workbench::default()
+    };
+    let mut direct = sample::session(
+        971,
+        Role::Direct,
+        "Debug checkout",
+        SessionState::Idle(None),
+        3,
+    );
+    direct.project = Some(id(1));
+    workbench.sessions = vec![direct];
+
+    let mut user = User::of(workbench, cx).await;
+    user.backstage.project_files.borrow_mut().insert(
+        id(1),
+        [
+            (
+                BotFile::ProjectMemory,
+                "- Always run migrations offline.\n".into(),
+            ),
+            (
+                BotFile::ProjectTopic("deploy".into()),
+                "Tag releases vX.Y.Z.\n".into(),
+            ),
+        ]
+        .into(),
+    );
+    user.resize(1400., 960.);
+
+    // Project Room offers Panel::Files with Project memory and Project topics (no bot Identity).
+    open_room(&mut user, "shop-web");
+    user.click("Side panel");
+    assert!(user.sees("Project memory  ·  shop-web"));
+    assert!(user.everything().contains("Always run migrations offline."));
+    assert!(user.sees("Project topics"));
+    assert!(!user.sees("Identity"));
+
+    // Editing Project memory from Room sends ProjectCommand::WriteMemory.
+    user.click("Change Project memory");
+    user.press("ctrl-a");
+    user.type_in("- Always run migrations offline.\n- Never drop columns directly.");
+    user.click("Save Project memory");
+    assert!(user.asked().iter().any(|cmd| matches!(
+        cmd,
+        Command::Project(ProjectCommand::WriteMemory {
+            project,
+            tier: MemoryTier::LongTerm,
+            topic: None,
+            ..
+        }) if *project == id(1)
+    )));
+
+    // A project-backed Direct session also offers Panel::Files with Instructions + Project memory.
+    user.click_in("column", "Debug checkout, Ready, 3 min");
+    user.click("Files");
+    assert!(user.sees("Instructions"));
+    assert!(user.sees("Project memory  ·  shop-web"));
+    assert!(user.everything().contains("Never drop columns directly."));
+    assert!(!user.sees("Identity"));
 }

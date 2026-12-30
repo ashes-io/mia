@@ -54,6 +54,7 @@ pub enum Goal {
     Chain(ChainId),
     Tell(BotId, String),
     NewItem(BotId),
+    NewBotSession(BotId),
     NewSession,
     NewAutomation,
     Do(Deed),
@@ -110,6 +111,7 @@ impl Goal {
             Self::Setting(_) => Group::Settings,
             Self::Tell(..)
             | Self::NewItem(_)
+            | Self::NewBotSession(_)
             | Self::NewSession
             | Self::NewAutomation
             | Self::Do(_) => Group::Commands,
@@ -393,6 +395,29 @@ fn pursue_with(goal: Goal, beside: bool, desk: &Entity<Desk>, window: &mut Windo
             desk.update(cx, |desk, cx| desk.tell(bot, text.into(), cx).detach());
         }
         Goal::NewItem(bot) => new_item::open(Space::without_project(bot), desk, window, cx),
+        Goal::NewBotSession(bot) => desk.update(cx, |desk, cx| {
+            let active_project = match desk.shown() {
+                Some(Content::Room { project }) => Some(project),
+                Some(Content::Mission { mission }) => desk
+                    .workbench()
+                    .mission(mission)
+                    .and_then(|m| m.space.project),
+                Some(Content::Session(_) | Content::Page(..)) => {
+                    desk.current().and_then(|s| s.project)
+                }
+                None => None,
+            };
+            let space = active_project
+                .map(|project| Space::in_project(bot, project))
+                .filter(|space| desk.workbench().has_space(*space))
+                .or_else(|| {
+                    desk.workbench()
+                        .spaces_of(bot)
+                        .find(|space| space.project.is_some())
+                })
+                .unwrap_or_else(|| Space::without_project(bot));
+            desk.start_bot_session(space, beside, cx);
+        }),
         Goal::NewSession => desk.update(cx, |desk, cx| desk.go(Page::Start, cx)),
         Goal::Do(Deed::ShowInstructions) => {
             let session = desk.read(cx).current().map(|session| session.id);
@@ -571,6 +596,9 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> (Vec<(Group, Vec<Entry
     let has_shortcut_command = entries
         .iter()
         .any(|(_, entry)| entry.goal.shortcut().is_some());
+    let has_panel_command = entries
+        .iter()
+        .any(|(_, entry)| matches!(entry.goal, Goal::Do(Deed::Panel(_))));
     // Of two that fit alike, the one with less besides what was typed is meant. Settings are
     // changed more seldom than anything else is done, and the keys of a command that already
     // fits stand behind the command itself.
@@ -579,8 +607,10 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> (Vec<(Group, Vec<Entry
         let rebinds_matched = has_shortcut_command
             && matches!(entry.goal, Goal::Setting(Spot::Keys))
             && entry.about.as_ref() != l.settings();
+        let behind_panel = has_panel_command && is_setting && *fit < 180;
         (
             rebinds_matched,
+            behind_panel,
             Reverse(*fit),
             is_setting,
             entry.name.chars().count(),
@@ -674,7 +704,13 @@ impl Language {
             .also(self.to_find_a_profile());
             let item = Entry::new(Goal::NewItem(bot.id), self.new_item_for(&name), "")
                 .also(self.to_find_a_new_item());
-            [profile, item]
+            let new_session = Entry::new(
+                Goal::NewBotSession(bot.id),
+                self.new_session_with(&name),
+                "",
+            )
+            .also(self.to_find_a_new_session());
+            [profile, item, new_session]
         })
     }
 
@@ -696,10 +732,15 @@ impl Language {
 
     fn session_entry(self, session: &mia_domain::Session, workbench: &Workbench) -> Entry {
         let bot = session.bot().and_then(|bot| workbench.bot(bot));
-        let about = [
-            bot.map(|bot| self.bot(bot)),
-            workbench.project_name(session.project),
-        ];
+        let bot_label = bot.map(|bot| match session.role {
+            mia_domain::Role::Home(_) if self.home_task_title(session, bot).is_some() => {
+                Called::home_bot(bot, session.template.as_deref(), self)
+                    .spoken()
+                    .to_string()
+            }
+            _ => self.bot(bot),
+        });
+        let about = [bot_label, workbench.project_name(session.project)];
         let about = joined(about.into_iter().flatten());
         let name = Called::session(session, workbench, self).spoken();
         Entry::new(Goal::Session(session.id), name, about).also(self.to_find_a_session())
@@ -1071,7 +1112,7 @@ fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
         Goal::Chain(_) => Icon::Messages,
         Goal::Project(_) => Icon::Projects,
         Goal::NewItem(_) => Icon::Add,
-        Goal::NewSession => Icon::NewSession,
+        Goal::NewBotSession(_) | Goal::NewSession => Icon::NewSession,
         Goal::Automation(_) | Goal::NewAutomation => Icon::Automations,
         Goal::Go(page) => match page {
             Page::Inbox => Icon::Inbox,

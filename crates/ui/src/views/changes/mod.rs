@@ -72,19 +72,16 @@ impl Changes {
     fn elsewhere(&self, session: Option<&Session>, cx: &App) -> AnyElement {
         let l = cx.language();
         let workbench = self.desk.read(cx).workbench();
-        let home = session.and_then(|session| match session.role {
-            Part::Home(bot) => Some(bot),
-            _ => None,
-        });
-        let Some(space) = home else {
+        let Some(session) = session.filter(|session| matches!(session.role, Part::Home(_))) else {
             let title = l.nothing_to_look_through();
             let hint = l.session_works_in_the_project();
             return empty_state(title, hint, cx).size_full().into_any_element();
         };
-        let workers = workbench.sessions.iter().filter(|session| {
-            session.is_worker() && session.space() == Some(space) && session.worktree.is_some()
-        });
-        let workers: Vec<_> = workers.map(|worker| worker.id).collect();
+        let workers: Vec<_> = workbench
+            .workers_of_session(session.id)
+            .filter(|worker| worker.worktree.is_some())
+            .map(|worker| worker.id)
+            .collect();
         if workers.is_empty() {
             let title = l.no_changes();
             let hint = l.where_changes_of_workers_are();

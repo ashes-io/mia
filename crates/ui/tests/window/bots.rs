@@ -400,6 +400,7 @@ async fn files_panel_collapses_long_previews_and_shows_verbatim_session_instruct
     cx: &mut TestAppContext,
 ) {
     let mut user = User::of(sample::workbench(Language::EN), cx).await;
+    user.resize(1400., 900.);
     let wrapped_paragraph = "Careful engineering keeps every module small and every public seam explicit so callers never guess hidden invariants. ".repeat(4);
     let long_identity = format!(
         "You build reliable systems.\n\n## How you work\n\n- {wrapped_paragraph}Line twelve stays folded at first."
@@ -469,4 +470,433 @@ async fn files_panel_collapses_long_previews_and_shows_verbatim_session_instruct
     user.click("Copy");
     let copied = user.cx.read_from_clipboard().and_then(|it| it.text());
     assert_eq!(copied.as_deref(), Some(raw_prompt));
+}
+
+#[gpui_kit::test]
+async fn starting_a_new_session_with_an_existing_bot_works_from_all_entry_points(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::MouseButton;
+
+    let mut workbench = sample::workbench(Language::EN);
+    let space = Space::in_project(id(sample::CELIA), id(1));
+    workbench
+        .sessions
+        .retain(|session| session.bot() != Some(space.bot));
+    sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
+    let mut user = User::of(workbench.clone(), cx).await;
+    user.resize(1400., 960.);
+
+    let started = |commands: &[Command]| -> Option<(SessionId, Space)> {
+        commands.iter().rev().find_map(|command| match command {
+            Command::Bot(BotCommand::StartSession { id, space }) => Some((*id, *space)),
+            _ => None,
+        })
+    };
+
+    // 1. Ctrl+K command palette entry: "New session with Celia".
+    user.press("ctrl-k");
+    user.type_in("New session with Celia");
+    user.press("enter");
+    let (palette_id, palette_space) = started(&user.asked()).expect("palette StartSession");
+    assert_eq!(palette_space, space);
+
+    // Once the new session arrives in the workbench, it opens automatically.
+    let mut line_two = sample::session(
+        701,
+        Role::Home(space),
+        "Investigate flaky retry",
+        SessionState::Idle(None),
+        1,
+    );
+    line_two.id = palette_id;
+    line_two.project = Some(id(1));
+    workbench.sessions.push(line_two);
+    user.show(Ok(workbench.clone()));
+    assert!(user.sees("Investigate flaky retry"));
+
+    // 2. Pane header "..." menu.
+    user.backstage.sent.borrow_mut().clear();
+    user.click_in("header", "Session actions");
+    user.choose("New session with Celia");
+    assert_eq!(started(&user.asked()).map(|(_, s)| s), Some(space));
+
+    // 3. Side panel bot banner icon button.
+    user.backstage.sent.borrow_mut().clear();
+    user.click("Items");
+    user.click("New session with Celia");
+    assert_eq!(started(&user.asked()).map(|(_, s)| s), Some(space));
+
+    // 4. Side column session right-click menu.
+    user.backstage.sent.borrow_mut().clear();
+    let row = user.place_in(
+        "column",
+        "Investigate flaky retry, Celia (Engineer), Ready, 1 min",
+    );
+    user.click_at(MouseButton::Right, row);
+    user.choose("New session with Celia");
+    assert_eq!(started(&user.asked()).map(|(_, s)| s), Some(space));
+
+    // 5. Bot Profile page button.
+    user.backstage.sent.borrow_mut().clear();
+    user.open("profile of celia");
+    user.click("New session with Celia");
+    assert_eq!(started(&user.asked()).map(|(_, s)| s), Some(space));
+}
+
+#[gpui_kit::test]
+async fn concurrent_sessions_of_one_bot_isolate_items_changes_and_work_mode_while_sharing_files(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::Modifiers;
+
+    let mut workbench = sample::workbench(Language::EN);
+    let space = Space::in_project(id(sample::CELIA), id(1));
+    workbench.sessions.clear();
+    workbench.items.clear();
+
+    let mut line_a = sample::session(
+        801,
+        Role::Home(space),
+        "Fix checkout totals",
+        SessionState::Idle(None),
+        5,
+    );
+    line_a.project = Some(id(1));
+    let mut line_b = sample::session(
+        802,
+        Role::Home(space),
+        "Audit webhook retries",
+        SessionState::Idle(None),
+        2,
+    );
+    line_b.project = Some(id(1));
+
+    let mut item_a = sample::item(811, "Fix rounding in cart", sample::CELIA);
+    item_a.owner = space;
+    item_a.session = Some(line_a.id);
+    item_a.proceed(sample::ago(4)).unwrap();
+
+    let mut item_b = sample::item(812, "Backoff retry jitter", sample::CELIA);
+    item_b.owner = space;
+    item_b.session = Some(line_b.id);
+    item_b.proceed(sample::ago(1)).unwrap();
+
+    let mut worker_a = sample::session(
+        821,
+        Role::Worker {
+            space,
+            item: Some(item_a.id),
+            parent: Some(line_a.id),
+        },
+        "Cart rounding worker",
+        SessionState::Working,
+        4,
+    );
+    worker_a.project = Some(id(1));
+    worker_a.worktree = Some(Worktree {
+        repository: "/work/shop-web/.git".into(),
+        path: "/tmp/wt-a".into(),
+        folder: "/tmp/wt-a".into(),
+        branch: "mia/cart".into(),
+        start: CommitId("aaa".into()),
+        target: Some("main".into()),
+        left_out: 0,
+    });
+
+    let mut worker_b = sample::session(
+        822,
+        Role::Worker {
+            space,
+            item: Some(item_b.id),
+            parent: Some(line_b.id),
+        },
+        "Retry jitter worker",
+        SessionState::Working,
+        1,
+    );
+    worker_b.project = Some(id(1));
+    worker_b.worktree = Some(Worktree {
+        repository: "/work/shop-web/.git".into(),
+        path: "/tmp/wt-b".into(),
+        folder: "/tmp/wt-b".into(),
+        branch: "mia/retry".into(),
+        start: CommitId("bbb".into()),
+        target: Some("main".into()),
+        left_out: 0,
+    });
+
+    workbench.items = vec![item_a, item_b];
+    workbench.sessions = vec![line_a, line_b, worker_a, worker_b];
+
+    let mut user = User::of(workbench, cx).await;
+    user.backstage.files.borrow_mut().insert(
+        space,
+        [
+            (BotFile::Identity, "You are Celia.\n".into()),
+            (BotFile::Memory, "- Shared project rule.\n".into()),
+        ]
+        .into(),
+    );
+    user.resize(1600., 960.);
+
+    // Open both concurrent lines side by side.
+    user.click_in(
+        "column",
+        "Fix checkout totals, Celia (Engineer), Ready, 5 min",
+    );
+    user.click_holding(
+        Modifiers::control(),
+        "Audit webhook retries, Celia (Engineer), Ready, 2 min",
+    );
+
+    let side_text = |user: &mut User| -> String {
+        user.see(|window| {
+            use gpui_kit::test::TestWindowExt as _;
+            window
+                .within("side")
+                .find_all_by_role(gpui_kit::Role::Button)
+                .into_iter()
+                .filter_map(|el| el.label().map(str::to_owned))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+    };
+
+    // Open the side panel (auto-open stays quiet while two panes are split).
+    // Active pane is Line B: Items shows only Line B's item, not Line A's item, and lists Line A
+    // quietly under Other sessions.
+    user.click("Side panel");
+    user.click("Items");
+    let items_b = side_text(&mut user);
+    assert!(items_b.contains("Backoff retry jitter"), "{items_b}");
+    assert!(!items_b.contains("Fix rounding in cart"), "{items_b}");
+    user.click("Other sessions, 1");
+    assert!(side_text(&mut user).contains("Fix checkout totals"));
+
+    // Changes on Line B shows only worker B, not worker A.
+    user.click("Changes");
+    let changes_b = side_text(&mut user);
+    assert!(changes_b.contains("Retry jitter worker"), "{changes_b}");
+    assert!(!changes_b.contains("Cart rounding worker"), "{changes_b}");
+
+    // Files shows shared Identity and Memory.
+    user.click("Files");
+    assert!(user.everything().contains("Shared project rule."));
+
+    // Set Swarm work mode on Line B without affecting Line A.
+    let mode_b = user.see(|window| {
+        use gpui_kit::test::TestWindowExt as _;
+        window
+            .within(("pane", 1usize))
+            .find_by_label("How it works: Auto")
+            .bounds()
+            .center()
+    });
+    user.click_at(gpui_kit::MouseButton::Left, mode_b);
+    user.click("Swarm");
+    assert!(user.see(|w| {
+        use gpui_kit::test::TestWindowExt as _;
+        w.within(("pane", 1usize))
+            .try_find_by_label("How it works: Swarm")
+            .is_some()
+    }));
+    assert!(user.see(|w| {
+        use gpui_kit::test::TestWindowExt as _;
+        w.within(("pane", 0usize))
+            .try_find_by_label("How it works: Auto")
+            .is_some()
+    }));
+
+    // Focus Line A: Items & Changes switch strictly to Line A, while Files still shares Memory.
+    user.press("alt-left");
+    assert!(user.everything().contains("Shared project rule."));
+    user.click("Items");
+    let items_a = side_text(&mut user);
+    assert!(items_a.contains("Fix rounding in cart"), "{items_a}");
+    assert!(!items_a.contains("Backoff retry jitter"), "{items_a}");
+    user.click("Changes");
+    let changes_a = side_text(&mut user);
+    assert!(changes_a.contains("Cart rounding worker"), "{changes_a}");
+    assert!(!changes_a.contains("Retry jitter worker"), "{changes_a}");
+}
+
+#[gpui_kit::test]
+async fn files_panel_shows_tiered_memory_searches_promotes_pins_and_refreshes_live(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = sample::workbench(Language::EN);
+    let space = Space::in_project(id(sample::CELIA), id(1));
+    workbench.sessions.clear();
+    workbench.items.clear();
+    if let Some(bot) = workbench.bots.iter_mut().find(|b| b.id == space.bot) {
+        bot.template = Some("builder".into());
+    }
+    let mut home = sample::session(851, Role::Home(space), "", SessionState::Idle(None), 4);
+    home.project = Some(id(1));
+    home.template = Some("builder".into());
+    let home_id = home.id;
+    workbench.sessions.push(home);
+
+    let mut user = User::of(workbench.clone(), cx).await;
+    user.resize(1500., 1100.);
+    user.backstage.files.borrow_mut().insert(
+        space,
+        [
+            (BotFile::Identity, "You engineer shop-web.\n".into()),
+            (BotFile::Memory, "- Keep SQL queries indexed.\n".into()),
+            (
+                BotFile::Topic("migrations".into()),
+                "Run online DDL.\n".into(),
+            ),
+        ]
+        .into(),
+    );
+    user.backstage.project_files.borrow_mut().insert(
+        id(1),
+        [
+            (
+                BotFile::ProjectMemory,
+                "- Prices are stored in integer cents.\n".into(),
+            ),
+            (
+                BotFile::ProjectTopic("billing".into()),
+                "Use half-even rounding.\n".into(),
+            ),
+        ]
+        .into(),
+    );
+
+    let make_record = |n: u128,
+                       scope: MemoryScope,
+                       tier: MemoryTier,
+                       content: &str,
+                       promotion_candidate: bool| MemoryRecord {
+        id: id(n),
+        scope,
+        tier,
+        kind: MemoryKind::Procedural,
+        topic: String::new(),
+        slot_key: None,
+        content: content.into(),
+        citations: Vec::new(),
+        importance: 0.8,
+        pinned: false,
+        access_count: 3,
+        distinct_sessions: 2,
+        promotion_candidate,
+        status: MemoryStatus::Active,
+        supersedes_id: None,
+        superseded_by: None,
+        promoted_from_id: None,
+        source: MemorySource::Bot,
+        source_bot: Some(space.bot),
+        source_session: Some(home_id),
+        trust: MemoryTrust::AgentVerified,
+        created_at: sample::ago(30),
+        updated_at: sample::ago(10),
+        last_accessed_at: sample::ago(2),
+        expires_at: None,
+    };
+    let role_rec = make_record(
+        861,
+        MemoryScope::Role {
+            template_id: "builder".into(),
+            project: None,
+        },
+        MemoryTier::LongTerm,
+        "Always check lock ordering before refactoring pools.",
+        false,
+    );
+    let working_rec = make_record(
+        862,
+        MemoryScope::Session(home_id),
+        MemoryTier::ShortTerm,
+        "Checkout discount rounding breaks on 3-decimal currencies.",
+        true,
+    );
+    let project_rec = make_record(
+        863,
+        MemoryScope::Project(id(1)),
+        MemoryTier::LongTerm,
+        "Prices are stored in integer cents.",
+        false,
+    );
+    user.backstage.memories.borrow_mut().extend([
+        role_rec.clone(),
+        working_rec.clone(),
+        project_rec,
+    ]);
+
+    user.click_in("column", "Celia (Engineer), Ready, 4 min");
+    user.click("Files");
+
+    // Primary cards and folded disclosures appear with zero nested tabs.
+    let initial = user.everything();
+    assert!(user.sees("Search memory…"), "{initial}");
+    assert!(user.sees("Memory  ·  shop-web"), "{initial}");
+    assert!(user.sees("Project memory  ·  shop-web"), "{initial}");
+    assert!(
+        initial.contains("Prices are stored in integer cents."),
+        "{initial}"
+    );
+    assert!(user.sees("Role memory  ·  Engineer"), "{initial}");
+    assert!(user.sees("Short-term & working (1)"), "{initial}");
+    assert!(user.sees("Project topics"), "{initial}");
+
+    // Unfold Role memory and Short-term & working, then Promote and Pin inline.
+    user.click("Role memory  ·  Engineer");
+    assert!(
+        user.everything()
+            .contains("Always check lock ordering before refactoring pools.")
+    );
+    user.click("Short-term & working (1)");
+    assert!(
+        user.everything()
+            .contains("Checkout discount rounding breaks on 3-decimal currencies.")
+    );
+    assert!(user.sees("Ready to promote"));
+
+    user.click_in("short-term-memory", "Pin");
+    assert!(user.asked().iter().any(|cmd| matches!(
+        cmd,
+        Command::Memory(MemoryCommand::Pin { id, pinned: true }) if *id == working_rec.id
+    )));
+    user.click_in("short-term-memory", "Promote");
+    assert!(user.asked().iter().any(|cmd| matches!(
+        cmd,
+        Command::Memory(MemoryCommand::Promote {
+            id,
+            target_tier: Some(MemoryTier::LongTerm),
+            ..
+        }) if *id == working_rec.id
+    )));
+
+    // Search memory… runs hybrid search after debounce and supports Escape to restore cards.
+    user.fill("Search memory…", "integer cents");
+    user.cx
+        .executor()
+        .advance_clock(std::time::Duration::from_millis(220));
+    user.cx.run_until_parked();
+    let results = user.everything();
+    assert!(
+        results.contains("Prices are stored in integer cents."),
+        "{results}"
+    );
+    assert!(results.contains("Project"), "{results}");
+    user.press("escape");
+    assert!(user.sees("Memory  ·  shop-web"));
+
+    // Live refresh picks up external memory updates when Desk notifies while Panel::Files is open.
+    user.backstage
+        .project_files
+        .borrow_mut()
+        .get_mut(&id(1))
+        .unwrap()
+        .insert(
+            BotFile::ProjectMemory,
+            "- Prices are stored in integer cents.\n- Use UTC everywhere.\n".into(),
+        );
+    user.show(Ok(workbench));
+    assert!(user.everything().contains("Use UTC everywhere."));
 }

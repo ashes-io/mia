@@ -34,7 +34,7 @@ use crate::{
     ActiveLanguage as _, Called, Closeup, Host, Language, TerminalTheme, Zoom,
     agents::Agents,
     asking::Asking,
-    bot::Files,
+    bot::{Files, ProjectMemorySaved},
     browser::{BrowserProgram, LookedAgain, Web},
     choose_appearance, choose_language, choose_zoom,
     closeup::Change,
@@ -120,9 +120,10 @@ pub enum Panel {
 impl Panel {
     /// What there is to show about a session, which may be one without a bot.
     pub fn of(session: &Session) -> &'static [Self] {
-        match session.bot() {
-            Some(_) => &[Self::Items, Self::Changes, Self::Files, Self::Browser],
-            None => &[Self::Changes, Self::Browser],
+        match (session.bot(), session.project) {
+            (Some(_), _) => &[Self::Items, Self::Changes, Self::Files, Self::Browser],
+            (None, Some(_)) => &[Self::Changes, Self::Files, Self::Browser],
+            (None, None) => &[Self::Changes, Self::Browser],
         }
     }
 }
@@ -278,12 +279,14 @@ pub struct Desk {
     web: Entity<Web>,
     /// The files of bots that were looked at, for each space.
     files: HashMap<Space, Entity<Files>>,
+    /// Project-level shared memory files opened from a Room or botless project session.
+    project_files: HashMap<ProjectId, Entity<Files>>,
     /// The item that the user has opened beside a session, or that they have gone back there from
     /// the one it is about to all of its bot.
     item: Option<(SessionId, Option<ItemId>)>,
     place: PlaceState,
-    /// A session that is about to begin, and is opened then.
-    awaited: Option<SessionId>,
+    /// A session that is about to begin, and whether to open it beside the active pane.
+    awaited: Option<(SessionId, bool)>,
     unsent_to_bot: HashMap<BotId, Words>,
     memory: Memory,
     kept: Memory,
@@ -418,6 +421,7 @@ impl Desk {
             web,
             agents: cx.new(|_| Agents::new(host.clone(), agent_settings)),
             files: HashMap::new(),
+            project_files: HashMap::new(),
             item: None,
             place,
             awaited: None,
@@ -455,11 +459,14 @@ impl Desk {
         }
         self.workbench = workbench;
         self.place.on_workbench(&self.workbench);
-        if let Some(session) = self.awaited
+        if let Some((session, beside)) = self.awaited
             && self.workbench.session(session).is_some()
         {
             self.awaited = None;
-            self.open(session, cx);
+            match beside {
+                true => self.open_beside(session, cx),
+                false => self.open(session, cx),
+            }
         }
         // Whatever mia thinks of the answer, it knows it by now.
         self.asking.on_workbench();
@@ -510,15 +517,24 @@ impl Desk {
     /// Who works or talks in a session: an auto-spawned role, the member of a mission whose it is,
     /// its bot, or the agent itself if it has none of those.
     pub fn who(&self, session: &Session, cx: &App) -> SharedString {
+        let l = cx.language();
+        if let mia_domain::Role::Home(space) = session.role
+            && let Some(bot) = self.workbench.bot(space.bot)
+        {
+            if session.portrait.is_some() || session.position.is_some() {
+                return Called::home_bot(bot, session.template.as_deref(), l).spoken();
+            }
+            return l.bot(bot).into();
+        }
         if session.portrait.is_some()
             || session.position.is_some()
             || self.workbench.mission_of(session.id).is_some()
         {
-            return Called::session(session, &self.workbench, cx.language()).spoken();
+            return Called::session(session, &self.workbench, l).spoken();
         }
         let bot = session.bot().and_then(|bot| self.workbench.bot(bot));
         if let Some(bot) = bot {
-            return cx.language().bot(bot).into();
+            return l.bot(bot).into();
         }
         let agent = &session.agent.agent;
         let profile = self.agents.read(cx).profile(agent);
@@ -531,10 +547,50 @@ impl Desk {
         self.files
             .retain(|other, files| *other == space || !files.read(cx).is_settled(cx));
         let host = self.host.clone();
-        let files = self.files.entry(space);
-        files
-            .or_insert_with(|| cx.new(|cx| Files::new(host, space, cx)))
-            .clone()
+        if let Some(existing) = self.files.get(&space) {
+            return existing.clone();
+        }
+        let entity = cx.new(|cx| Files::new(host, space, cx));
+        cx.subscribe(&entity, |desk, _, saved: &ProjectMemorySaved, cx| {
+            desk.refresh_project_memory(saved.0, cx);
+        })
+        .detach();
+        self.files.insert(space, entity.clone());
+        entity
+    }
+
+    /// The shared memory files of a project, for Room and botless project sessions.
+    pub fn project_files(&mut self, project: ProjectId, cx: &mut Context<Self>) -> Entity<Files> {
+        self.project_files
+            .retain(|other, files| *other == project || !files.read(cx).is_settled(cx));
+        let host = self.host.clone();
+        if let Some(existing) = self.project_files.get(&project) {
+            return existing.clone();
+        }
+        let entity = cx.new(|cx| Files::for_project(host, project, cx));
+        cx.subscribe(&entity, |desk, _, saved: &ProjectMemorySaved, cx| {
+            desk.refresh_project_memory(saved.0, cx);
+        })
+        .detach();
+        self.project_files.insert(project, entity.clone());
+        entity
+    }
+
+    /// Refreshes all cached space and project file sheets sharing `project` after a project memory
+    /// write.
+    pub fn refresh_project_memory(&self, project: ProjectId, cx: &mut Context<Self>) {
+        let spaces: Vec<Entity<Files>> = self
+            .files
+            .iter()
+            .filter(|(space, _)| space.project == Some(project))
+            .map(|(_, files)| files.clone())
+            .collect();
+        for files in spaces {
+            files.update(cx, Files::look);
+        }
+        if let Some(files) = self.project_files.get(&project).cloned() {
+            files.update(cx, Files::look);
+        }
     }
 
     /// How the user runs their agents.
@@ -898,13 +954,42 @@ impl Desk {
     /// else where something has happened last.
     pub fn home_of(&self, bot: BotId) -> Option<SessionId> {
         let now = self.now();
-        let spaces = self.workbench.spaces_of(bot);
-        let homes = spaces.filter_map(|space| {
-            let needs_user = self.workbench.presence_in(space, now) == Presence::NeedsYou;
-            let home = self.workbench.home(space)?;
-            Some(((needs_user, home.since), home.id))
-        });
-        homes.max_by_key(|(order, _)| *order).map(|(_, home)| home)
+        self.workbench
+            .spaces_of(bot)
+            .flat_map(|space| {
+                let space_needs = self.workbench.presence_in(space, now) == Presence::NeedsYou;
+                self.workbench.homes(space).map(move |home| {
+                    let needs_user = home.state.needs_user(now) || space_needs;
+                    (
+                        (home.state.needs_user(now), needs_user, home.since),
+                        home.id,
+                    )
+                })
+            })
+            .max_by_key(|(order, _)| *order)
+            .map(|(_, home)| home)
+    }
+
+    /// Starts a fresh concurrent Home session for the bot in `space` and opens it once ready.
+    pub fn start_bot_session(
+        &mut self,
+        space: Space,
+        beside: bool,
+        cx: &mut Context<Self>,
+    ) -> SessionId {
+        let id: SessionId = uuid::Uuid::now_v7().into();
+        match beside {
+            true => self.await_session_beside(id, cx),
+            false => self.await_session(id, cx),
+        }
+        let ordered = self.order(BotCommand::StartSession { id, space }, cx);
+        cx.spawn(async move |desk, cx| {
+            if !ordered.await {
+                desk.update(cx, |desk, _| desk.cancel_awaited(id)).ok();
+            }
+        })
+        .detach();
+        id
     }
 
     /// Begins a task in a trusted project on the start page (or opens its unified Room beside the
@@ -1140,7 +1225,12 @@ impl Desk {
             return self.open(mission.id, cx);
         }
         let Some(session) = self.workbench.session_of(item) else {
-            return match self.workbench.home(item.owner).map(|home| home.id) {
+            let fallback = item
+                .session
+                .and_then(|sid| self.workbench.session(sid))
+                .or_else(|| self.workbench.homes(item.owner).max_by_key(|s| s.since))
+                .map(|home| home.id);
+            return match fallback {
                 Some(home) => self.open(home, cx),
                 None => self.go(Page::Profile(item.owner.bot), cx),
             };
@@ -1173,8 +1263,21 @@ impl Desk {
     pub fn await_session(&mut self, session: SessionId, cx: &mut Context<Self>) {
         match self.workbench.session(session) {
             Some(_) => self.open(session, cx),
-            None => self.awaited = Some(session),
+            None => self.awaited = Some((session, false)),
         }
+    }
+
+    /// Opens a session beside the active pane as soon as it is there.
+    pub fn await_session_beside(&mut self, session: SessionId, cx: &mut Context<Self>) {
+        match self.workbench.session(session) {
+            Some(_) => self.open_beside(session, cx),
+            None => self.awaited = Some((session, true)),
+        }
+    }
+
+    /// Stops waiting for a session whose creation was refused.
+    pub fn cancel_awaited(&mut self, session: SessionId) {
+        self.awaited.take_if(|(id, _)| *id == session);
     }
 
     /// Begins a session of the user's own, opens it and gives its agent the first words. Tells

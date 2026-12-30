@@ -786,6 +786,38 @@ pub const SCENES: &[Scene] = &[
             let user = json!({ "name": l.either("Lin", "林"), "picture": id::<Uuid>(1) });
             let workbench = state.workbench.as_mut().unwrap();
             workbench.settings.insert(UserSettings::NAME.into(), user);
+            state.backstage.memories.borrow_mut().push(MemoryRecord {
+                id: id(991),
+                scope: MemoryScope::Global,
+                tier: MemoryTier::LongTerm,
+                kind: MemoryKind::Semantic,
+                topic: String::new(),
+                slot_key: None,
+                content: l
+                    .either(
+                        "Keep pull requests small and run offline container checks before pushing.",
+                        "保持 PR 精简，推送前先在离线容器里跑完检查。",
+                    )
+                    .into(),
+                citations: Vec::new(),
+                importance: 0.9,
+                pinned: true,
+                access_count: 5,
+                distinct_sessions: 3,
+                promotion_candidate: false,
+                status: MemoryStatus::Active,
+                supersedes_id: None,
+                superseded_by: None,
+                promoted_from_id: None,
+                source: MemorySource::User,
+                source_bot: None,
+                source_session: None,
+                trust: MemoryTrust::UserVerified,
+                created_at: sample::ago(120),
+                updated_at: sample::ago(40),
+                last_accessed_at: sample::ago(10),
+                expires_at: None,
+            });
             state
         },
         memory: || set_at(json!("You")),
@@ -1616,6 +1648,34 @@ pub const SCENES: &[Scene] = &[
             |window, cx| window.input(cx.language().either("character", "字符"), cx),
             |window, cx| window.press("enter", cx),
         ],
+    },
+    Scene {
+        name: "multi-line-bots",
+        state: multi_line_bots_state,
+        memory: || {
+            json!({
+                "panes": sample::panes(&[&[901], &[902]]),
+                "side_open": true,
+                "panel": "Files",
+                "side_width": 340.,
+            })
+        },
+        acts: &[
+            |window, cx| {
+                let label = cx.language().short_term_and_working(1);
+                reveal("side", &label, window, cx);
+            },
+            |window, cx| {
+                let label = cx.language().short_term_and_working(1);
+                click("side", &label, window, cx);
+            },
+        ],
+    },
+    Scene {
+        name: "room-threads",
+        state: room_threads_state,
+        memory: || room_open(1),
+        acts: &[],
     },
 ];
 
@@ -3013,4 +3073,219 @@ fn click(part: &'static str, name: &str, window: &mut Window, cx: &mut App) {
     };
     window.dispatch_event(PlatformInput::MouseDown(down), cx);
     window.dispatch_event(PlatformInput::MouseUp(up), cx);
+}
+
+fn multi_line_bots_state(l: Language) -> State {
+    let mut state = usual(l);
+    let space = Space::in_project(id(CELIA), id(1));
+    let workbench = state.workbench.as_mut().unwrap();
+    if let Some(bot) = workbench.bots.iter_mut().find(|b| b.id == space.bot) {
+        bot.template = Some("builder".into());
+    }
+    let mut line_a = sample::session(
+        901,
+        Role::Home(space),
+        l.either("Fix checkout totals", "修复结算页汇总"),
+        SessionState::Idle(Some(Outcome::Completed)),
+        12,
+    );
+    line_a.project = Some(id(1));
+    line_a.template = Some("builder".into());
+    let mut line_b = sample::session(
+        902,
+        Role::Home(space),
+        l.either("Audit webhook retries", "排查 Webhook 重试"),
+        SessionState::Idle(None),
+        3,
+    );
+    line_b.project = Some(id(1));
+    line_b.template = Some("builder".into());
+    workbench.sessions = vec![line_a.clone(), line_b.clone()];
+    workbench.items.clear();
+
+    let wished = Words {
+        text: l
+            .either(
+                "Fix tax rounding across coupon discounts and verify edge cases.",
+                "修复叠加优惠券时的税费舍入误差，并补齐边界测试。",
+            )
+            .into(),
+        wish: Some(WishedMission {
+            formation: Formation::Swarm,
+            team: None,
+        }),
+        ..Words::default()
+    };
+    let talk_a = sample::Script::since(11)
+        .after(0, Entry::User(wished))
+        .after(
+            2,
+            sample::says(l.either(
+                "Updated `money::round_half_even` and verified 3-decimal currencies.",
+                "已更新 `money::round_half_even`，并验证三位小数币种用例。",
+            )),
+        )
+        .over();
+    let talk_b = sample::Script::since(3)
+        .after(
+            0,
+            sample::user(l.either(
+                "Check whether duplicate webhook deliveries respect idempotency keys.",
+                "检查重复推送 Webhook 时幂等键是否生效。",
+            )),
+        )
+        .after(
+            1,
+            sample::says(l.either(
+                "Auditing `src/webhooks/retry.rs` in an isolated session without touching checkout.",
+                "正在独立会话中排查 `src/webhooks/retry.rs`，与结算页改动互不干扰。",
+            )),
+        )
+        .over();
+    let backstage = Backstage::with([(line_a.id, talk_a), (line_b.id, talk_b)]);
+    backstage.files.borrow_mut().insert(
+        space,
+        [
+            (
+                BotFile::Identity,
+                l.either(
+                    "You engineer shop-web with small, verified diffs.\n",
+                    "负责 shop-web 工程实现，保持改动小而可验证。\n",
+                )
+                .into(),
+            ),
+            (
+                BotFile::Memory,
+                l.either(
+                    "- Always run `cargo test money` after pricing edits.\n",
+                    "- 修改计价逻辑后先跑 `cargo test money`。\n",
+                )
+                .into(),
+            ),
+        ]
+        .into(),
+    );
+    backstage.project_files.borrow_mut().insert(
+        id(1),
+        [(
+            BotFile::ProjectMemory,
+            l.either(
+                "- Store monetary amounts in integer minor units.\n",
+                "- 金额统一使用整数最小货币单位存储。\n",
+            )
+            .into(),
+        )]
+        .into(),
+    );
+    let mk =
+        |n: u128, scope: MemoryScope, tier: MemoryTier, text: &str, candidate: bool| MemoryRecord {
+            id: id(n),
+            scope,
+            tier,
+            kind: MemoryKind::Procedural,
+            topic: String::new(),
+            slot_key: None,
+            content: text.into(),
+            citations: Vec::new(),
+            importance: 0.85,
+            pinned: false,
+            access_count: 4,
+            distinct_sessions: 2,
+            promotion_candidate: candidate,
+            status: MemoryStatus::Active,
+            supersedes_id: None,
+            superseded_by: None,
+            promoted_from_id: None,
+            source: MemorySource::Bot,
+            source_bot: Some(space.bot),
+            source_session: Some(line_b.id),
+            trust: MemoryTrust::AgentVerified,
+            created_at: sample::ago(25),
+            updated_at: sample::ago(5),
+            last_accessed_at: sample::ago(1),
+            expires_at: None,
+        };
+    backstage.memories.borrow_mut().extend([
+        mk(
+            931,
+            MemoryScope::Role {
+                template_id: "builder".into(),
+                project: None,
+            },
+            MemoryTier::LongTerm,
+            l.either(
+                "Verify lock acquisition order before refactoring shared pools.",
+                "重构共享连接池前先核对加锁顺序。",
+            ),
+            false,
+        ),
+        mk(
+            932,
+            MemoryScope::Session(line_a.id),
+            MemoryTier::ShortTerm,
+            l.either(
+                "Retry backoff must cap at 30 s with full jitter.",
+                "重试退避需设 30 秒上限并使用全抖动。",
+            ),
+            true,
+        ),
+    ]);
+    State {
+        workbench: state.workbench,
+        backstage,
+    }
+}
+
+fn room_threads_state(l: Language) -> State {
+    let mut state = multi_line_bots_state(l);
+    let space = Space::in_project(id(CELIA), id(1));
+    let workbench = state.workbench.as_mut().unwrap();
+    let goal_a = sample::item(941, l.either("Checkout totals", "结算页汇总"), CELIA);
+    let goal_b = sample::item(942, l.either("Webhook retries", "Webhook 重试"), CELIA);
+    let wt = |branch: &str| Worktree {
+        repository: "/work/shop-web/.git".into(),
+        path: format!("/data/worktrees/shop-web/{branch}").into(),
+        folder: format!("/data/worktrees/shop-web/{branch}").into(),
+        branch: format!("mia/{branch}"),
+        start: CommitId("0123abc".into()),
+        target: Some("main".into()),
+        left_out: 0,
+    };
+    let m_a = Mission::new(
+        id(951),
+        space,
+        id(901),
+        Terms {
+            goal: goal_a.id,
+            formation: Formation::Swarm,
+            limits: MissionLimits::default(),
+            duties: Vec::new(),
+            team: None,
+            brief: None,
+            script: None,
+            args: Default::default(),
+        },
+        wt("checkout"),
+        sample::ago(12),
+    );
+    let m_b = Mission::new(
+        id(952),
+        space,
+        id(902),
+        Terms {
+            goal: goal_b.id,
+            formation: Formation::Orchestrator,
+            limits: MissionLimits::default(),
+            duties: Vec::new(),
+            team: None,
+            brief: None,
+            script: None,
+            args: Default::default(),
+        },
+        wt("webhooks"),
+        sample::ago(3),
+    );
+    workbench.items = vec![goal_a, goal_b];
+    workbench.missions = vec![m_a, m_b];
+    state
 }

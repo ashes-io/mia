@@ -1,7 +1,18 @@
-//! How the user appears in mia.
+//! How the user appears in mia, and their cross-project global memory.
 
-use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::PictureId;
+use gpui_kit::{
+    component::{
+        Disableable as _, StyledExt as _,
+        button::ButtonVariants as _,
+        input::{InputEvent, InputState},
+    },
+    prelude::*,
+    *,
+};
+use mia_domain::{
+    MemoryCommand, MemoryFilter, MemoryId, MemoryKind, MemoryRecord, MemoryScope, MemoryTier,
+    PictureId,
+};
 
 use super::{
     live_line,
@@ -9,8 +20,9 @@ use super::{
     words::Problem,
 };
 use crate::{
-    ActiveLanguage as _, FormLine, LiveText, NoPicture, TextSize as _, button, form, hint,
-    photograph::choose_picture, pt, spoken, user_picture, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, LiveText, NoPicture, Surfaces as _,
+    TextSize as _, button, form, hint, icon_button, photograph::choose_picture, pt, small_button,
+    spoken, text_field, user_picture, window::desk::Desk,
 };
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
@@ -27,15 +39,33 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
         hint(&input, |l| l.you(), window, cx);
         name
     };
+    let note_input = cx.new(|cx| InputState::new(window, cx));
+    hint(&note_input, |l| l.add_memory_note(), window, cx);
     cx.new(|cx| {
         cx.observe(desk, |_, _, cx| cx.notify()).detach();
         cx.observe(&name, |_, _, cx| cx.notify()).detach();
-        Page {
+        cx.observe(&note_input, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(
+            &note_input,
+            window,
+            |this: &mut Page, _, event, window, cx| {
+                if let InputEvent::PressEnter { .. } = event {
+                    this.add_global_memory(window, cx);
+                }
+            },
+        )
+        .detach();
+        let mut page = Page {
             desk: desk.clone(),
             name,
             choosing: None,
             problem: None,
-        }
+            global_memories: Vec::new(),
+            note_input,
+            _loading_memory: None,
+        };
+        page.load_global_memory(cx);
+        page
     })
     .into()
 }
@@ -46,9 +76,90 @@ struct Page {
     /// Goes on until a picture is chosen and kept.
     choosing: Option<Task<()>>,
     problem: Option<NoPicture>,
+    global_memories: Vec<MemoryRecord>,
+    note_input: Entity<InputState>,
+    _loading_memory: Option<Task<()>>,
 }
 
 impl Page {
+    fn load_global_memory(&mut self, cx: &mut Context<Self>) {
+        let host = self.desk.read(cx).host().clone();
+        let task = host.list_memory(
+            MemoryFilter {
+                scopes: vec![MemoryScope::Global],
+                tier: None,
+                kind: None,
+                topic: None,
+                include_expired: false,
+                limit: 100,
+            },
+            cx,
+        );
+        self._loading_memory = Some(cx.spawn(async move |this, cx| {
+            let records = task.await.unwrap_or_default();
+            this.update(cx, |this, cx| {
+                this.global_memories = records;
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    fn add_global_memory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let content = self.note_input.read(cx).value().trim().to_owned();
+        if content.is_empty() {
+            return;
+        }
+        self.note_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        let ordered = self.desk.update(cx, |desk, cx| {
+            desk.order(
+                MemoryCommand::Upsert {
+                    scope: MemoryScope::Global,
+                    tier: MemoryTier::LongTerm,
+                    kind: MemoryKind::Semantic,
+                    topic: None,
+                    slot_key: None,
+                    content,
+                    citations: Vec::new(),
+                    ttl_days: None,
+                    pinned: false,
+                },
+                cx,
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            if ordered.await {
+                this.update(cx, |this, cx| this.load_global_memory(cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    fn pin_global_memory(&mut self, id: MemoryId, pinned: bool, cx: &mut Context<Self>) {
+        let ordered = self.desk.update(cx, |desk, cx| {
+            desk.order(MemoryCommand::Pin { id, pinned }, cx)
+        });
+        cx.spawn(async move |this, cx| {
+            if ordered.await {
+                this.update(cx, |this, cx| this.load_global_memory(cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    fn remove_global_memory(&mut self, id: MemoryId, cx: &mut Context<Self>) {
+        let ordered = self
+            .desk
+            .update(cx, |desk, cx| desk.order(MemoryCommand::Remove { id }, cx));
+        cx.spawn(async move |this, cx| {
+            if ordered.await {
+                this.update(cx, |this, cx| this.load_global_memory(cx)).ok();
+            }
+        })
+        .detach();
+    }
+
     fn choose(&mut self, cx: &mut Context<Self>) {
         let chosen = choose_picture(&self.desk, cx);
         self.choosing = Some(cx.spawn(async move |page, cx| {
@@ -88,6 +199,73 @@ impl Page {
             .children(open);
         FormLine::new(l.folder(), control).hint(l.what_the_folder_of_mia_holds())
     }
+
+    fn global_memory_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        let l = cx.language();
+        let p = cx.palette();
+        let mut card = div().id("global-memory").test_support().v_flex().card(cx);
+        for (nth, rec) in self.global_memories.iter().enumerate() {
+            if nth > 0 {
+                card = card.child(div().h(pt(1.)).bg(p.line));
+            }
+            let id = rec.id;
+            let pinned = rec.pinned;
+            let pin_label = if pinned {
+                l.unpin_memory()
+            } else {
+                l.pin_memory()
+            };
+            card = card.child(
+                div()
+                    .h_flex()
+                    .gap(pt(8.))
+                    .px(pt(12.))
+                    .py(pt(9.))
+                    .child(spoken(rec.content.clone()).flex_1().min_w_0().list())
+                    .child(
+                        small_button(ElementId::named_usize("global-pin", nth), pin_label)
+                            .ghost()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.pin_global_memory(id, !pinned, cx);
+                            })),
+                    )
+                    .child(
+                        icon_button(
+                            ElementId::named_usize("global-remove", nth),
+                            Icon::Remove,
+                            l.delete_it(),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.remove_global_memory(id, cx);
+                        })),
+                    ),
+            );
+        }
+        if !self.global_memories.is_empty() {
+            card = card.child(div().h(pt(1.)).bg(p.line));
+        }
+        let can_add = !self.note_input.read(cx).value().trim().is_empty();
+        card.child(
+            div()
+                .h_flex()
+                .gap(pt(8.))
+                .px(pt(12.))
+                .py(pt(10.))
+                .child(div().flex_1().min_w_0().child(text_field(
+                    &self.note_input,
+                    l.add_memory_note(),
+                    cx,
+                )))
+                .child(
+                    button("add-global-memory", l.add())
+                        .disabled(!can_add)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.add_global_memory(window, cx);
+                        })),
+                ),
+        )
+        .into_any_element()
+    }
 }
 
 impl Render for Page {
@@ -115,6 +293,10 @@ impl Render for Page {
         ];
         page(l.name_and_picture(), l.you_only_here())
             .left([group(l.how_you_appear(), form(lines, cx))])
-            .right([group(l.your_data(), form([self.folder(cx)], cx))])
+            .right([
+                group(l.your_data(), form([self.folder(cx)], cx)),
+                group(l.global_memory(), self.global_memory_card(cx))
+                    .about(l.what_global_memory_is()),
+            ])
     }
 }

@@ -171,11 +171,13 @@ async fn a_picture_goes_with_the_words_that_begin_a_session(cx: &mut TestAppCont
         pictures: vec![user.kept_pictures()[0].0],
         ..Words::default()
     };
-    let say = ProjectCommand::Say {
-        project: id(1),
-        words,
-    };
-    assert_eq!(user.asked(), [say.into()]);
+    let asked = user.asked();
+    assert_eq!(asked.len(), 1);
+    assert!(matches!(
+        &asked[0],
+        Command::Project(ProjectCommand::StartSession { project, words: got, .. })
+            if *project == id(1) && *got == words
+    ));
 }
 
 #[gpui_kit::test]

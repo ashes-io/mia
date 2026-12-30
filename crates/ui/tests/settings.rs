@@ -1046,3 +1046,50 @@ async fn other_computers_shows_warning_turns_on_pairs_and_turns_away_a_device(
     assert!(user.backstage.remote.borrow().devices.is_empty());
     assert!(user.everything().contains("No device is paired yet."));
 }
+
+#[gpui_kit::test]
+async fn settings_you_manages_global_memory_and_templates_manage_universal_role_memory(
+    cx: &mut TestAppContext,
+) {
+    let mut user = in_settings("Name and picture", cx).await;
+    assert!(user.sees("Global memory"));
+
+    user.fill("Add a memory note…", "Prefer concise Rust diffs.");
+    user.press("enter");
+    assert!(user.asked().iter().any(|cmd| matches!(
+        cmd,
+        Command::Memory(MemoryCommand::Upsert {
+            scope: MemoryScope::Global,
+            tier: MemoryTier::LongTerm,
+            content,
+            ..
+        }) if content == "Prefer concise Rust diffs."
+    )));
+    assert!(user.everything().contains("Prefer concise Rust diffs."));
+
+    user.click("Bot templates");
+    user.click("Show instructions: Frontend engineer");
+    assert!(user.sees("Role memory"));
+    user.fill(
+        "Add a memory note…",
+        "Keep CSS tokens aligned with theme palette.",
+    );
+    user.press("enter");
+    assert!(user.asked().iter().any(|cmd| matches!(
+        cmd,
+        Command::Memory(MemoryCommand::Upsert {
+            scope: MemoryScope::Role {
+                template_id,
+                project: None,
+            },
+            tier: MemoryTier::LongTerm,
+            content,
+            ..
+        }) if template_id == "frontend-engineer"
+            && content == "Keep CSS tokens aligned with theme palette."
+    )));
+    assert!(
+        user.everything()
+            .contains("Keep CSS tokens aligned with theme palette.")
+    );
+}
