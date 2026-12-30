@@ -652,7 +652,7 @@ async fn a_newer_version_of_the_browser_is_downloaded(cx: &mut TestAppContext) {
     browser.finds(Ok(sample::downloaded("151.0")));
     browser.fetches(Fetched::Done(Ok(sample::downloaded("151.0"))));
     user.cx.run_until_parked();
-    assert!(user.sees("/home/you/.local/share/mia/browser/151.0/chrome"));
+    assert!(user.sees("/home/you/.mia/browser/151.0/chrome"));
     assert!(user.sees("Look for one"));
 }
 
@@ -688,7 +688,7 @@ fn user_settings(user: &User) -> UserSettings {
 #[gpui_kit::test]
 async fn the_user_has_a_name_and_a_picture(cx: &mut TestAppContext) {
     let mut user = in_settings("Name and picture", cx).await;
-    assert!(user.sees("/home/you/.local/share/mia"));
+    assert!(user.sees("/home/you/.mia"));
     user.fill("Name", "Lin");
     assert_eq!(user_settings(&user).name.as_deref(), Some("Lin"));
 

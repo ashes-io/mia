@@ -68,7 +68,7 @@ pub fn chrome() -> Program {
 /// A copy that mia has downloaded.
 pub fn downloaded(version: &str) -> Program {
     Program {
-        path: format!("/home/you/.local/share/mia/browser/{version}/chrome").into(),
+        path: format!("/home/you/.mia/browser/{version}/chrome").into(),
         source: Source::Downloaded {
             version: version.into(),
         },

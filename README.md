@@ -68,9 +68,9 @@ sudo apt install ./mia_*_amd64.deb           # Debian, Ubuntu
 sudo pacman -U mia-*-x86_64.pkg.tar.zst      # Arch
 ```
 
-To remove Mia again, run `sh ~/.local/share/mia/uninstall.sh`, or remove the package `mia`. Your data stays in `~/.local/share/mia`.
+To remove Mia again, run `sh ~/.local/share/mia/uninstall.sh`, or remove the package `mia`. Your data stays in `~/.mia`.
 
-On Windows, download `mia-*-windows-x86_64.zip` from the releases, unpack it and run `mia.exe`. Your data stays in `%LOCALAPPDATA%\mia`.
+On Windows, download `mia-*-windows-x86_64.zip` from the releases, unpack it and run `mia.exe`. Your data stays in `%USERPROFILE%\.mia`.
 
 ## Begin
 
@@ -92,7 +92,7 @@ In the settings you can have Mia start when you log in, so that automations run 
 
 ## Your data, keys and folders
 
-- **What Mia stores** is in `~/.local/share/mia` (or `$XDG_DATA_HOME/mia`): one database with bots, sessions and settings, a dedicated memory database (`memory/memory.db`) for tiered searchable memory, a folder for each bot with its identity and notes, and the worktrees of the workers. Copy the folder while Mia is not running, and you have a backup.
+- **What Mia stores** is in `~/.mia` (`%USERPROFILE%\.mia` on Windows): one database with bots, sessions and settings, a dedicated memory database (`memory/memory.db`) for tiered searchable memory, browser data and caches, a folder for each bot with its identity and notes, and the worktrees of the workers. Copy the folder while Mia is not running, and you have a backup.
 - **Agents keep their own sign-in, and Mia needs no LLM API keys of its own.** Mia never sees or asks for your agents' credentials. They run with your own configuration—including for small helper texts such as commit or pull-request drafts—and what they send to their providers is between you and them. Secrets such as device-pairing keys live in the keyring of your system and never appear in Mia's files or logs.
 - **Mia itself sends nothing home**: no telemetry, no update check, and no direct calls to model providers. It talks to GitHub through `gh`, to another computer of yours only when you pair one, and to Google only if you have it download a browser.
 - **Your projects**: in a repository, Mia runs workers in worktrees and branches of their own, merges verified changes into your target branch locally, and stops to ask you if uncommitted work or a conflict is in the way.

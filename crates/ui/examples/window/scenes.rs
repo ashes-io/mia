@@ -271,7 +271,7 @@ pub const SCENES: &[Scene] = &[
         state: usual,
         memory: || opened(17),
         acts: &[|_, cx| {
-            let report = "/home/you/.local/share/mia/last-crash.txt".into();
+            let report = "/home/you/.mia/last-crash.txt".into();
             tell(cx, |window, cx| window.warn(Warning::Crashed(report), cx));
         }],
     },
@@ -979,7 +979,7 @@ pub const SCENES: &[Scene] = &[
         state: |_| State {
             workbench: Err(Trouble {
                 cause: DataError::Damaged("file is not a database".into()),
-                folder: "/home/you/.local/share/mia".into(),
+                folder: "/home/you/.mia".into(),
             }),
             backstage: Backstage::default(),
         },

@@ -68,27 +68,8 @@ impl Options {
     fn mia(&self) -> Result<Mia, Complaint> {
         // Not every client passes the variable on to its MCP servers.
         let usual = || Some(PathBuf::from(format!("/run/user/{}", getuid().as_raw())));
-        let run = dirs::runtime_dir().or_else(|| usual().filter(|it| it.is_dir()));
-        let run = run.map(|run| run.join("mia"));
-        let (data, run) = match &self.data {
-            None => {
-                let nowhere = || Complaint::other(Language::of_system().no_home_folder());
-                let data = dirs::data_dir().ok_or_else(nowhere)?.join("mia");
-                let run = run.unwrap_or_else(|| data.join("run"));
-                (data, run)
-            }
-            Some(data) => {
-                mia_store::create_folder(data)?;
-                let data = fs::canonicalize(data)?;
-                let folder = fs::metadata(&data)?;
-                let run = match run {
-                    // The way to a socket has to be short, and that to the data may not be.
-                    Some(run) => run.join(format!("{:x}-{:x}", folder.dev(), folder.ino())),
-                    None => data.join("run"),
-                };
-                (data, run)
-            }
-        };
+        let runtime = dirs::runtime_dir().or_else(|| usual().filter(|it| it.is_dir()));
+        let (data, run) = resolve_unix(self.data.as_deref(), dirs::home_dir(), runtime)?;
         Ok(Mia {
             program: env::current_exe()?,
             data,
@@ -100,24 +81,7 @@ impl Options {
 
     #[cfg(windows)]
     fn mia(&self) -> Result<Mia, Complaint> {
-        let base = || dirs::data_local_dir().or_else(dirs::data_dir);
-        let (data, run) = match &self.data {
-            None => {
-                let nowhere = || Complaint::other(Language::of_system().no_home_folder());
-                let data = base().ok_or_else(nowhere)?.join("mia");
-                let run = data.join("run");
-                (data, run)
-            }
-            Some(data) => {
-                mia_store::create_folder(data)?;
-                let data = fs::canonicalize(data)?;
-                let run = match base() {
-                    Some(local) => local.join("mia").join("run").join(hash_path(&data)),
-                    None => data.join("run"),
-                };
-                (data, run)
-            }
-        };
+        let (data, run) = resolve_windows(self.data.as_deref(), dirs::home_dir())?;
         Ok(Mia {
             program: env::current_exe()?,
             data,
@@ -125,6 +89,59 @@ impl Options {
             is_apart: self.data.is_some(),
             is_debugged: self.debug,
         })
+    }
+}
+
+#[cfg(unix)]
+fn resolve_unix(
+    custom: Option<&Path>,
+    home: Option<PathBuf>,
+    runtime: Option<PathBuf>,
+) -> Result<(PathBuf, PathBuf), Complaint> {
+    let run = runtime.map(|run| run.join("mia"));
+    match custom {
+        None => {
+            let nowhere = || Complaint::other(Language::of_system().no_home_folder());
+            let data = home.ok_or_else(nowhere)?.join(".mia");
+            let run = run.unwrap_or_else(|| data.join("run"));
+            Ok((data, run))
+        }
+        Some(data) => {
+            mia_store::create_folder(data)?;
+            let data = fs::canonicalize(data)?;
+            let folder = fs::metadata(&data)?;
+            let run = match run {
+                // The way to a socket has to be short, and that to the data may not be.
+                Some(run) => run.join(format!("{:x}-{:x}", folder.dev(), folder.ino())),
+                None => data.join("run"),
+            };
+            Ok((data, run))
+        }
+    }
+}
+
+#[cfg(any(windows, test))]
+fn resolve_windows(
+    custom: Option<&Path>,
+    home: Option<PathBuf>,
+) -> Result<(PathBuf, PathBuf), Complaint> {
+    let default_root = || home.as_ref().map(|home| home.join(".mia"));
+    match custom {
+        None => {
+            let nowhere = || Complaint::other(Language::of_system().no_home_folder());
+            let data = default_root().ok_or_else(nowhere)?;
+            let run = data.join("run");
+            Ok((data, run))
+        }
+        Some(data) => {
+            mia_store::create_folder(data)?;
+            let data = fs::canonicalize(data)?;
+            let run = match default_root() {
+                Some(root) => root.join("run").join(hash_path(&data)),
+                None => data.join("run"),
+            };
+            Ok((data, run))
+        }
     }
 }
 
@@ -419,5 +436,75 @@ mod tests {
         assert_eq!(a.len(), 16);
         assert_eq!(a, hash_path(Path::new(r"C:\Users\Alice\mia-a")));
         assert_ne!(a, b);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_default_uses_dot_mia_under_home() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let runtime = temp.path().join("run");
+
+        let (data, run) = resolve_unix(None, Some(home.clone()), Some(runtime.clone())).unwrap();
+        assert_eq!(data, home.join(".mia"));
+        assert_eq!(run, runtime.join("mia"));
+
+        let (data, fallback_run) = resolve_unix(None, Some(home.clone()), None).unwrap();
+        assert_eq!(data, home.join(".mia"));
+        assert_eq!(fallback_run, home.join(".mia").join("run"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_custom_data_overrides_default_and_isolates_runtime_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let runtime = temp.path().join("run");
+        let custom = temp.path().join("custom");
+
+        let (data, run) = resolve_unix(Some(&custom), Some(home), Some(runtime.clone())).unwrap();
+        let canonical = fs::canonicalize(&custom).unwrap();
+        let meta = fs::metadata(&canonical).unwrap();
+        assert_eq!(data, canonical);
+        assert_eq!(
+            run,
+            runtime
+                .join("mia")
+                .join(format!("{:x}-{:x}", meta.dev(), meta.ino()))
+        );
+
+        let (data, fallback_run) = resolve_unix(Some(&custom), None, None).unwrap();
+        assert_eq!(data, canonical);
+        assert_eq!(fallback_run, canonical.join("run"));
+    }
+
+    #[test]
+    fn windows_default_uses_dot_mia_under_home_and_custom_overrides() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let custom = temp.path().join("custom");
+
+        let (data, run) = resolve_windows(None, Some(home.clone())).unwrap();
+        assert_eq!(data, home.join(".mia"));
+        assert_eq!(run, home.join(".mia").join("run"));
+
+        let (data, run) = resolve_windows(Some(&custom), Some(home.clone())).unwrap();
+        let canonical = fs::canonicalize(&custom).unwrap();
+        assert_eq!(data, canonical);
+        assert_eq!(
+            run,
+            home.join(".mia").join("run").join(hash_path(&canonical))
+        );
+
+        let (data, fallback_run) = resolve_windows(Some(&custom), None).unwrap();
+        assert_eq!(data, canonical);
+        assert_eq!(fallback_run, canonical.join("run"));
+    }
+
+    #[test]
+    fn missing_home_fails_when_no_custom_data_is_given() {
+        #[cfg(unix)]
+        assert!(resolve_unix(None, None, None).is_err());
+        assert!(resolve_windows(None, None).is_err());
     }
 }

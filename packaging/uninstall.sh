@@ -12,5 +12,6 @@ while read -r file; do
     # Folders go too, unless something else is in them.
     (cd "$prefix" && rmdir -p "$(dirname "$file")" 2> /dev/null) || true
 done < "$prefix/share/mia/files"
+rmdir "$prefix" 2> /dev/null || true
 
-echo "Mia is removed. Your bots, sessions and settings are still in ${XDG_DATA_HOME:-$HOME/.local/share}/mia"
+echo "Mia is removed. Your bots, sessions and settings are still in $HOME/.mia"

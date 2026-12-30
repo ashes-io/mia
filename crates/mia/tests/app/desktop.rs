@@ -138,7 +138,7 @@ impl Desktop {
     }
 
     pub fn data(&self) -> PathBuf {
-        self.home().join(".local/share/mia")
+        self.home().join(".mia")
     }
 
     /// What is in here is gone when the user leaves.
