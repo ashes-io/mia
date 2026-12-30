@@ -219,7 +219,8 @@ impl Core {
             return;
         }
         self.advance(&messages, Delivery::HandedOver);
-        let text = envelopes.join("\n\n") + &unread;
+        let memory = self.take_memory_freshness_note(session);
+        let text = envelopes.join("\n\n") + &unread + &memory;
         let input = Input::new(new_id(), text, Author::Other);
         self.send(session, Sent::Mail(messages), input);
     }

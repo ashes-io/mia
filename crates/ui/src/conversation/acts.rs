@@ -267,6 +267,10 @@ impl Teller<'_> {
                 let name = Name::plain(name.clone());
                 self.say(vec![name], |l, at| l.did_delete_automation(at[0]))
             }
+            Act::Noted(file) => {
+                let name = Name::plain(self.l.bot_file(file));
+                self.say(vec![name], |l, at| l.did_note(at[0]))
+            }
             Act::Page(act) => self.page(act),
         }
     }

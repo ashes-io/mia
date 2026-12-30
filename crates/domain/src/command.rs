@@ -337,6 +337,13 @@ pub enum ProjectCommand {
         project: ProjectId,
         words: Words,
     },
+    /// Replaces a project's shared memory file (or one of its topics), or creates it.
+    WriteMemory {
+        project: ProjectId,
+        topic: Option<String>,
+        seen: Option<String>,
+        text: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

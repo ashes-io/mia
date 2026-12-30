@@ -681,10 +681,6 @@ impl Language {
     }
 
     fn file(self, file: &BotFile) -> SharedString {
-        match file {
-            BotFile::Identity => self.identity().into(),
-            BotFile::Memory => self.memory().into(),
-            BotFile::Topic(topic) => topic.clone().into(),
-        }
+        self.bot_file(file).into()
     }
 }

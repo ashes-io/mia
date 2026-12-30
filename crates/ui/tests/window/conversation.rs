@@ -264,6 +264,7 @@ async fn what_was_done_in_mia_is_told_by_name(cx: &mut TestAppContext) {
         Act::Read(Party::Worker(id(14))),
         Act::Sent(MessageId(3)),
         Act::Unplanned("Morning".into()),
+        Act::Noted(BotFile::ProjectMemory),
         // Of what is gone, no name is known.
         Act::Created(id(999)),
         Act::Stopped(id(999)),
@@ -278,6 +279,7 @@ async fn what_was_done_in_mia_is_told_by_name(cx: &mut TestAppContext) {
         "Looked at the work of Review pull request 214",
         "Reported to Celia",
         "Deleted the automation Morning",
+        "Updated Project memory",
         "Created an item that is gone",
         "Stopped Someone who is gone",
         "Sent a message",

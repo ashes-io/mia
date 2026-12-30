@@ -20,6 +20,7 @@ did-finish = 完成了{ $item }
 did-cancel = 取消了{ $item }
 did-set-automation = 設定了自動化{ $name }
 did-delete-automation = 刪除了自動化{ $name }
+did-note = 更新了{ $file }
 
 did-open-page = 開啟了{ $address }
 did-read-page = 讀取了頁面

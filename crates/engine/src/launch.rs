@@ -206,6 +206,11 @@ impl Core {
             let everywhere = self.ledger.space_folder(Space::without_project(bot.id))?;
             io::Result::Ok((project.clone(), everywhere))
         });
+        let project_folder = space
+            .project
+            .or(session.project)
+            .map(|id| self.ledger.project_folder(id))
+            .transpose()?;
         let leads = workbench.mission_led_from(session).is_some();
         let template_identity = if session.is_worker() {
             session
@@ -222,6 +227,7 @@ impl Core {
             bot: bot.clone(),
             folder: self.ledger.space_folder(space)?,
             project: project.transpose()?,
+            project_folder,
             membership: self.membership(session),
             leads,
             has_board: !matches!(session.role, Role::Run { .. })

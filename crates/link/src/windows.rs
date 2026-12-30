@@ -733,6 +733,16 @@ impl Caller {
                     voice.send(&answer(number, &files));
                 })
             }
+            Ask::ProjectFiles(project) => {
+                let (voice, files) = (self.voice.clone(), engine.project_files(project));
+                Box::pin(async move {
+                    let files = files
+                        .get()
+                        .await
+                        .map(|files| files.into_iter().collect::<Vec<_>>());
+                    voice.send(&answer(number, &files));
+                })
+            }
             Ask::Instructions(session) => self.once(number, engine.instructions(session)),
             Ask::Workflows(space) => self.once(number, engine.workflows(space)),
             Ask::KeepWorkflow {

@@ -38,6 +38,7 @@ fn a_bot_knows_who_it_is_and_what_it_has_noted() {
     assert_eq!(identity.as_deref(), Some("Never push to main."));
     let mut notes = "- 2026-12-01: The tests need a display.\n".repeat(300);
     notes.insert_str(0, "- The user prefers short answers.\n");
+    notes.push_str("- 2026-12-30: Newest note stays visible.\n");
     folder.write(&BotFile::Memory, None, &notes).unwrap();
     folder
         .write(&BotFile::Topic("releases".into()), None, "Later")
@@ -50,6 +51,7 @@ fn a_bot_knows_who_it_is_and_what_it_has_noted() {
         "engineer. Keeps the decoder fast.",
         "Never push to main.",
         "The user prefers short answers.",
+        "Newest note stays visible.",
         "releases",
     ] {
         assert!(
@@ -57,10 +59,10 @@ fn a_bot_knows_who_it_is_and_what_it_has_noted() {
             "no {expected}: {instructions}"
         );
     }
-    // Memory grows without end, and instructions must not.
+    // Memory grows without end, and instructions keep both head and tail within budget.
     assert_eq!(
         instructions.matches("The tests need a display.").count(),
-        199
+        78
     );
 }
 

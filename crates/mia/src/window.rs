@@ -30,8 +30,8 @@ use mia_bridge::{DebugCall, DebugQuestion, Debugging, Responder, ToolResult};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, DataError, Event,
     FolderListing, Installation, KeptWorkflow, Loss, Matter, ModelSpec, Obstacle, Picture,
-    PictureId, Profile, Refused, RemoteChange, RemoteLine, RemoteStatus, Run, Secret, SessionId,
-    SessionInstructions, Space, Trouble, Workbench, Written,
+    PictureId, Profile, ProjectId, Refused, RemoteChange, RemoteLine, RemoteStatus, Run, Secret,
+    SessionId, SessionInstructions, Space, Trouble, Workbench, Written,
 };
 use mia_engine::{Answer, Position};
 use mia_keyring::SystemKeyring;
@@ -839,6 +839,15 @@ impl Host for Behind {
         cx: &mut App,
     ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
         let files = self.0.service.files(space);
+        cx.spawn(async move |_| Ok(files.get().await?.into_iter().collect()))
+    }
+
+    fn project_files(
+        &self,
+        project: ProjectId,
+        cx: &mut App,
+    ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
+        let files = self.0.service.project_files(project);
         cx.spawn(async move |_| Ok(files.get().await?.into_iter().collect()))
     }
 

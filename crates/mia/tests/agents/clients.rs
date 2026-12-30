@@ -33,7 +33,14 @@ fn codex_lists_and_calls_the_tools() {
     let access = mia.bridge.grant(session(1), worker());
     let home = tempfile::tempdir().unwrap();
     let mut codex = Codex::start(agent("codex", home.path()), home.path(), server(&access));
-    let worker_tools = ["ask_user", "message_bot", "read_sender", "reply", "report"];
+    let worker_tools = [
+        "ask_user",
+        "message_bot",
+        "read_memory",
+        "read_sender",
+        "reply",
+        "report",
+    ];
     assert_eq!(codex.tools(), worker_tools);
 
     let report = json!({"succeeded": true, "text": "All tests pass."});

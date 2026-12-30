@@ -141,7 +141,7 @@ fn the_recorded_openings_of_all_clients_are_answered() {
         server.write(r#"{"jsonrpc":"2.0","id":"list","method":"tools/list"}"#);
         let answer = server.next();
         assert_eq!(answer["id"], "list");
-        assert_eq!(answer["result"]["tools"].as_array().unwrap().len(), 5);
+        assert_eq!(answer["result"]["tools"].as_array().unwrap().len(), 6);
         server.request(2, "ping", json!({}));
         assert_eq!(
             server.next(),
@@ -172,11 +172,20 @@ fn every_role_sees_its_own_tools() {
                 "ask_user",
                 "set_automation",
                 "delete_automation",
+                "read_memory",
+                "remember",
             ],
         ),
         (
             worker(),
-            &["report", "message_bot", "reply", "read_sender", "ask_user"],
+            &[
+                "report",
+                "message_bot",
+                "reply",
+                "read_sender",
+                "ask_user",
+                "read_memory",
+            ],
         ),
         (Role::Direct, &[]),
     ];
@@ -627,7 +636,7 @@ fn a_role_cannot_call_a_tool_it_does_not_have() {
         server.next()["error"],
         json!({
             "code": -32602,
-            "message": "unknown tool: start_worker. There are these tools: report, message_bot, reply, read_sender, ask_user",
+            "message": "unknown tool: start_worker. There are these tools: report, message_bot, reply, read_sender, ask_user, read_memory",
         })
     );
     assert!(mia.requests.try_recv().is_err());
@@ -643,7 +652,7 @@ fn an_agent_hears_when_its_role_changes() {
         server.next(),
         json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
     );
-    assert_eq!(server.tools().len(), 5);
+    assert_eq!(server.tools().len(), 6);
     let arguments = json!({"succeeded": true, "text": "x"});
     server.call(1, "report", arguments);
     called(&mia);

@@ -54,6 +54,12 @@ impl Core {
             }
             ProjectCommand::Clear { project, leftover } => self.clear_leftover(project, leftover),
             ProjectCommand::Say { project, words } => self.project_say(project, words),
+            ProjectCommand::WriteMemory {
+                project,
+                topic,
+                seen,
+                text,
+            } => self.write_project_memory(project, topic.as_deref(), seen.as_deref(), &text),
         }
     }
 

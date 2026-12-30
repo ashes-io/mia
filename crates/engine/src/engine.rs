@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     ffi::OsString,
     io,
     path::PathBuf,
@@ -12,9 +12,10 @@ use mia_agents::{Agent, Overheard};
 use mia_bridge::Bridge;
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, ChangedFile, Command, Event, FolderListing, Installation,
-    KeptWorkflow, Live, Loss, ModelSpec, Obstacle, Picture, PictureId, Profile, Refused, Review,
-    Run, Secret, SessionId, SessionInstructions, Space, Workbench,
+    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, Event, FolderListing,
+    Installation, KeptWorkflow, Live, Loss, ModelSpec, Obstacle, Picture, PictureId, Profile,
+    ProjectId, Refused, Review, Run, Secret, SessionId, SessionInstructions, Space, Workbench,
+    Written,
 };
 use mia_keyring::Keyring;
 use mia_models::{Draft, Helper};
@@ -168,6 +169,7 @@ impl Engine {
             staffing: Default::default(),
             scripts: Default::default(),
             escalated_landings: Default::default(),
+            memory_versions: Default::default(),
             inbox: inbox.clone(),
             clock: world.clock,
             lookers_on: LookersOn::default(),
@@ -323,6 +325,33 @@ impl Engine {
             }
             let folder = core.ledger.space_folder(space);
             folder.map_err(|error| Refused::Unreadable(error.to_string()))
+        })
+    }
+
+    /// What is in a project's shared memory files right now.
+    pub fn project_files(&self, project: ProjectId) -> Answer<BTreeMap<BotFile, Written>> {
+        self.ask_for(move |core, answer| {
+            if core.ledger.workbench().project(project).is_none() {
+                let _ = answer.try_send(Err(Refused::Gone));
+                return;
+            }
+            let folder = match core.ledger.project_folder(project) {
+                Ok(folder) => folder,
+                Err(error) => {
+                    let _ = answer.try_send(Err(Refused::Unreadable(error.to_string())));
+                    return;
+                }
+            };
+            core.in_background(
+                move || {
+                    folder
+                        .files()
+                        .map_err(|error| Refused::Unreadable(error.to_string()))
+                },
+                move |_, files| {
+                    let _ = answer.try_send(files);
+                },
+            );
         })
     }
 

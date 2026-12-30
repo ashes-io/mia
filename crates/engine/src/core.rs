@@ -31,6 +31,7 @@ use crate::{
     engine::{News, Page},
     follower::Feed,
     ledger::{Ledger, Saved},
+    memory::MemoryVersions,
     programs::Program,
     staff::Staffing,
     worktrees::Worktrees,
@@ -75,6 +76,8 @@ pub struct Core {
     /// Finished workers whose changes were explicitly handed to the user (via `ask_user`,
     /// `Deed::Discuss`, `Deed::SendBack`, a closed PR, or direct user prompts on the worker).
     pub escalated_landings: HashSet<SessionId>,
+    /// Monotonic revision numbers for shared bot and project memory buckets.
+    pub memory_versions: MemoryVersions,
     pub inbox: Inbox,
     pub clock: Clock,
     pub lookers_on: LookersOn,

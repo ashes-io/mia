@@ -4,13 +4,10 @@
 
 use mia_bridge::InMission;
 use mia_domain::{
-    Automation, Bot, BotFile, Duty, Item, Manner, Mission, Nudge, PageNews, Part, Planner, Project,
-    Role, Run,
+    Automation, Bot, BotFile, Duty, Item, Manner, MemoryBudget, Mission, Nudge, PageNews, Part,
+    Planner, Project, Role, Run, excerpt_memory,
 };
-use mia_store::{BotFileError, SpaceFolder};
-
-/// How much of a bot's memory is part of its instructions, in lines. The rest stays in the file.
-const MEMORY_LINES: usize = 200;
+use mia_store::{BotFileError, ProjectFolder, SpaceFolder};
 
 /// Who works or talks in a session, and what it remembers there.
 pub struct Who {
@@ -18,6 +15,8 @@ pub struct Who {
     pub folder: SpaceFolder,
     /// If the session belongs to a project: that, and what the bot remembers in all of them.
     pub project: Option<(Project, SpaceFolder)>,
+    /// Shared project memory folder for the session's project, if any.
+    pub project_folder: Option<ProjectFolder>,
     /// If it is a member of a mission: what it has to know of that.
     pub membership: Option<Membership>,
     /// Whether it leads a mission.
@@ -193,6 +192,7 @@ pub fn of(
         bot,
         folder,
         project,
+        project_folder,
         membership,
         leads,
         has_board,
@@ -265,12 +265,48 @@ pub fn of(
     if !identity.trim().is_empty() {
         text += &format!("\n<identity>\n{}\n</identity>\n", identity.trim());
     }
-    // A worker is told what its job needs. What the bot remembers would only distract it.
-    if !matches!(role, Role::Worker { .. }) {
-        if let Some((_, everywhere)) = project {
-            text += &memory("memory-of-all-projects", everywhere)?;
+    // Workers receive bounded read-only project memory (never bot-personal memory). Bots receive
+    // all three tiers with head+tail line and byte budgets.
+    if matches!(role, Role::Worker { .. }) {
+        if let Some(project_folder) = project_folder {
+            let shared = project_folder.read(None)?;
+            text += &budgeted_memory(
+                "project-memory",
+                shared.as_deref(),
+                MemoryBudget::PROJECT_WORKER,
+            );
+            let topics = project_folder.topics()?;
+            if !topics.is_empty() {
+                text += &format!(
+                    "Project memory topics (use `read_memory` with scope `project`): {}\n",
+                    topics.join(", ")
+                );
+            }
         }
-        text += &memory("memory", folder)?;
+    } else {
+        if let Some(project_folder) = project_folder {
+            let shared = project_folder.read(None)?;
+            text += &budgeted_memory("project-memory", shared.as_deref(), MemoryBudget::PROJECT);
+            let topics = project_folder.topics()?;
+            if !topics.is_empty() {
+                text += &format!("Project memory topics: {}\n", topics.join(", "));
+            }
+        }
+        if let Some((_, everywhere)) = project {
+            let general = everywhere.read(&BotFile::Memory)?;
+            text += &budgeted_memory(
+                "memory-of-all-projects",
+                general.as_deref(),
+                MemoryBudget::BOT_GENERAL,
+            );
+        }
+        let own = folder.read(&BotFile::Memory)?;
+        let budget = if project.is_some() {
+            MemoryBudget::BOT_SPACE
+        } else {
+            MemoryBudget::BOT_GENERAL
+        };
+        text += &budgeted_memory("memory", own.as_deref(), budget);
         let topics = folder.topics()?;
         if !topics.is_empty() {
             text += &format!("Topics in `memory/`: {}\n", topics.join(", "));
@@ -284,21 +320,21 @@ pub fn about_workflows() -> &'static str {
     include_str!("workflows.md")
 }
 
-fn memory(tag: &str, folder: &SpaceFolder) -> Result<String, BotFileError> {
-    let memory = folder.read(&BotFile::Memory)?.unwrap_or_default();
-    let lines: Vec<_> = memory.trim().lines().collect();
-    let mut text = String::new();
-    if !lines.is_empty() {
-        let shown = &lines[..lines.len().min(MEMORY_LINES)];
-        text += &format!("\n<{tag}>\n{}\n</{tag}>\n", shown.join("\n"));
-        if shown.len() < lines.len() {
-            text += &format!(
-                "These are the first {MEMORY_LINES} of {} lines in the file.\n",
-                lines.len()
-            );
-        }
+fn budgeted_memory(tag: &str, raw: Option<&str>, budget: MemoryBudget) -> String {
+    let excerpt = excerpt_memory(raw.unwrap_or_default(), budget);
+    if excerpt.text.is_empty() {
+        return String::new();
     }
-    Ok(text)
+    let mut text = format!("\n<{tag}>\n{}\n</{tag}>\n", excerpt.text);
+    if excerpt.truncated {
+        let shown = excerpt.total_lines.saturating_sub(excerpt.omitted_lines);
+        text += &format!(
+            "Showing {shown} of {} lines ({} bytes total; {} omitted). Call `read_memory` to read \
+             more.\n",
+            excerpt.total_lines, excerpt.total_bytes, excerpt.omitted_lines
+        );
+    }
+    text
 }
 
 /// What mia says to an agent by itself, while that is running.

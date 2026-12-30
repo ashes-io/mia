@@ -97,6 +97,7 @@ impl From<&Act> for Work {
             Act::Moved(_, ItemState::NeedsYou(_)) => Self::Asking,
             Act::Created(_) | Act::Moved(..) => Self::Item,
             Act::Planned(_) | Act::Unplanned(_) => Self::Automation,
+            Act::Noted(_) => Self::Changing,
             Act::Page(_) => Self::Browsing,
         }
     }

@@ -13,8 +13,8 @@ use mia_browser::{
 };
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, Event, FolderListing,
-    Installation, KeptWorkflow, Loss, ModelSpec, Picture, PictureId, Profile, Refused, Review, Run,
-    Secret, SessionId, SessionInstructions, Space, Trouble, Workbench, Written,
+    Installation, KeptWorkflow, Loss, ModelSpec, Picture, PictureId, Profile, ProjectId, Refused,
+    Review, Run, Secret, SessionId, SessionInstructions, Space, Trouble, Workbench, Written,
 };
 use mia_engine::{Answer, Feed, Follower, News, Page, Position};
 use mia_models::{Draft, Helper};
@@ -382,6 +382,11 @@ impl Service {
     /// What is in the files of a bot now, as seen from this space.
     pub fn files(&self, space: Space) -> Answer<Vec<(BotFile, Written)>> {
         self.look(Ask::Files(space))
+    }
+
+    /// What is in a project's shared memory files right now.
+    pub fn project_files(&self, project: ProjectId) -> Answer<Vec<(BotFile, Written)>> {
+        self.look(Ask::ProjectFiles(project))
     }
 
     /// The exact startup instructions and Mia tools of a session.

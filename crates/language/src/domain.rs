@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, BotTemplate, ChainId, Contents, Dialog, Failure, Fate, Gender, Hurdle, ItemError, Landing,
-    LandingState, Mission, MissionLimit, Mode, NoPicture, NoReport, Obstacle, Outcome, Party,
-    PermissionMode, Permit, Proposal, Refused, Role, ScriptError, ScriptFault, Session,
+    Bot, BotFile, BotTemplate, ChainId, Contents, Dialog, Failure, Fate, Gender, Hurdle, ItemError,
+    Landing, LandingState, Mission, MissionLimit, Mode, NoPicture, NoReport, Obstacle, Outcome,
+    Party, PermissionMode, Permit, Proposal, Refused, Role, ScriptError, ScriptFault, Session,
     SessionState, Space, Standstill, TemplateSettings, Verdict, Wish, Words, Workbench,
 };
 
@@ -49,6 +49,16 @@ impl Language {
             self.unnamed_bot().into()
         } else {
             bot.name.clone()
+        }
+    }
+
+    /// What one of a bot's or project's memory files is called.
+    pub fn bot_file(self, file: &BotFile) -> String {
+        match file {
+            BotFile::Identity => self.identity().into(),
+            BotFile::Memory => self.memory().into(),
+            BotFile::Topic(topic) | BotFile::ProjectTopic(topic) => topic.clone(),
+            BotFile::ProjectMemory => self.project_memory().into(),
         }
     }
 

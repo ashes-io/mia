@@ -23,6 +23,7 @@ mod inquiry;
 mod item;
 mod live;
 mod mailbox;
+mod memory;
 mod message;
 mod milestone;
 mod mission;
@@ -89,6 +90,10 @@ pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decided, Decision, Item, ItemError, ItemState, Past};
 pub use live::{Activity, Context, Live, Retry, Running, Step, StepState, Update};
 pub use mailbox::{Hold, MailStep, Receiver};
+pub use memory::{
+    MAX_MEMORY_BYTES, MemoryBudget, MemoryEdit, MemoryError, MemoryExcerpt, MemoryOutcome,
+    MemoryReadScope, MemoryScope, apply_memory_edit, excerpt_memory,
+};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
 pub use milestone::{Course, Scope};
 pub use mission::{
