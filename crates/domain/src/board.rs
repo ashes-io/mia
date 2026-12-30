@@ -154,24 +154,26 @@ impl Mission {
     }
 
     fn takes_part(&self, party: Party) -> bool {
-        match party {
-            Party::Bot(space) => space == self.space,
-            Party::Worker(session) => self.member(session).is_some(),
-        }
+        party == self.owner_party()
+            || matches!(party, Party::Worker(session) if self.member(session).is_some())
     }
 
     fn has_duty(&self, party: Party, duty: &Duty) -> bool {
+        if party == self.owner_party() {
+            return self.terms.formation.arrangement().lead == Leads::Bot && *duty == Duty::Lead;
+        }
         match party {
-            Party::Bot(space) => {
-                let leads = self.terms.formation.arrangement().lead == Leads::Bot;
-                space == self.space && leads && *duty == Duty::Lead
-            }
             Party::Worker(session) => self.member(session).is_some_and(|it| it.duty == *duty),
+            Party::Bot(_) | Party::Session(_) => false,
         }
     }
 
-    /// Whoever goes on with the work of a member, or else the member itself.
+    /// Whoever goes on with the work of a member, or else the member itself. Addressing the
+    /// mission's space by `Party::Bot` resolves to this mission's owning session party.
     fn successor(&self, party: Party) -> Party {
+        if party == Party::Bot(self.space) {
+            return self.owner_party();
+        }
         let next = |party| {
             let mut members = self.members.iter();
             let next = members.find(|it| it.takes_over.map(Party::Worker) == Some(party));
@@ -204,7 +206,7 @@ impl<'a> Board<'a> {
     pub fn there(&self) -> Vec<Party> {
         let members = self.mission.members.iter();
         let members = members.map(|member| Party::Worker(member.session));
-        let all = [Party::Bot(self.mission.space)].into_iter().chain(members);
+        let all = [self.mission.owner_party()].into_iter().chain(members);
         all.filter(|party| self.workbench.listens(*party)).collect()
     }
 
@@ -281,13 +283,10 @@ impl<'a> Board<'a> {
 
     /// How many posts have led to what somebody says now.
     fn hop(&self, from: Party) -> u32 {
-        let session = match from {
-            Party::Bot(space) => self.workbench.home(space),
-            Party::Worker(session) => self.workbench.session(session),
-        };
+        let session = self.workbench.session_for_party(from);
         let cause = session.and_then(|session| session.cause);
         let has_woken = |message: &&Message| {
-            message.to == from
+            session.is_some_and(|session| self.workbench.receives(session, message.to))
                 && message.kind.wakes()
                 && message.delivery == Delivery::Delivered
                 && Some(message.cause()) == cause
@@ -378,7 +377,7 @@ mod tests {
     }
 
     fn lead() -> Party {
-        Party::Bot(Space::without_project(id(1)))
+        Party::Session(id(2))
     }
 
     fn member(n: u128) -> Party {
@@ -440,7 +439,7 @@ mod tests {
                 workbench: Workbench {
                     bots: vec![bot],
                     sessions: vec![home],
-                    missions: vec![Mission::new(id(1), space, terms, worktree, at(0))],
+                    missions: vec![Mission::new(id(1), space, id(2), terms, worktree, at(0))],
                     ..Workbench::default()
                 },
                 limits: Limits::default(),
@@ -465,7 +464,11 @@ mod tests {
 
         fn joins(&mut self, n: u128, duty: Duty, takes_over: Option<u128>) {
             let space = Space::without_project(id(1));
-            let role = Role::Worker { space, item: None };
+            let role = Role::Worker {
+                space,
+                item: None,
+                parent: Some(id(2)),
+            };
             let session = Session::new(id(n), role, agent(), at(0));
             self.workbench.sessions.push(session);
             self.workbench.missions[0].members.push(Member {
@@ -480,7 +483,7 @@ mod tests {
         fn session(&mut self, party: Party) -> Option<&mut Session> {
             let wanted: SessionId = match party {
                 Party::Bot(_) => id(2),
-                Party::Worker(session) => session,
+                Party::Session(session) | Party::Worker(session) => session,
             };
             self.workbench
                 .sessions
@@ -764,7 +767,7 @@ mod tests {
         };
         room.says(word, at(2)).unwrap();
         let name_of = |party| match party {
-            Party::Bot(_) => "Ada \"&\"".into(),
+            Party::Bot(_) | Party::Session(_) => "Ada \"&\"".into(),
             Party::Worker(session) if session == id(11) => "Build 1".into(),
             Party::Worker(_) => "Build 2".into(),
         };

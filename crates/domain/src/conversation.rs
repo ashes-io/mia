@@ -84,28 +84,33 @@ impl Workbench {
         open
     }
 
-    /// Whether an answer still matters to somebody: a bot in a space that exists or a worker whose
-    /// job is not over.
+    /// Whether an answer still matters to somebody: a bot in a space that exists, a non-archived
+    /// bot conversation session, or a worker whose job is not over.
     pub fn listens(&self, party: Party) -> bool {
         match party {
             Party::Bot(space) => self.has_space(space),
+            Party::Session(session) => self.session(session).is_some_and(|it| {
+                !it.archived
+                    && matches!(it.role, crate::Role::Home(_) | crate::Role::Run { .. })
+                    && it.bot().is_some_and(|bot| self.bot(bot).is_some())
+            }),
             Party::Worker(worker) => self.session(worker).is_some_and(|it| it.has_open_job()),
         }
     }
 
-    /// The space of a bot, if it still has that, or the one that a worker works for.
+    /// The space of a bot, if it still has that, or the one that a session or worker works for.
     pub fn space_of(&self, party: Party) -> Option<Space> {
         match party {
             Party::Bot(space) => self.has_space(space).then_some(space),
-            Party::Worker(worker) => self.session(worker)?.space(),
+            Party::Session(session) | Party::Worker(session) => self.session(session)?.space(),
         }
     }
 
-    /// The bot itself, or the one that a worker works for.
+    /// The bot itself, or the one that a session or worker works for.
     pub fn bot_of(&self, party: Party) -> Option<BotId> {
         match party {
             Party::Bot(space) => self.bot(space.bot).map(|bot| bot.id),
-            Party::Worker(worker) => self.session(worker)?.bot(),
+            Party::Session(session) | Party::Worker(session) => self.session(session)?.bot(),
         }
     }
 
@@ -184,6 +189,7 @@ mod tests {
         let role = Role::Worker {
             space: space(ADA),
             item: None,
+            parent: None,
         };
         Workbench {
             bots: vec![bot(ADA), bot(GRACE)],
@@ -346,6 +352,7 @@ mod tests {
         let role = Role::Worker {
             space: Space::without_project(id(ADA)),
             item: None,
+            parent: None,
         };
         let agent = workbench.bots[0].agent.clone();
         workbench
@@ -373,6 +380,7 @@ mod tests {
         let mut mission = Mission::new(
             id(1),
             Space::without_project(id(ADA)),
+            id(90),
             terms,
             worktree,
             at(0),

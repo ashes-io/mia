@@ -53,7 +53,14 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
         target: Some("main".into()),
         left_out: 0,
     };
-    let mut mission = Mission::new(id(COUPONS), in_shop(), terms, worktree, ago(38));
+    let mut mission = Mission::new(
+        id(COUPONS),
+        in_shop(),
+        id(CELIAS_HOME),
+        terms,
+        worktree,
+        ago(38),
+    );
 
     let mut goal = item(
         COUPONS,
@@ -174,6 +181,7 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
         let role = Role::Worker {
             space: in_shop(),
             item: Some(id(item)),
+            parent: None,
         };
         let mut session = session(n, role, name, state, minutes);
         session.agent = runs;
@@ -313,6 +321,7 @@ pub fn crowded_mission(l: Language, formation: Formation) -> Workbench {
         let role = Role::Worker {
             space: in_shop(),
             item: Some(id(worked_on)),
+            parent: None,
         };
         let mut session = session(420 + n as u128, role, name, SessionState::Working, 3);
         session.agent = agent("claude", "haiku", "low");
@@ -410,7 +419,14 @@ pub fn teamwork_mission(l: Language) -> Workbench {
         target: Some("main".into()),
         left_out: 0,
     };
-    let mut mission = Mission::new(id(COUPONS), in_shop(), terms, worktree, ago(192));
+    let mut mission = Mission::new(
+        id(COUPONS),
+        in_shop(),
+        id(CELIAS_HOME),
+        terms,
+        worktree,
+        ago(192),
+    );
     mission.change_lead(
         l.either(
             "The refund path lacks a contract test; Challenge checks it next.",
@@ -723,6 +739,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
         let role = Role::Worker {
             space: in_shop(),
             item: Some(id(item)),
+            parent: None,
         };
         let mut session = session(n, role, name, state, minutes);
         session.agent = runs;
@@ -821,7 +838,14 @@ pub fn workflow_mission(l: Language) -> Workbench {
         target: Some("main".into()),
         left_out: 0,
     };
-    let mut mission = Mission::new(id(COUPONS), in_shop(), terms, worktree, ago(6));
+    let mut mission = Mission::new(
+        id(COUPONS),
+        in_shop(),
+        id(CELIAS_HOME),
+        terms,
+        worktree,
+        ago(6),
+    );
     let mut goal = item(
         COUPONS,
         l.either("Review changed files one by one", "逐文件审查"),
@@ -875,6 +899,7 @@ pub fn workflow_mission(l: Language) -> Workbench {
         let role = Role::Worker {
             space: in_shop(),
             item: None,
+            parent: None,
         };
         let mut session = session(n, role, name, state, minutes);
         session.agent = runs;

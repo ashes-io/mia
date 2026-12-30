@@ -9,7 +9,7 @@ use crate::{
     bots::is_same_name,
     core::Core,
     tools::Told,
-    workers::{open_jobs, worker_named},
+    workers::{open_jobs, worker_named_for},
 };
 
 impl Core {
@@ -25,7 +25,7 @@ impl Core {
         let space = self.known(sender).ok().and_then(Session::space);
         let space = space.ok_or("This session has no bot.")?;
         let item = item
-            .map(|number| self.own_item(space, number))
+            .map(|number| self.own_item_for(sender, number))
             .transpose()?;
         let workbench = self.ledger.workbench();
         // What a member that leads has to say to other bots goes through its own.
@@ -33,7 +33,7 @@ impl Core {
         let to = match self.space_beside(space, to).filter(|_| !leads) {
             Some(other) => Party::Bot(other),
             None => {
-                let worker = worker_named(workbench, space, to);
+                let worker = worker_named_for(workbench, sender, to);
                 let worker = worker.map_err(|_| nobody(to))?;
                 if kind == SendKind::Note && !worker.has_open_job() {
                     return Err(format!(
@@ -102,10 +102,14 @@ impl Core {
     }
 
     pub fn reply(&mut self, sender: SessionId, question: MessageId, text: String) -> Told {
-        let own = self.known(sender).ok().and_then(Session::speaks_for);
+        let workbench = self.ledger.workbench();
+        let sender_session = workbench.session(sender);
         let id = question.0;
-        let asked = self.ledger.workbench().message(question);
-        let asked = asked.filter(|it| it.kind == Kind::Question && Some(it.to) == own);
+        let asked = workbench.message(question);
+        let asked = asked.filter(|it| {
+            it.kind == Kind::Question
+                && sender_session.is_some_and(|session| workbench.receives(session, it.to))
+        });
         let asked = asked.ok_or_else(|| {
             format!(
                 "Nothing was sent: nobody has asked you a question with the id {id}. The id \
@@ -142,9 +146,12 @@ impl Core {
     /// What whoever sent a message has said and done for the same purpose, for the one who got it.
     /// What the user has told them about anything else stays between them.
     pub fn read_sender(&self, reader: SessionId, message: MessageId) -> Told {
-        let own = self.known(reader).ok().and_then(Session::speaks_for);
-        let messages = self.ledger.workbench().messages.iter();
-        let mut own = messages.rev().filter(|it| Some(it.to) == own);
+        let workbench = self.ledger.workbench();
+        let reader_session = workbench.session(reader);
+        let messages = workbench.messages.iter();
+        let mut own = messages
+            .rev()
+            .filter(|it| reader_session.is_some_and(|session| workbench.receives(session, it.to)));
         let sent = own.find(|it| it.id == message || it.kind == Kind::Post(message));
         let sent = sent.ok_or_else(|| {
             let id = message.0;
@@ -170,7 +177,7 @@ impl Core {
         to: &str,
         text: String,
     ) -> Told {
-        let id = self.open_item(space, number)?;
+        let id = self.open_item_for(sender, number)?;
         let to = self.space_beside(space, to).ok_or_else(|| nobody(to))?;
         self.require_awake(Party::Bot(to))?;
         let workbench = self.ledger.workbench();
@@ -212,12 +219,19 @@ impl Core {
 
     /// Whether someone who gets a message can do anything about it.
     fn require_awake(&self, to: Party) -> Result<(), String> {
+        let workbench = self.ledger.workbench();
         match to {
-            Party::Bot(space) if self.ledger.workbench().is_paused(space) => Err(format!(
-                "Nothing was sent: the user has paused `{}`, so it does nothing before they let \
-                 it go on.",
-                self.name_of(to)
-            )),
+            Party::Bot(_) | Party::Session(_)
+                if workbench
+                    .space_of(to)
+                    .is_some_and(|space| workbench.is_paused(space)) =>
+            {
+                Err(format!(
+                    "Nothing was sent: the user has paused `{}`, so it does nothing before they \
+                     let it go on.",
+                    self.name_of(to)
+                ))
+            }
             _ => Ok(()),
         }
     }

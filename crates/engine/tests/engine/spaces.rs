@@ -175,9 +175,10 @@ fn a_message_stays_in_the_project_and_brings_the_receiver_there() {
     let workbench = bench.now();
     let spaces: Vec<_> = workbench.spaces_of(grace).collect();
     assert_eq!(spaces, [space(grace), theirs]);
+    let home_id = workbench.home(decoder).unwrap().id;
     let message = &workbench.messages[0];
     let parties = (message.from, message.to);
-    assert_eq!(parties, (Party::Bot(decoder), Party::Bot(theirs)));
+    assert_eq!(parties, (Party::Session(home_id), Party::Bot(theirs)));
 
     let answer = json!({"message": message.id.0, "text": "Yes, it is."});
     let elsewhere_unknown = elsewhere.calls("reply", answer.clone()).unwrap_err();

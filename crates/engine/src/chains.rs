@@ -26,14 +26,17 @@ impl Core {
                     return Err(Refused::Empty);
                 }
                 self.chain(chain).ok_or(Refused::Gone)?;
-                let takes_part = |it: &Message| it.chain == chain && (it.from == to || it.to == to);
+                let target = self.reader(to);
+                let same =
+                    |party: Party| party == to || target.is_some() && self.reader(party) == target;
+                let takes_part = |it: &Message| it.chain == chain && (same(it.from) || same(it.to));
                 let messages = &self.ledger.workbench().messages;
                 if !messages.iter().any(takes_part) {
                     return Err(Refused::Gone);
                 }
                 let session = match to {
                     Party::Bot(space) => self.home(space)?,
-                    Party::Worker(worker) => self.known(worker)?.id,
+                    Party::Session(session) | Party::Worker(session) => self.known(session)?.id,
                 };
                 self.require_active_bot(session)?;
                 self.add_prompt(session, words.clone(), Some(chain))?;
@@ -93,18 +96,33 @@ impl Core {
     fn withdraw(&mut self, message: &Message) {
         self.advance(&[message.id], Delivery::Canceled);
         if message.kind == Kind::Handoff
-            && let (Party::Bot(from), Some(item)) = (message.from, message.item)
-            && self.ledger.workbench().has_space(from)
+            && let Some(item) = message.item
+            && let Some(from) = self.ledger.workbench().space_of(message.from)
             && let Some(item) = self.ledger.edit::<Item>(item)
             && Party::Bot(item.owner) == message.to
         {
             let _ = item.hand_to(from);
+            if let Party::Session(origin) = message.from {
+                item.session = Some(origin);
+            }
         }
     }
 
     /// Everything that a bot has not read in this space goes back to where it came from.
     pub fn withdraw_mail_to(&mut self, space: Space) {
-        for message in self.open_mail(|message| message.to == Party::Bot(space)) {
+        let sessions: HashSet<_> = self
+            .ledger
+            .workbench()
+            .sessions
+            .iter()
+            .filter(|session| session.space() == Some(space))
+            .map(|session| session.id)
+            .collect();
+        let open = self.open_mail(|message| match message.to {
+            Party::Bot(target) => target == space,
+            Party::Session(id) | Party::Worker(id) => sessions.contains(&id),
+        });
+        for message in open {
             self.withdraw(&message);
         }
     }
@@ -142,12 +160,12 @@ impl Core {
             message.chain == id
                 && (message.kind == Kind::Job || message.delivery == Delivery::HandedOver)
         });
-        let involved: HashSet<_> = involved.map(|message| message.to).collect();
+        let involved: HashSet<_> = involved
+            .filter_map(|message| self.reader(message.to))
+            .collect();
         let sessions = workbench.sessions.iter().filter(|session| {
             session.cause.is_some_and(|cause| cause.chain == id) && is_in_turn(&session.state)
-                || session
-                    .receives_for()
-                    .is_some_and(|it| involved.contains(&it))
+                || involved.contains(&session.id)
         });
         let sessions: Vec<_> = sessions.map(|it| (it.id, it.has_open_job())).collect();
         for (session, has_open_job) in sessions {
@@ -197,7 +215,7 @@ impl Core {
         if let Some(program) = self.programs.get_mut(&id) {
             program.word = word;
         }
-        self.user_spoke_to_lead(to);
+        self.user_spoke_to_lead(id);
     }
 
     /// Answers in place of everyone who cannot, and withdraws what nobody waits for any more.
@@ -252,6 +270,9 @@ impl Core {
         let Some(space) = workbench.space_of(question.to) else {
             return Some("the user has deleted whoever you asked".into());
         };
+        if matches!(question.to, Party::Session(_)) && !workbench.listens(question.to) {
+            return Some("the user has archived whoever you asked".into());
+        }
         // Within one space, everything goes on together when it does.
         if workbench.is_paused(space) && workbench.space_of(question.from) != Some(space) {
             return Some(format!(
@@ -309,8 +330,9 @@ impl Core {
                 && item.since() >= since
                 && matches!(item.state(), ItemState::NeedsYou(_))
         };
-        let own = session.speaks_for();
-        let is_own = |message: &Message| Some(message.from) == own && message.sent_at >= since;
+        let is_own = |message: &Message| {
+            workbench.receives(session, message.from) && message.sent_at >= since
+        };
         // A worker whose job is over does not listen any more.
         let is_open_job = |it: &Message| it.kind == Kind::Job && workbench.listens(it.to);
         let pages = &session.page_requests;
@@ -325,11 +347,12 @@ impl Core {
             || self.awaits_board(session, since)
     }
 
-    /// The session in which messages to a bot or worker arrive.
+    /// The session in which messages to a bot, session, or worker arrive.
     pub fn reader(&self, party: Party) -> Option<SessionId> {
-        let mut sessions = self.ledger.workbench().sessions.iter();
-        let session = sessions.find(|session| session.receives_for() == Some(party));
-        session.map(|session| session.id)
+        self.ledger
+            .workbench()
+            .session_for_party(party)
+            .map(|session| session.id)
     }
 
     /// What all agents of a bot have used today.

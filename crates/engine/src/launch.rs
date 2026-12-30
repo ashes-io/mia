@@ -232,9 +232,9 @@ impl Core {
             leads,
             has_board: !matches!(session.role, Role::Run { .. })
                 && self.at_board(session.id).is_ok(),
-            is_beside_mission: session.role == Role::Home(space)
+            is_beside_mission: matches!(session.role, Role::Home(_) | Role::Run { .. })
                 && workbench
-                    .mission_in(space)
+                    .mission_of_session(session.id)
                     .is_some_and(|mission| mission.workflow.is_none()),
             template_identity,
             templates_catalog,

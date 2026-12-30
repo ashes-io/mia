@@ -1075,7 +1075,14 @@ mod tests {
         assert!(run_tools.contains(&"read_memory"));
         assert!(run_tools.contains(&"remember"));
 
-        let worker_tools = names(Role::Worker { space, item: None }, offers);
+        let worker_tools = names(
+            Role::Worker {
+                space,
+                item: None,
+                parent: None,
+            },
+            offers,
+        );
         assert!(worker_tools.contains(&"read_memory"));
         assert!(!worker_tools.contains(&"remember"));
 

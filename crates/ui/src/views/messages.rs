@@ -553,7 +553,9 @@ impl Talk {
         let how = l.message(message);
         let session_of = |party| match party {
             Party::Bot(space) => workbench.home(space).map(|home| home.id),
-            Party::Worker(session) => workbench.session(session).map(|it| it.id),
+            Party::Session(session) | Party::Worker(session) => {
+                workbench.session(session).map(|it| it.id)
+            }
         };
         let picture = match workbench.portrait_of(message.from) {
             Some(whose) => portrait(whose, SPEAKS).into_any_element(),
@@ -681,7 +683,7 @@ impl Talk {
         let to = *to;
         let session = match to {
             Party::Bot(space) => workbench.home(space).map(|home| home.id),
-            Party::Worker(session) => Some(session),
+            Party::Session(session) | Party::Worker(session) => Some(session),
         };
         let pictures = session.and_then(|session| {
             let host = self.desk.read(cx).host().clone();

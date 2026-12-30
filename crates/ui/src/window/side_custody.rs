@@ -277,6 +277,7 @@ mod tests {
         Mission::new(
             id(n),
             space,
+            id(101),
             Terms {
                 goal,
                 formation,
@@ -305,7 +306,16 @@ mod tests {
         let space = Space::in_project(id(10), proj.id);
         let direct = Session::new(id(100), Role::Direct, agent(), at(0));
         let home = Session::new(id(101), Role::Home(space), agent(), at(0));
-        let mut landed = Session::new(id(102), Role::Worker { space, item: None }, agent(), at(0));
+        let mut landed = Session::new(
+            id(102),
+            Role::Worker {
+                space,
+                item: None,
+                parent: None,
+            },
+            agent(),
+            at(0),
+        );
         landed.project = Some(proj.id);
         landed.worktree = Some(worktree());
 
@@ -382,12 +392,22 @@ mod tests {
         )
         .unwrap();
 
-        let idle_worker = Session::new(id(1), Role::Worker { space, item: None }, agent(), at(0));
+        let idle_worker = Session::new(
+            id(1),
+            Role::Worker {
+                space,
+                item: None,
+                parent: None,
+            },
+            agent(),
+            at(0),
+        );
         let needs_you_worker = Session::new(
             id(2),
             Role::Worker {
                 space,
                 item: Some(item.id),
+                parent: None,
             },
             agent(),
             at(0),

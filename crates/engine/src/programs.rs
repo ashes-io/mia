@@ -686,10 +686,8 @@ impl Core {
                 .retain(|it| nudge != Nudge::ReplyMissing(*it));
         }
         let mut text = instructions::nudge(&nudge);
-        if nudge == Nudge::Silence
-            && let Some(space) = self.known(id).ok().and_then(Session::space)
-        {
-            text += &self.how_it_goes(space);
+        if nudge == Nudge::Silence && self.known(id).ok().and_then(Session::space).is_some() {
+            text += &self.how_it_goes(id);
         }
         let input = Input::new(new_id(), text, Author::Other);
         self.send(id, Sent::Nudge(nudge), input);

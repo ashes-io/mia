@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{ItemId, Part, SessionId, Space};
+use crate::{ItemId, Part, SessionId, Space, Workbench};
 
 /// A piece of work that is tracked until it is done or canceled.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -13,6 +13,9 @@ pub struct Item {
     /// What has to be true for the item to be done.
     pub done_means: String,
     pub owner: Space,
+    /// The originating bot session for this item, when scoped to one line of work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionId>,
     state: ItemState,
     #[serde(default)]
     since: Timestamp,
@@ -105,6 +108,7 @@ impl Item {
             title,
             done_means,
             owner,
+            session: None,
             state: ItemState::Planned,
             since: now,
             past: Vec::new(),
@@ -188,6 +192,7 @@ impl Item {
     pub fn hand_to(&mut self, owner: Space) -> Result<(), ItemError> {
         self.require_open()?;
         self.owner = owner;
+        self.session = None;
         Ok(())
     }
 
@@ -226,6 +231,34 @@ impl Item {
             Err(ItemError::Closed)
         } else {
             Ok(())
+        }
+    }
+}
+
+impl Workbench {
+    /// Whether `item` belongs to the line of work of `session`.
+    pub fn item_belongs_to_session(&self, item: &Item, session: SessionId) -> bool {
+        if let Some(part) = &item.part
+            && let Some(mission) = self.mission(part.mission)
+        {
+            return self
+                .mission_owner_session(mission)
+                .is_some_and(|owner| owner.id == session)
+                || mission.member(session).is_some();
+        }
+        if let Some(mission) = self
+            .missions
+            .iter()
+            .find(|mission| mission.terms.goal == item.id)
+        {
+            return self
+                .mission_owner_session(mission)
+                .is_some_and(|owner| owner.id == session)
+                || mission.member(session).is_some();
+        }
+        match item.session {
+            Some(owner) => owner == session,
+            None => self.home(item.owner).is_some_and(|home| home.id == session),
         }
     }
 }
@@ -386,11 +419,13 @@ mod tests {
     }
 
     #[test]
-    fn a_handoff_changes_the_owner_and_nothing_else() {
+    fn a_handoff_changes_the_owner_clears_session_and_keeps_state() {
         let mut item = item();
+        item.session = Some(Uuid::from_u128(55).into());
         item.ask(decision(), at(1)).unwrap();
         item.hand_to(bot(2)).unwrap();
         assert_eq!(item.owner, bot(2));
+        assert_eq!(item.session, None);
         assert_eq!(item.state(), &ItemState::NeedsYou(decision()));
     }
 }

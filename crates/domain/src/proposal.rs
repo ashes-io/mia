@@ -40,10 +40,18 @@ impl Workbench {
         }
     }
 
-    /// The proposal that waits in a space. There is never more than one.
-    pub fn proposal_in(&self, space: Space) -> Option<&Proposal> {
-        let mut proposals = self.proposals.iter();
-        proposals.find(|proposal| proposal.space == space)
+    /// The proposal that waits in `session`. There is never more than one per session.
+    pub fn proposal_of_session(&self, session: SessionId) -> Option<&Proposal> {
+        self.proposals
+            .iter()
+            .find(|proposal| proposal.session == session)
+    }
+
+    /// All proposals waiting in `space` across concurrent sessions.
+    pub fn proposals_in(&self, space: Space) -> impl Iterator<Item = &Proposal> {
+        self.proposals
+            .iter()
+            .filter(move |proposal| proposal.space == space)
     }
 }
 
@@ -92,5 +100,16 @@ mod tests {
                 .len()
         };
         assert_eq!([of(1), of(2)], [1, 0]);
+        assert_eq!(
+            workbench.proposal_of_session(id(1)).map(|p| p.id),
+            Some(id(1))
+        );
+        assert_eq!(workbench.proposal_of_session(id(2)), None);
+        assert_eq!(
+            workbench
+                .proposals_in(Space::without_project(id(1)))
+                .count(),
+            1
+        );
     }
 }

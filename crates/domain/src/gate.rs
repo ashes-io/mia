@@ -773,7 +773,14 @@ mod tests {
             target: None,
             left_out: 0,
         };
-        let mut mission = Mission::new(Uuid::from_u128(1).into(), space, terms, worktree, NOW);
+        let mut mission = Mission::new(
+            Uuid::from_u128(1).into(),
+            space,
+            Uuid::from_u128(100).into(),
+            terms,
+            worktree,
+            NOW,
+        );
         let members = judges.iter().map(|(n, _)| Member {
             session: session(*n),
             duty: Duty::Review,
@@ -787,7 +794,11 @@ mod tests {
                 agent: AgentId("pi".into()),
                 selection: Default::default(),
             };
-            let role = Role::Worker { space, item: None };
+            let role = Role::Worker {
+                space,
+                item: None,
+                parent: None,
+            };
             Session {
                 verdict: *verdict,
                 ..Session::new(session(*n), role, agent, NOW)
@@ -885,7 +896,11 @@ mod tests {
         // Builder (session 1) also ran on `pi`, just like existing Review member 2.
         workbench.sessions.push(Session::new(
             session(BUILDER),
-            Role::Worker { space, item: None },
+            Role::Worker {
+                space,
+                item: None,
+                parent: None,
+            },
             choice("pi"),
             NOW,
         ));
@@ -914,7 +929,11 @@ mod tests {
             verdict: Some(Verdict::Succeeded),
             ..Session::new(
                 session(3),
-                Role::Worker { space, item: None },
+                Role::Worker {
+                    space,
+                    item: None,
+                    parent: None,
+                },
                 choice("claude"),
                 NOW,
             )

@@ -393,7 +393,7 @@ impl Core {
             worktree: old.and_then(|old| old.worktree.clone()),
             mode: mode.map_err(|obstacle| format!("Nothing was done: {obstacle}."))?,
             agent: found.runs,
-            ..self.new_worker(mission.space, project, name, item)?
+            ..self.new_worker(mission.space, mission.session, project, name, item)?
         };
         let agent = &session.agent.agent;
         if self
@@ -406,7 +406,11 @@ impl Core {
         let bot = found.appointment.bot.and_then(|bot| workbench.bot(bot));
         let inherited_template = template.or_else(|| old.and_then(|o| o.template.as_deref()));
         let auto_template = bot.is_none()
-            && (inherited_template.is_some() || self.is_template_space(mission.space));
+            && (inherited_template.is_some()
+                || mission
+                    .session
+                    .is_some_and(|host| self.is_template_session(host))
+                || self.is_template_space(mission.space));
         let portrait = if auto_template {
             let seed = next_seed();
             let tpl = self.resolve_template(inherited_template, Some(&duty), task_hint, seed);

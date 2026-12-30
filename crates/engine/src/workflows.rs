@@ -135,15 +135,15 @@ impl Core {
         let mission = mission.ok_or("The mission is gone.")?;
         let call = mission.workflow.as_ref().and_then(|it| it.calls.get(nth));
         let job = call.ok_or("The call is gone.")?.job.clone();
-        let space = mission.space;
+        let (space, host, owner_party) = (mission.space, mission.session, mission.owner_party());
         let changes = mission
             .member(member)
             .is_some_and(|it| mission.manner(it) == Manner::Changes);
-        self.begin_afresh(id, space, member, changes)?;
+        self.begin_afresh(id, space, host, member, changes)?;
         let item = self.known(member).ok().and_then(Session::item);
-        let (from, to) = (Party::Bot(space), Party::Worker(member));
+        let to = Party::Worker(member);
         let cause = Cause::new(new_id());
-        self.store(from, to, Kind::Job, task(&job), item, cause)
+        self.store(owner_party, to, Kind::Job, task(&job), item, cause)
             .map_err(|refusal| refusal.to_string())?;
         Ok(())
     }
@@ -153,6 +153,7 @@ impl Core {
         &mut self,
         id: MissionId,
         space: Space,
+        host: Option<SessionId>,
         member: SessionId,
         changes: bool,
     ) -> Result<(), String> {
@@ -166,11 +167,13 @@ impl Core {
             let title = self
                 .known(member)
                 .map_or_else(|_| String::new(), |it| it.title.clone());
-            let item = self.part_for_script(id, space, title)?;
+            let item = self.part_for_script(id, space, host, title)?;
             if let Ok(session) = self.existing(member) {
+                let parent = session.parent().or(host);
                 session.role = Role::Worker {
                     space,
                     item: Some(item),
+                    parent,
                 };
             }
         }
@@ -250,7 +253,7 @@ impl Core {
             .workbench()
             .mission(id)
             .ok_or("The mission is gone.")?;
-        let space = mission.space;
+        let (space, host) = (mission.space, mission.session);
         let changes = duty.manner(&mission.terms.duties) == Manner::Changes;
         // Whatever changes something is an item of the mission, by which its work is joined.
         let item = changes.then(new_id);
@@ -269,7 +272,7 @@ impl Core {
         )?;
         let member = drafted.session.id;
         if let Some(item) = item {
-            self.add_part_for_script(id, space, item, drafted.session.title.clone())?;
+            self.add_part_for_script(id, space, host, item, drafted.session.title.clone())?;
         }
         self.enroll_member(id, drafted, JobSender::Mia(None), task(job), item, None)?;
         Ok(member)
@@ -279,10 +282,11 @@ impl Core {
         &mut self,
         mission: MissionId,
         space: Space,
+        host: Option<SessionId>,
         title: String,
     ) -> Result<ItemId, String> {
         let item = new_id();
-        self.add_part_for_script(mission, space, item, title)?;
+        self.add_part_for_script(mission, space, host, item, title)?;
         Ok(item)
     }
 
@@ -290,12 +294,13 @@ impl Core {
         &mut self,
         mission: MissionId,
         space: Space,
+        host: Option<SessionId>,
         item: ItemId,
         title: String,
     ) -> Result<(), String> {
         let part = Part::new(mission, Default::default(), Vec::new(), Gate::new([]))
             .map_err(|error| error.to_string())?;
-        self.add_item(item, space, title, String::new());
+        self.add_item_for(item, space, host, title, String::new());
         if let Some(item) = self.ledger.edit::<Item>(item) {
             item.part = Some(part);
         }
@@ -306,7 +311,7 @@ impl Core {
     pub fn read_about_workflows(&mut self, session: SessionId, answer: Responder<ToolResult>) {
         let space = self.known(session).ok().and_then(Session::space);
         let duties = match space {
-            Some(space) => self.duties_for_scripts(space),
+            Some(_) => self.duties_for_scripts(session),
             None => String::new(),
         };
         let shelf = self.shelf(space);
@@ -334,15 +339,19 @@ impl Core {
         Shelf(own.into_iter().chain([self.workflows.clone()]).collect())
     }
 
-    /// The duties of members, with any entries configured on the active mission or proposal in
-    /// `space` that a script can ask for.
-    fn duties_for_scripts(&self, space: Space) -> String {
+    /// The duties of members, with any entries configured on the active mission or proposal of
+    /// `session` that a script can ask for.
+    fn duties_for_scripts(&self, session: SessionId) -> String {
         let MissionSettings { duties, .. } = self.setting(MissionSettings::NAME);
         let workbench = self.ledger.workbench();
         let team = workbench
-            .mission_in(space)
+            .mission_of_session(session)
             .map(|mission| &mission.terms)
-            .or_else(|| workbench.proposal_in(space).map(|proposal| &proposal.terms))
+            .or_else(|| {
+                workbench
+                    .proposal_of_session(session)
+                    .map(|proposal| &proposal.terms)
+            })
             .and_then(|terms| terms.team.as_ref());
         let lines = Duty::of_members(&duties).map(|duty| {
             let row = team.and_then(|team| team.row(&duty));

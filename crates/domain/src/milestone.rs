@@ -135,7 +135,7 @@ mod tests {
         let space = Space::without_project(id(1));
         Workbench {
             items: [goal].into_iter().chain(milestones).collect(),
-            missions: vec![Mission::new(id(1), space, terms, worktree, NOW)],
+            missions: vec![Mission::new(id(1), space, id(10), terms, worktree, NOW)],
             ..Workbench::default()
         }
     }

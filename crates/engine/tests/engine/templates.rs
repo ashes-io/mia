@@ -454,8 +454,8 @@ fn mention_routing_in_project_say_targets_specialist_templates_and_active_genera
     set_window_language(&bench, "zh-Hans");
     let project = bench.repository("decoder");
 
-    // `@安全审计员 ...` on a fresh project ensures the coordinator exists AND routes directly to an
-    // auto-generated `security-auditor` specialist!
+    // `@安全审计员 ...` on a fresh project resolves the mention first and routes directly to an
+    // auto-generated `security-auditor` specialist without eagerly spawning an unused `tech-lead`.
     bench.does(ProjectCommand::Say {
         project,
         words: "@安全审计员 检查一下鉴权边界".into(),
@@ -474,8 +474,8 @@ fn mention_routing_in_project_say_targets_specialist_templates_and_active_genera
     let wb = bench.now();
     assert_eq!(
         wb.bots.len(),
-        2,
-        "coordinator tech-lead + mentioned security-auditor"
+        1,
+        "only the mentioned security-auditor is spawned before an unmentioned message"
     );
     let auditor_session = wb
         .sessions
@@ -495,9 +495,9 @@ fn mention_routing_in_project_say_targets_specialist_templates_and_active_genera
         auditor.does(),
         format!("@{auditor_name} 再检查一下 token 过期")
     );
-    assert_eq!(bench.now().bots.len(), 2);
+    assert_eq!(bench.now().bots.len(), 1);
 
-    // Unmentioned message routes to the project's `tech-lead` coordinator.
+    // Unmentioned message spawns and routes to the project's `tech-lead` coordinator.
     bench.does(ProjectCommand::Say {
         project,
         words: "把修复方案拆一下".into(),
@@ -509,6 +509,7 @@ fn mention_routing_in_project_say_targets_specialist_templates_and_active_genera
         coordinator.setup.instructions
     );
     assert_eq!(coordinator.does(), "把修复方案拆一下");
+    assert_eq!(bench.now().bots.len(), 2);
 }
 
 #[test]

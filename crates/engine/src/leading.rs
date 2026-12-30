@@ -164,11 +164,23 @@ impl Core {
         if duties.is_empty() {
             return Err("Nothing was created: this mission goes without milestones.".into());
         }
+        let owner_session = self
+            .ledger
+            .workbench()
+            .mission_owner_session(mission)
+            .map(|session| session.id);
         let last = self.ledger.workbench().milestones_of(mission).last();
         let after = last.map(|milestone| milestone.id).into_iter().collect();
         let gate = Gate::new(duties.iter().cloned());
         let part = Part::whole(mission.id, Scope::Milestone, after, gate);
-        Ok(self.add_to_mission(new_id(), mission.space, title, done_means, part))
+        Ok(self.add_to_mission(
+            new_id(),
+            mission.space,
+            owner_session,
+            title,
+            done_means,
+            part,
+        ))
     }
 
     /// Whoever leads says that a milestone, or the whole, is as it should be. Others judge that.

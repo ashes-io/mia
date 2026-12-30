@@ -363,7 +363,7 @@ impl Teller<'_> {
     fn session(&self, party: Party) -> Name {
         let session = match party {
             Party::Bot(space) => self.workbench.home(space),
-            Party::Worker(worker) => self.workbench.session(worker),
+            Party::Session(session) | Party::Worker(session) => self.workbench.session(session),
         };
         Name {
             text: self.l.party(party, self.workbench).into(),

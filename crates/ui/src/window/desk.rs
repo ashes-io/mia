@@ -1742,6 +1742,7 @@ mod tests {
             let role = Role::Worker {
                 space: Space::without_project(id(1)),
                 item: (n == 7).then_some(id(1)),
+                parent: None,
             };
             Session {
                 title: format!("Job {n}"),

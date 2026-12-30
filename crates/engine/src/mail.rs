@@ -124,8 +124,9 @@ impl Core {
         chains.rfind(|chain| chain.id == id)
     }
 
-    /// Everything that can be delivered as far as the messages are concerned.
-    pub fn waiting_mail(&self) -> HashMap<Party, Waiting> {
+    /// Everything that can be delivered as far as the messages are concerned, keyed by the exact
+    /// receiving session so sibling lines in one space never race on the same bucket.
+    pub fn waiting_mail(&self) -> HashMap<SessionId, Waiting> {
         let workbench = self.ledger.workbench();
         let chains = workbench.chains.iter();
         let paused: HashSet<_> = chains
@@ -136,10 +137,13 @@ impl Core {
             let mission = workbench.mission_about(message);
             !paused.contains(&message.chain) && mission.is_none_or(Mission::is_at_work)
         };
-        let mut mail = HashMap::<Party, Waiting>::new();
+        let mut mail = HashMap::<SessionId, Waiting>::new();
         for message in workbench.messages.iter() {
-            if message.delivery == Delivery::Waiting && may_go_on(message) {
-                let waiting = mail.entry(message.to).or_default();
+            if message.delivery == Delivery::Waiting
+                && may_go_on(message)
+                && let Some(recipient) = self.reader(message.to)
+            {
+                let waiting = mail.entry(recipient).or_default();
                 waiting.messages.push(message.id);
                 waiting.since.get_or_insert(message.sent_at);
                 waiting.wakes |= message.kind.wakes();
@@ -264,6 +268,11 @@ impl Core {
         let workbench = self.ledger.workbench();
         let name = match party {
             Party::Bot(space) => workbench.bot(space.bot).map(|bot| bot.name.clone()),
+            Party::Session(session) => workbench
+                .session(session)
+                .and_then(Session::bot)
+                .and_then(|bot| workbench.bot(bot))
+                .map(|bot| bot.name.clone()),
             Party::Worker(session) => workbench.session(session).map(|it| it.title.clone()),
         };
         name.unwrap_or_else(|| "someone who was deleted".into())

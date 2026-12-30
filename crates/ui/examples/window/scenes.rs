@@ -486,7 +486,14 @@ pub const SCENES: &[Scene] = &[
             workbench.items.retain(|item| item.part.is_none());
             let members = |session: &Session| old.member(session.id).is_some();
             workbench.sessions.retain(|session| !members(session));
-            let new = Mission::new(old.id, old.space, old.terms, old.worktree, sample::ago(1));
+            let new = Mission::new(
+                old.id,
+                old.space,
+                old.session.unwrap_or_else(|| id(sample::CELIAS_HOME)),
+                old.terms,
+                old.worktree,
+                sample::ago(1),
+            );
             workbench.missions.push(new);
             at_work_together(workbench, l)
         },
@@ -2197,6 +2204,7 @@ fn landed_mission_scene(
         Role::Worker {
             space,
             item: Some(id(sample::COUPONS)),
+            parent: None,
         },
         l.either("Auditor", "审计"),
         SessionState::Idle(Some(Outcome::Completed)),
@@ -2332,6 +2340,7 @@ fn landed_mission_scene(
         Role::Worker {
             space,
             item: Some(id(sample::COUPONS)),
+            parent: None,
         },
         l.either("Coupons at the checkout", "结算页支持优惠券"),
         SessionState::Stopped { interrupted: false },
@@ -2432,6 +2441,7 @@ fn landed_missions_inbox(l: Language) -> State {
             Role::Worker {
                 space: rowan_space,
                 item: Some(id(51)),
+                parent: None,
             },
             name,
             SessionState::Idle(Some(Outcome::Completed)),
@@ -2520,6 +2530,7 @@ fn landed_missions_inbox(l: Language) -> State {
         Role::Worker {
             space: rowan_space,
             item: Some(id(RECEIPTS_MISSION)),
+            parent: None,
         },
         l.either("Export receipts as PDF", "订单收据导出为 PDF"),
         SessionState::Stopped { interrupted: false },
@@ -2554,6 +2565,7 @@ fn landed_missions_inbox(l: Language) -> State {
     let mut second = Mission::new(
         id(RECEIPTS_MISSION),
         rowan_space,
+        id(1000 + 10 * ROWAN + 2),
         terms,
         worktree,
         sample::ago(26),

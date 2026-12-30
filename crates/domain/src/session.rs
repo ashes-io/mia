@@ -187,6 +187,10 @@ impl Session {
         }
     }
 
+    pub fn is_home(&self) -> bool {
+        matches!(self.role, Role::Home(_))
+    }
+
     pub fn is_worker(&self) -> bool {
         matches!(self.role, Role::Worker { .. })
     }
@@ -195,6 +199,14 @@ impl Session {
     pub fn item(&self) -> Option<ItemId> {
         match self.role {
             Role::Worker { item, .. } => item,
+            _ => None,
+        }
+    }
+
+    /// The session that spawned this worker, if recorded.
+    pub fn parent(&self) -> Option<SessionId> {
+        match self.role {
+            Role::Worker { parent, .. } => parent,
             _ => None,
         }
     }
@@ -213,7 +225,7 @@ impl Session {
     /// Whoever sends messages from here.
     pub fn speaks_for(&self) -> Option<Party> {
         match self.role {
-            Role::Home(space) | Role::Run { space, .. } => Some(Party::Bot(space)),
+            Role::Home(_) | Role::Run { .. } => Some(Party::Session(self.id)),
             Role::Worker { .. } => Some(Party::Worker(self.id)),
             Role::Direct => None,
         }
@@ -224,12 +236,13 @@ impl Session {
         self.has_open_job() && self.state == SessionState::Stopped { interrupted: true }
     }
 
-    /// Whose messages arrive here. A bot has its own delivered to its Home in each space.
+    /// Whose direct messages arrive here. A space's primary Home also receives space-level
+    /// `Party::Bot` mail through [`Workbench::receives`](crate::Workbench::receives).
     pub fn receives_for(&self) -> Option<Party> {
         match self.role {
-            Role::Home(space) => Some(Party::Bot(space)),
+            Role::Home(_) | Role::Run { .. } => Some(Party::Session(self.id)),
             Role::Worker { .. } => Some(Party::Worker(self.id)),
-            Role::Run { .. } | Role::Direct => None,
+            Role::Direct => None,
         }
     }
 }
@@ -240,10 +253,15 @@ const TITLE_LENGTH: usize = 80;
 /// Why a session exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Role {
-    /// Where a bot and the user talk. There is one in each space.
+    /// Where a bot and the user talk. A space may hold several concurrent Homes.
     Home(Space),
     /// One job a bot handed out, in a worktree of its own.
-    Worker { space: Space, item: Option<ItemId> },
+    Worker {
+        space: Space,
+        item: Option<ItemId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<SessionId>,
+    },
     /// Opened by an automation.
     Run {
         space: Space,
@@ -694,6 +712,7 @@ mod tests {
             Role::Worker {
                 space: Space::in_project(bot, project),
                 item: None,
+                parent: None,
             },
             agent.clone(),
             now,
@@ -707,5 +726,61 @@ mod tests {
         direct.project = Some(project);
         assert!(direct.in_project(project));
         assert!(!direct.in_project(other));
+    }
+
+    #[test]
+    fn worker_parent_defaults_to_none_and_bot_sessions_use_session_parties() {
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
+        };
+        let bot: BotId = Uuid::from_u128(1).into();
+        let space = Space::without_project(bot);
+        let now = Timestamp::UNIX_EPOCH;
+
+        let legacy_worker_json = serde_json::json!({
+            "Worker": { "space": space, "item": null }
+        });
+        let legacy: Role = serde_json::from_value(legacy_worker_json).unwrap();
+        assert_eq!(
+            legacy,
+            Role::Worker {
+                space,
+                item: None,
+                parent: None,
+            }
+        );
+
+        let home_id: SessionId = Uuid::from_u128(10).into();
+        let run_id: SessionId = Uuid::from_u128(11).into();
+        let worker_id: SessionId = Uuid::from_u128(12).into();
+        let home = Session::new(home_id, Role::Home(space), agent.clone(), now);
+        let run = Session::new(
+            run_id,
+            Role::Run {
+                space,
+                automation: Uuid::from_u128(20).into(),
+            },
+            agent.clone(),
+            now,
+        );
+        let worker = Session::new(
+            worker_id,
+            Role::Worker {
+                space,
+                item: None,
+                parent: Some(home_id),
+            },
+            agent,
+            now,
+        );
+        assert!(home.is_home() && !run.is_home() && !worker.is_home());
+        assert_eq!(worker.parent(), Some(home_id));
+        assert_eq!(home.speaks_for(), Some(Party::Session(home_id)));
+        assert_eq!(home.receives_for(), Some(Party::Session(home_id)));
+        assert_eq!(run.speaks_for(), Some(Party::Session(run_id)));
+        assert_eq!(run.receives_for(), Some(Party::Session(run_id)));
+        assert_eq!(worker.speaks_for(), Some(Party::Worker(worker_id)));
+        assert_eq!(worker.receives_for(), Some(Party::Worker(worker_id)));
     }
 }

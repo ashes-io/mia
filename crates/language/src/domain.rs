@@ -271,10 +271,9 @@ impl Language {
     pub fn party(self, party: Party, workbench: &Workbench) -> String {
         let name = match party {
             Party::Bot(space) => workbench.bot(space.bot).map(|bot| self.bot(bot)),
-            Party::Worker(worker) => {
-                let worker = workbench.session(worker);
-                worker.map(|worker| self.session(worker, workbench))
-            }
+            Party::Session(session) | Party::Worker(session) => workbench
+                .session(session)
+                .map(|session| self.session(session, workbench)),
         };
         name.unwrap_or_else(|| self.someone_who_is_gone().into())
     }

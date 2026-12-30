@@ -34,10 +34,10 @@ impl Core {
     ) -> Told {
         let project = trusted_project(self.ledger.workbench(), space, project)?.id;
         let item = item
-            .map(|number| self.open_item(space, number))
+            .map(|number| self.open_item_for(sender, number))
             .transpose()?;
-        let mut worker = self.new_worker(space, project, &task, item)?;
-        if template.is_some() || self.is_template_space(space) {
+        let mut worker = self.new_worker(space, Some(sender), project, &task, item)?;
+        if template.is_some() || self.is_template_session(sender) {
             let seed = next_seed();
             let tpl = self.resolve_template(template, None, &task, seed);
             let (gen_name, portrait) = self.generate_persona(Some(project), seed);
@@ -83,6 +83,7 @@ impl Core {
     pub fn new_worker(
         &self,
         space: Space,
+        parent: Option<SessionId>,
         project: ProjectId,
         text: &str,
         item: Option<ItemId>,
@@ -93,7 +94,10 @@ impl Core {
         let mode = self
             .mode(&bot.agent.agent, bot.mode)
             .map_err(|obstacle| obstacle.to_string())?;
-        let mut permission = workbench.home(space).map_or(bot.permission, |home| {
+        let host = parent
+            .and_then(|id| workbench.session(id))
+            .or_else(|| workbench.home(space));
+        let mut permission = host.map_or(bot.permission, |home| {
             broader_permission(home.permission, bot.permission)
         });
         if self
@@ -102,7 +106,14 @@ impl Core {
         {
             permission = bot.permission;
         }
-        let (id, role) = (new_id(), Role::Worker { space, item });
+        let (id, role) = (
+            new_id(),
+            Role::Worker {
+                space,
+                item,
+                parent,
+            },
+        );
         let mut worker = Session {
             project: Some(project),
             mode,
@@ -187,9 +198,7 @@ impl Core {
         };
         let item = session.item();
         let verdict = Verdict::Missing(reason);
-        if let Party::Bot(space) = to
-            && self.ledger.workbench().home(space).is_none()
-        {
+        if matches!(to, Party::Bot(_) | Party::Session(_)) && self.reader(to).is_none() {
             self.set_verdict(worker, verdict);
             return;
         }
@@ -228,11 +237,11 @@ impl Core {
     /// A worker by its name with the number of its item, if the user can decide on its changes.
     pub fn worker_with_changes(
         &self,
-        space: Space,
+        caller: SessionId,
         name: &str,
     ) -> Result<(SessionId, Option<u32>), String> {
         let workbench = self.ledger.workbench();
-        let worker = worker_named(workbench, space, name)?;
+        let worker = worker_named_for(workbench, caller, name)?;
         let name = &worker.title;
         if worker.has_open_job() {
             return Err(format!(
@@ -257,8 +266,8 @@ impl Core {
         Ok((worker.id, item.map(|item| item.number)))
     }
 
-    pub fn stop_worker(&mut self, space: Space, name: &str) -> Told {
-        let worker = worker_named(self.ledger.workbench(), space, name)?;
+    pub fn stop_worker(&mut self, caller: SessionId, name: &str) -> Told {
+        let worker = worker_named_for(self.ledger.workbench(), caller, name)?;
         let (id, name) = (worker.id, worker.title.clone());
         if !worker.has_open_job() {
             return Err(format!("The job of `{name}` is over already."));
@@ -270,8 +279,8 @@ impl Core {
     }
 
     /// What a worker has said and done lately, for its bot to read.
-    pub fn read_worker(&self, space: Space, name: &str) -> Told {
-        let worker = worker_named(self.ledger.workbench(), space, name)?;
+    pub fn read_worker(&self, caller: SessionId, name: &str) -> Told {
+        let worker = worker_named_for(self.ledger.workbench(), caller, name)?;
         let latest = self.latest(worker.id, None)?;
         let told = format!("`{}`: {}\n{latest}", worker.title, describe(worker));
         Ok((Act::Read(Party::Worker(worker.id)), told))
@@ -454,12 +463,12 @@ pub fn workers_in(workbench: &Workbench, space: Space) -> impl Iterator<Item = &
     workbench.sessions.iter().filter(is_worker)
 }
 
-pub fn worker_named<'a>(
+pub fn worker_named_for<'a>(
     workbench: &'a Workbench,
-    space: Space,
+    caller: SessionId,
     name: &str,
 ) -> Result<&'a Session, String> {
-    let mut workers = workers_in(workbench, space);
+    let mut workers = workbench.workers_of_session(caller);
     let worker = workers.find(|worker| is_same_name(&worker.title, name));
     worker.ok_or_else(|| format!("You have no worker `{name}`. `overview` lists them."))
 }

@@ -46,7 +46,7 @@ impl Bench {
     }
 
     fn lead(&self) -> Party {
-        Party::Bot(self.mission().space)
+        self.mission().owner_party()
     }
 
     fn last_post(&self) -> Post {

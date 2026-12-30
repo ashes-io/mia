@@ -23,7 +23,7 @@ use crate::{
     proposals::describe_brief,
     staff::{Found, Handoff, JobSender, Preference},
     tools::Told,
-    workers::{open_jobs, worker_named, workers_in},
+    workers::open_jobs,
     workflows::last_words,
 };
 
@@ -137,12 +137,13 @@ impl Core {
         }
     }
 
-    /// The user has said something to a bot. If that leads a mission, this goes on with it,
+    /// The user has said something in a session. If that leads a mission, this goes on with it,
     /// whatever has kept it from that.
-    pub fn user_spoke_to_lead(&mut self, lead: Party) {
+    pub fn user_spoke_to_lead(&mut self, session: SessionId) {
         let workbench = self.ledger.workbench();
-        let session = self.reader(lead).and_then(|id| workbench.session(id));
-        let mission = session.and_then(|session| workbench.mission_led_from(session));
+        let mission = workbench
+            .session(session)
+            .and_then(|session| workbench.mission_led_from(session));
         match mission.map(|mission| (mission.id, mission.is_at_work())) {
             Some((id, false)) => self.let_mission_go_on(id),
             Some((id, true)) => {
@@ -216,9 +217,9 @@ impl Core {
         }
     }
 
-    pub fn require_no_mission(&self, space: Space) -> Result<(), String> {
+    pub fn require_no_mission(&self, session: SessionId) -> Result<(), String> {
         let workbench = self.ledger.workbench();
-        let Some(mission) = workbench.mission_in(space) else {
+        let Some(mission) = workbench.mission_of_session(session) else {
             return Ok(());
         };
         let goal = workbench
@@ -237,16 +238,19 @@ impl Core {
         })
     }
 
-    /// A bot that leads a mission has other tools and instructions than before and after that, so
-    /// its program starts again once it is idle.
+    /// A bot session that leads a mission has other tools and instructions than before and after
+    /// that, so its program starts again once it is idle.
     pub fn renew_lead(&mut self, mission: &Mission) {
         self.stirred = true;
         if mission.workflow.is_some() {
             return;
         }
-        let home = self.ledger.workbench().home(mission.space);
-        let home = home.map(|home| home.id);
-        if let Some(program) = home.and_then(|home| self.programs.get_mut(&home)) {
+        let host = self
+            .ledger
+            .workbench()
+            .mission_owner_session(mission)
+            .map(|session| session.id);
+        if let Some(program) = host.and_then(|host| self.programs.get_mut(&host)) {
             program.outdated = true;
         }
     }
@@ -284,8 +288,14 @@ impl Core {
     ) {
         let hint = format!("{name} {task}");
         let place = move |core: &Self| {
-            let space = core.led_mission(lead)?.space;
-            let old = worker_named(core.ledger.workbench(), space, &name)?;
+            let mission = core.led_mission(lead)?;
+            let workbench = core.ledger.workbench();
+            let old = mission
+                .members
+                .iter()
+                .filter_map(|member| workbench.session(member.session))
+                .find(|worker| is_same_name(&worker.title, &name))
+                .ok_or_else(|| format!("You have no worker `{name}`. `overview` lists them."))?;
             let mut place = core.place_of(old.id, NoReport::StoppedByBot)?;
             place.task_hint.clone_from(&hint);
             Ok(place)
@@ -362,7 +372,7 @@ impl Core {
         let old = workbench.session(place.after?.0)?;
         let lead = match workbench.superior(old)? {
             Party::Bot(space) => workbench.home(space)?.id,
-            Party::Worker(lead) => lead,
+            Party::Session(lead) | Party::Worker(lead) => lead,
         };
         let (old, name) = (old.id, old.title.clone());
         let to_it = |message: &&Message| message.to == Party::Worker(old);
@@ -402,9 +412,8 @@ impl Core {
         task_hint: &str,
     ) -> Result<Place, String> {
         let mission = self.led_mission(lead)?;
-        let space = mission.space;
         let duty = duty_named(mission, duty)?;
-        let item = item.map(|number| self.open_item(space, number));
+        let item = item.map(|number| self.open_item_for(lead, number));
         let item = item.transpose()?;
         if duty.manner(&mission.terms.duties) == Manner::Changes {
             self.require_free_part(mission, item)?;
@@ -593,11 +602,12 @@ impl Core {
     /// An agent has used these tokens. If it takes part in a mission or leads one, they count there.
     pub fn use_tokens(&mut self, session: SessionId, usage: &Usage) {
         let workbench = self.ledger.workbench();
-        let role = workbench.session(session).map(|session| session.role);
-        let mission = match role {
-            Some(Role::Home(space)) => workbench.mission_led_in(space),
-            _ => workbench.mission_of(session),
-        };
+        let mission = workbench
+            .session(session)
+            .and_then(|known| match known.role {
+                Role::Home(_) | Role::Run { .. } => workbench.mission_led_from(known),
+                _ => workbench.mission_of(session),
+            });
         let mission = mission.map(|mission| mission.id);
         if let Some(mission) = mission.and_then(|mission| self.ledger.edit::<Mission>(mission)) {
             mission.use_tokens(session, usage);
@@ -657,11 +667,19 @@ impl Core {
             }
         };
         let space = mission.space;
+        let owner_session = self
+            .ledger
+            .workbench()
+            .mission_owner_session(mission)
+            .map(|session| session.id);
         let judges = new.judges.iter().map(|name| duty_named(mission, name));
         let judges = judges.collect::<Result<_, _>>()?;
         let gate = mission.gate(judges);
         let mission = mission.id;
-        let after = new.after.iter().map(|number| self.own_item(space, *number));
+        let after = new
+            .after
+            .iter()
+            .map(|number| self.own_item_for(lead, *number));
         let after = after.collect::<Result<_, _>>()?;
         let id = new_id();
         let part = gate.and_then(|gate| Part::new(mission, after, new.owns, gate));
@@ -671,18 +689,21 @@ impl Core {
             Ok(part)
         });
         let part = part.map_err(|error| format!("Nothing was created: {error}."))?;
-        Ok(self.add_to_mission(id, space, new.title, new.done_means, part))
+        Ok(self.add_to_mission(id, space, owner_session, new.title, new.done_means, part))
     }
 
     pub fn add_to_mission(
         &mut self,
         id: ItemId,
         space: Space,
+        session: Option<SessionId>,
         title: String,
         done_means: String,
         part: Part,
     ) -> (Act, String) {
-        let number = self.add_item(id, space, title, done_means).number;
+        let number = self
+            .add_item_for(id, space, session, title, done_means)
+            .number;
         let mission = part.mission;
         if let Some(item) = self.ledger.edit::<Item>(id) {
             item.part = Some(part);
@@ -1051,7 +1072,12 @@ impl Core {
         if !has_changes && report.is_none() {
             return ClosedMission::NoChanges;
         }
-        let (space, goal) = (mission.space, mission.terms.goal);
+        let (space, host, goal, owner_party) = (
+            mission.space,
+            mission.session,
+            mission.terms.goal,
+            mission.owner_party(),
+        );
         let verdict = report.as_ref().map_or(Verdict::Succeeded, |it| it.0);
         let landing_record = match &branch {
             BranchOutcome::NoChanges => None,
@@ -1107,7 +1133,8 @@ impl Core {
                 let Some(project) = space.project else {
                     return ClosedMission::NoChanges;
                 };
-                let Ok(base_worker) = self.new_worker(space, project, &title, Some(goal)) else {
+                let Ok(base_worker) = self.new_worker(space, host, project, &title, Some(goal))
+                else {
                     return ClosedMission::NoChanges;
                 };
                 let worker = Session {
@@ -1130,8 +1157,13 @@ impl Core {
             let _ = goal_item.finish(0, now);
         }
         if let Some((verdict, text)) = report {
-            let to = Party::Bot(space);
-            let _ = self.post(landing_id, to, Kind::Report(verdict), text, Some(goal));
+            let _ = self.post(
+                landing_id,
+                owner_party,
+                Kind::Report(verdict),
+                text,
+                Some(goal),
+            );
         }
         if keeps_worktree {
             self.tidy_up(landing_id);
@@ -1161,13 +1193,22 @@ impl Core {
         if !is_at_rest || self.receiver(lead).is_typed_to() {
             return None;
         }
-        let space = mission.space;
         let is_member = |party| matches!(party, Party::Worker(it) if mission.member(it).is_some());
-        let mut workers = workers_in(workbench, space);
-        let mut items = workbench.items.iter().filter(|item| item.owner == space);
+        let mut members = mission
+            .members
+            .iter()
+            .filter_map(|member| workbench.session(member.session));
+        let mut items = workbench.items.iter().filter(|item| {
+            item.id == mission.terms.goal
+                || item
+                    .part
+                    .as_ref()
+                    .is_some_and(|part| part.mission == mission.id)
+                || item.asker == Some(lead.id)
+        });
         let mut messages = workbench.messages.iter();
         let mut questions = workbench.open_questions().into_iter();
-        let is_anything_to_come = workers
+        let is_anything_to_come = members
             .any(|it| it.id != lead.id && it.has_open_job() && !self.has_others_before(it))
             || items.any(|item| {
                 let part = item.part.as_ref();
@@ -1179,7 +1220,7 @@ impl Core {
                     && !matches!(message.delivery, Delivery::Delivered | Delivery::Canceled)
                     && (is_member(message.from) || is_member(message.to))
             })
-            || questions.any(|question| Some(question.from) == lead.speaks_for())
+            || questions.any(|question| workbench.receives(lead, question.from))
             || self.worktrees.is_busy_in(mission)
             || !lead.page_requests.open().is_empty();
         (!is_anything_to_come).then_some(mission.id)

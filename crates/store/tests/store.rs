@@ -95,6 +95,7 @@ fn session(n: u128, state: SessionState) -> Session {
         role: Role::Worker {
             space: space(),
             item: Some(id(1)),
+            parent: None,
         },
         title: "Fix the decoder".into(),
         project: Some(id(1)),
@@ -202,7 +203,7 @@ fn mission(n: u128) -> Mission {
         args: Default::default(),
     };
     let worktree = session(1, SessionState::Unknown).worktree.unwrap();
-    let mut mission = Mission::new(id(n), space(), terms, worktree, began);
+    let mut mission = Mission::new(id(n), space(), id(10), terms, worktree, began);
     mission.members.push(Member {
         session: id(1),
         duty: Duty::Custom(id(1)),
@@ -230,7 +231,7 @@ fn mission(n: u128) -> Mission {
 fn workflow(n: u128) -> Mission {
     let began = at("2026-12-23T10:00:00Z");
     let worktree = mission(n).worktree;
-    let mut mission = Mission::new(id(n), space(), proposal(n).terms, worktree, began);
+    let mut mission = Mission::new(id(n), space(), id(10), proposal(n).terms, worktree, began);
     let job = ScriptJob {
         prompt: "Name the files.".into(),
         duty: "explore".into(),

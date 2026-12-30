@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, ChainId, InputId, Limits, MailStep, MessageId, MissionId, Mode,
-    NewSession, NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Run,
-    Session, SessionCommand, SessionId, SessionState, Signal, Words,
+    NewSession, NoReport, Nudge, Obstacle, Outcome, PermissionMode, Refused, Role, Run, Session,
+    SessionCommand, SessionId, SessionState, Signal, Words,
 };
 
 use crate::{
@@ -129,8 +129,14 @@ impl Core {
                 }
                 self.delete_session(session);
                 match role {
-                    // A manually joined bot stays in its space, where it can begin anew.
-                    Role::Home(space) if !archived && !from_template => self.home(space).map(drop),
+                    // A manually joined bot keeps at least one Home in its space if none remains.
+                    Role::Home(space)
+                        if !archived
+                            && !from_template
+                            && self.ledger.workbench().home(space).is_none() =>
+                    {
+                        self.home(space).map(drop)
+                    }
                     _ => {
                         if let Some(space) = role.space().filter(|sp| sp.project.is_some())
                             && self.ledger.workbench().is_bot_orphaned(space.bot)
@@ -341,6 +347,7 @@ impl Core {
     }
 
     pub fn delete_session(&mut self, id: SessionId) {
+        self.escalated_landings.remove(&id);
         self.drop_runs(id);
         self.give_up(id, NoReport::StoppedByUser, "The user deleted it.");
         self.forget_proposals(|proposal| proposal.session == id);
@@ -495,7 +502,7 @@ impl Core {
     }
 
     /// What a session can do now, if anything.
-    fn next(&self, session: &Session, mail: &HashMap<Party, Waiting>) -> Option<Next> {
+    fn next(&self, session: &Session, mail: &HashMap<SessionId, Waiting>) -> Option<Next> {
         let id = session.id;
         let at_once = |step| {
             Some(Next {
@@ -553,7 +560,7 @@ impl Core {
                 since: Some(run.at),
             });
         }
-        if !is_held && let Some(mail) = session.receives_for().and_then(|it| mail.get(&it)) {
+        if !is_held && let Some(mail) = mail.get(&id) {
             let step = match self.next_mail_step(session, mail) {
                 MailStep::Deliver => Some(Step::Mail(mail.messages.clone())),
                 MailStep::Resume => Some(Step::Start),

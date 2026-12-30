@@ -12,7 +12,7 @@ use crate::{
     automations,
     core::Core,
     memory::MemoryUpdate,
-    workers::{describe, projects_in, workers_in},
+    workers::{describe, projects_in},
 };
 
 /// What was done, for the transcript, and what the model is told of it. Or else why nothing was
@@ -87,18 +87,20 @@ impl Core {
         let known = self.known(session).map_err(|_| "This session is over.")?;
         let space = known.space().ok_or("This session has no bot.")?;
         match call {
-            Call::Overview {} => Ok((Act::LookedAround, self.overview(space))),
+            Call::Overview {} => Ok((Act::LookedAround, self.overview(session, space))),
             Call::StartWorker {
                 project,
                 task,
                 item,
                 template,
             } => self.start_worker(session, space, &project, task, item, template.as_deref()),
-            Call::ReadWorker { worker } => self.read_worker(space, &worker),
-            Call::StopWorker { worker } => self.stop_worker(space, &worker),
+            Call::ReadWorker { worker } => self.read_worker(session, &worker),
+            Call::StopWorker { worker } => self.stop_worker(session, &worker),
             Call::Report(report) => self.report(session, report),
-            Call::CreateItem { title, done_means } => self.create_item(space, title, done_means),
-            Call::UpdateItem(update) => self.update_item(space, update),
+            Call::CreateItem { title, done_means } => {
+                self.create_item(session, space, title, done_means)
+            }
+            Call::UpdateItem(update) => self.update_item(session, update),
             Call::AddMilestone { title, done_means } => {
                 self.add_milestone(session, title, done_means)
             }
@@ -135,9 +137,9 @@ impl Core {
         }
     }
 
-    /// Everything a bot can refer to in other tools in this space, by the names and numbers they
+    /// Everything a bot can refer to in other tools in this session, by the names and numbers they
     /// take.
-    fn overview(&self, space: Space) -> String {
+    fn overview(&self, session: SessionId, space: Space) -> String {
         let workbench = self.ledger.workbench();
         let projects = projects_in(workbench, space).map(|project| {
             let trust = if project.trusted {
@@ -162,17 +164,17 @@ impl Core {
         let mut text = String::new();
         section(&mut text, "Projects", projects);
         section(&mut text, "Other bots", others);
-        text += &self.how_it_goes(space);
+        text += &self.how_it_goes(session);
         section(&mut text, "Your automations", automations);
         text
     }
 
-    /// How the work in a space goes on: the mission that is led from there, the workers and the
-    /// items.
-    pub fn how_it_goes(&self, space: Space) -> String {
+    /// How the work of a session goes on: the mission on its line, its workers, and its items.
+    pub fn how_it_goes(&self, session: SessionId) -> String {
         let workbench = self.ledger.workbench();
-        let (open, over): (Vec<_>, Vec<_>) =
-            workers_in(workbench, space).partition(|worker| worker.has_open_job());
+        let (open, over): (Vec<_>, Vec<_>) = workbench
+            .workers_of_session(session)
+            .partition(|worker| worker.has_open_job());
         let over = over.iter().rev().take(FINISHED_WORKERS);
         let workers = open.iter().chain(over).map(|worker| {
             let item = worker.item().and_then(|item| workbench.item(item));
@@ -180,8 +182,10 @@ impl Core {
             let duty = self.duty_of(worker).unwrap_or_default();
             format!("{}: {}{item}{duty}", worker.title, describe(worker))
         });
-        let items = workbench.items.iter();
-        let items = items.filter(|item| item.owner == space && !item.is_closed());
+        let items = workbench
+            .items
+            .iter()
+            .filter(|item| !item.is_closed() && workbench.item_belongs_to_session(item, session));
         let items = items.map(|item| {
             let (number, title) = (item.number, &item.title);
             let (state, done) = (in_words(item.state()), &item.done_means);
@@ -190,7 +194,12 @@ impl Core {
         });
 
         let mut text = String::new();
-        if let Some(mission) = workbench.mission_in(space) {
+        let mission = workbench.mission_of_session(session).or_else(|| {
+            workbench
+                .mission_of(session)
+                .filter(|mission| !mission.is_over())
+        });
+        if let Some(mission) = mission {
             let team = self.describe_team(mission);
             let lead = mission
                 .lead()

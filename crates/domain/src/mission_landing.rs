@@ -283,6 +283,7 @@ mod tests {
         let role = Role::Worker {
             space: Space::without_project(id(1)),
             item: item.map(id),
+            parent: None,
         };
         let mut session = Session::new(id(n), role, choice, NOW);
         session.title = title.into();
@@ -434,7 +435,7 @@ mod tests {
             script: None,
             args: Default::default(),
         };
-        let mut mission = Mission::new(id(100), space, terms, worktree(), NOW);
+        let mut mission = Mission::new(id(100), space, id(1), terms, worktree(), NOW);
         mission.members = vec![
             member(10, Duty::Lead, None),
             member(20, Duty::Build, None),
@@ -512,7 +513,7 @@ mod tests {
             script: None,
             args: Default::default(),
         };
-        let mut mission = Mission::new(id(100), space, terms, worktree(), NOW);
+        let mut mission = Mission::new(id(100), space, id(1), terms, worktree(), NOW);
         mission.members = vec![member(20, Duty::Build, None), member(21, Duty::Build, None)];
 
         // Only session 20 is still there; session 21 was deleted.

@@ -66,8 +66,8 @@ impl Called {
                 .home(space)
                 .map(|home| Self::session(home, workbench, l))
                 .or_else(|| workbench.bot(space.bot).map(|bot| Self::bot(bot, l))),
-            Party::Worker(worker) => workbench
-                .session(worker)
+            Party::Session(session) | Party::Worker(session) => workbench
+                .session(session)
                 .map(|session| Self::session(session, workbench, l)),
         }
         .unwrap_or_else(|| l.party(party, workbench).into())

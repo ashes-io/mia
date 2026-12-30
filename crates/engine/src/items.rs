@@ -82,6 +82,23 @@ impl Core {
 
     /// The owner hears of the item as the user's own words.
     pub fn begin_item(&mut self, id: ItemId) -> Result<(), Refused> {
+        let workbench = self.ledger.workbench();
+        let item = workbench.item(id).ok_or(Refused::Gone)?;
+        let target = item
+            .session
+            .and_then(|sid| workbench.session(sid))
+            .filter(|session| !session.archived)
+            .map(|session| session.id);
+        let target = match target {
+            Some(session) => session,
+            None => self.home(item.owner)?,
+        };
+        self.begin_item_in(id, target)
+    }
+
+    /// Kicks off an item in a specific host session, without colliding with sibling sessions in
+    /// the same space.
+    pub fn begin_item_in(&mut self, id: ItemId, target: SessionId) -> Result<(), Refused> {
         let item = self.ledger.workbench().item(id).ok_or(Refused::Gone)?;
         if item.is_closed() {
             return Err(ItemError::Closed.into());
@@ -90,8 +107,7 @@ impl Core {
         if !item.done_means.trim().is_empty() {
             words += &format!("\n\n- [ ] {}", item.done_means.trim());
         }
-        let home = self.home(item.owner)?;
-        self.say(home, words.into(), false)?;
+        self.say(target, words.into(), false)?;
         self.change_item(id, |item, _, now| item.proceed(now))
     }
 
@@ -100,13 +116,25 @@ impl Core {
         if words.is_empty() {
             return Err(Refused::Empty);
         }
-        let item = self.ledger.workbench().item(id).ok_or(Refused::Gone)?;
-        let (owner, number, asker) = (item.owner, item.number, item.asker);
-        let asker = asker.filter(|asker| {
-            let session = self.ledger.workbench().session(*asker);
-            session.is_some_and(|it| it.has_open_job() || !it.is_worker())
+        let workbench = self.ledger.workbench();
+        let item = workbench.item(id).ok_or(Refused::Gone)?;
+        let (owner, number, asker, item_session) =
+            (item.owner, item.number, item.asker, item.session);
+        let active_asker = asker.filter(|asker| {
+            workbench
+                .session(*asker)
+                .is_some_and(|it| !it.archived && (it.has_open_job() || !it.is_worker()))
         });
-        let session = match asker {
+        let superior_of_asker = asker
+            .and_then(|asker| workbench.session(asker))
+            .and_then(|session| workbench.superior(session))
+            .and_then(|party| workbench.session_for_party(party))
+            .map(|session| session.id);
+        let active_item_session = item_session
+            .and_then(|sid| workbench.session(sid))
+            .filter(|session| !session.archived)
+            .map(|session| session.id);
+        let session = match active_asker.or(superior_of_asker).or(active_item_session) {
             Some(session) => session,
             None => self.home(owner)?,
         };
@@ -143,8 +171,14 @@ impl Core {
         workers.map(|worker| worker.id).collect()
     }
 
-    pub fn create_item(&mut self, space: Space, title: String, done_means: String) -> Told {
-        let item = self.add_item(new_id(), space, title, done_means);
+    pub fn create_item(
+        &mut self,
+        caller: SessionId,
+        space: Space,
+        title: String,
+        done_means: String,
+    ) -> Told {
+        let item = self.add_item_for(new_id(), space, Some(caller), title, done_means);
         let told = format!("This is item #{}.", item.number);
         Ok((Act::Created(item.id), told))
     }
@@ -156,15 +190,27 @@ impl Core {
         title: String,
         done_means: String,
     ) -> Item {
+        self.add_item_for(id, owner, None, title, done_means)
+    }
+
+    pub fn add_item_for(
+        &mut self,
+        id: ItemId,
+        owner: Space,
+        session: Option<SessionId>,
+        title: String,
+        done_means: String,
+    ) -> Item {
         let number = self.ledger.next_item_number();
-        let item = Item::new(id, number, title, done_means, owner, self.now());
+        let mut item = Item::new(id, number, title, done_means, owner, self.now());
+        item.session = session;
         self.ledger.add(item.clone());
         item
     }
 
-    pub fn update_item(&mut self, space: Space, update: ItemUpdate) -> Told {
+    pub fn update_item(&mut self, caller: SessionId, update: ItemUpdate) -> Told {
         let ItemUpdate { item, change } = update;
-        let id = self.own_item(space, item)?;
+        let id = self.own_item_for(caller, item)?;
         let undecided = {
             let mut workers = self.ledger.workbench().workers(id);
             workers
@@ -239,7 +285,7 @@ impl Core {
             let space = session.space().ok_or("only bots and workers have items")?;
             (space, session.item())
         };
-        let worker = changes_of.map(|name| self.worker_with_changes(space, &name));
+        let worker = changes_of.map(|name| self.worker_with_changes(asker, &name));
         let worker = worker.transpose()?;
         if let Some((worker_id, _)) = worker {
             self.escalated_landings.insert(worker_id);
@@ -248,12 +294,18 @@ impl Core {
         let item = item.or(worker.and_then(|(_, item)| item));
         let id = match (item, session_item) {
             // A worker sees no other items than its own.
-            (Some(number), None) => self.open_item(space, number)?,
+            (Some(number), None) => self.open_item_for(asker, number)?,
             (_, Some(own)) => own,
             (None, None) => {
                 let done = "The question is answered and dealt with.".into();
-                self.add_item(new_id(), space, decision.question.clone(), done)
-                    .id
+                self.add_item_for(
+                    new_id(),
+                    space,
+                    Some(asker),
+                    decision.question.clone(),
+                    done,
+                )
+                .id
             }
         };
         let now = self.now();
@@ -282,16 +334,19 @@ impl Core {
         Ok(Act::Moved(id, item.state().clone()))
     }
 
-    /// An item in this space by the number that everyone sees.
-    pub fn own_item(&self, space: Space, number: u32) -> Result<ItemId, String> {
-        let mut items = self.ledger.workbench().items.iter();
-        let item = items.find(|item| item.number == number && item.owner == space);
+    /// An item belonging to `caller`'s line of work, by the number that everyone sees.
+    pub fn own_item_for(&self, caller: SessionId, number: u32) -> Result<ItemId, String> {
+        let workbench = self.ledger.workbench();
+        let item = workbench
+            .items
+            .iter()
+            .find(|item| item.number == number && workbench.item_belongs_to_session(item, caller));
         item.map(|item| item.id)
             .ok_or_else(|| format!("You have no item #{number}. `overview` lists yours."))
     }
 
-    pub fn open_item(&self, space: Space, number: u32) -> Result<ItemId, String> {
-        let id = self.own_item(space, number)?;
+    pub fn open_item_for(&self, caller: SessionId, number: u32) -> Result<ItemId, String> {
+        let id = self.own_item_for(caller, number)?;
         let item = self.ledger.workbench().item(id);
         if item.is_some_and(Item::is_closed) {
             return Err(format!(

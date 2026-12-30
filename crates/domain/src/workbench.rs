@@ -177,6 +177,45 @@ impl Need<'_> {
     }
 
     fn is_in(&self, scope: Scope, workbench: &Workbench) -> bool {
+        if let Scope::Session(sid) = scope {
+            return match self {
+                Self::Decision { item, .. } => {
+                    item.asker == Some(sid) || workbench.item_belongs_to_session(item, sid)
+                }
+                Self::Changes { worker, .. } => {
+                    worker.id == sid || workbench.worker_belongs_to_session(worker, sid)
+                }
+                Self::Session(session) | Self::Page { session, .. } => {
+                    session.id == sid || workbench.worker_belongs_to_session(session, sid)
+                }
+                Self::Automation { automation, .. } => {
+                    automation.run.as_ref().and_then(|run| run.session()) == Some(sid)
+                        || workbench
+                            .home(automation.space)
+                            .is_some_and(|home| home.id == sid)
+                }
+                Self::Chain { chain, .. } => workbench
+                    .messages
+                    .iter()
+                    .filter(|it| it.chain == chain.id)
+                    .any(|message| {
+                        [message.from, message.to]
+                            .into_iter()
+                            .any(|party| workbench.party_belongs_to_session(party, sid))
+                    }),
+                Self::Mission { mission, .. } => {
+                    workbench
+                        .mission_owner_session(mission)
+                        .is_some_and(|owner| owner.id == sid)
+                        || mission.member(sid).is_some()
+                }
+                Self::Proposal(proposal) => proposal.session == sid,
+                Self::Unconfirmed { to, .. } => workbench.party_belongs_to_session(*to, sid),
+                Self::CutOff(workers) => workers.iter().any(|worker| {
+                    worker.id == sid || workbench.worker_belongs_to_session(worker, sid)
+                }),
+            };
+        }
         match self {
             Self::Decision { item, .. } => scope.has(Some(item.owner)),
             Self::Changes { worker, .. } => scope.has(worker.space()),
@@ -206,6 +245,7 @@ enum Scope {
     Everyone,
     Bot(BotId),
     Space(Space),
+    Session(SessionId),
 }
 
 impl Scope {
@@ -215,6 +255,16 @@ impl Scope {
             Self::Everyone => true,
             Self::Bot(bot) => space.is_some_and(|space| space.bot == bot),
             Self::Space(own) => space == Some(own),
+            Self::Session(_) => false,
+        }
+    }
+
+    fn includes_session(self, session: &Session, workbench: &Workbench) -> bool {
+        match self {
+            Self::Session(sid) => {
+                session.id == sid || workbench.worker_belongs_to_session(session, sid)
+            }
+            _ => self.has(session.space()),
         }
     }
 }
@@ -381,13 +431,15 @@ impl Workbench {
         })
     }
 
-    /// Whether `id` can be deleted without tearing away an active mission lead or a mission's
+    /// Whether `id` can be deleted without tearing away an active mission host/lead or a mission's
     /// landing holder.
     pub fn can_delete_session(&self, id: SessionId) -> bool {
         let Some(session) = self.session(id) else {
             return false;
         };
-        self.mission_led_from(session).is_none() && self.landed_mission(id).is_none()
+        self.mission_led_from(session).is_none()
+            && self.mission_of_session(id).is_none()
+            && self.landed_mission(id).is_none()
     }
 
     /// Whether the user may archive, unarchive or delete `id` outside an ongoing or landed
@@ -411,11 +463,100 @@ impl Workbench {
         self.messages.at_key(&id, |message| message.id)
     }
 
-    /// The session in which a bot and the user talk in this space.
-    pub fn home(&self, space: Space) -> Option<&Session> {
+    /// All unarchived Home sessions of a bot in `space`, in workbench order.
+    pub fn homes(&self, space: Space) -> impl Iterator<Item = &Session> {
         self.sessions
             .iter()
-            .find(|session| !session.archived && session.role == Role::Home(space))
+            .filter(move |session| !session.archived && session.role == Role::Home(space))
+    }
+
+    /// The primary unarchived Home session of a bot in `space`: fallback space-level inbox for
+    /// inter-bot mail addressed by bot name, `RunIn::Home` automations, and legacy records.
+    pub fn home(&self, space: Space) -> Option<&Session> {
+        self.homes(space).next()
+    }
+
+    /// The session that currently receives messages addressed to `party`.
+    pub fn session_for_party(&self, party: Party) -> Option<&Session> {
+        match party {
+            Party::Bot(space) => self.home(space),
+            Party::Session(id) => self
+                .session(id)
+                .filter(|it| !it.archived && matches!(it.role, Role::Home(_) | Role::Run { .. })),
+            Party::Worker(id) => self.session(id).filter(|it| it.is_worker()),
+        }
+    }
+
+    /// Whether `session` receives messages addressed to `party`. Only the space's primary Home
+    /// receives `Party::Bot(space)`; sibling Homes receive strictly their own `Party::Session`.
+    pub fn receives(&self, session: &Session, party: Party) -> bool {
+        if session.archived {
+            return false;
+        }
+        match party {
+            Party::Session(id) => {
+                session.id == id && matches!(session.role, Role::Home(_) | Role::Run { .. })
+            }
+            Party::Worker(id) => session.id == id && session.is_worker(),
+            Party::Bot(space) => self.home(space).is_some_and(|home| home.id == session.id),
+        }
+    }
+
+    /// Whether the user may pick a work mode and start a new mission from `session`.
+    pub fn can_start_mission(&self, session: SessionId) -> bool {
+        let Some(known) = self.session(session) else {
+            return false;
+        };
+        if known.archived {
+            return false;
+        }
+        let Role::Home(space) = known.role else {
+            return false;
+        };
+        let Some(project) = space.project.and_then(|id| self.project(id)) else {
+            return false;
+        };
+        project.trusted && self.mission_of_session(session).is_none()
+    }
+
+    /// Whether `worker` belongs to the line of work of `session` (either as a direct worker
+    /// spawned by `session`, a member/landing holder of a mission hosted or led by `session`, or a
+    /// legacy worker without a recorded parent on the space's primary Home).
+    pub fn worker_belongs_to_session(&self, worker: &Session, session: SessionId) -> bool {
+        if !worker.is_worker() || worker.id == session {
+            return false;
+        }
+        if let Some(mission) = self.mission_of(worker.id) {
+            return self
+                .mission_owner_session(mission)
+                .is_some_and(|owner| owner.id == session)
+                || mission.lead().is_some_and(|lead| lead.session == session);
+        }
+        if let Some(mission) = self.landed_mission(worker.id) {
+            return self
+                .mission_owner_session(mission)
+                .is_some_and(|owner| owner.id == session);
+        }
+        match worker.parent() {
+            Some(parent) => parent == session,
+            None => worker
+                .space()
+                .and_then(|space| self.home(space))
+                .is_some_and(|home| home.id == session),
+        }
+    }
+
+    /// All workers belonging to the line of work of `session`.
+    pub fn workers_of_session(&self, session: SessionId) -> impl Iterator<Item = &Session> {
+        self.sessions
+            .iter()
+            .filter(move |worker| self.worker_belongs_to_session(worker, session))
+    }
+
+    fn party_belongs_to_session(&self, party: Party, session: SessionId) -> bool {
+        self.session_for_party(party).is_some_and(|target| {
+            target.id == session || self.worker_belongs_to_session(target, session)
+        })
     }
 
     /// All spaces of a bot: the one without a project first, then those in projects in the order
@@ -476,13 +617,18 @@ impl Workbench {
     }
 
     /// Where the user can follow an item: a running worker, or else the last one, or else the
-    /// Home of its owner.
+    /// session that owns the item, or else the primary Home of its space.
     pub fn session_of(&self, item: &Item) -> Option<&Session> {
         let running = self
             .workers(item.id)
             .rfind(|worker| !worker.archived && worker.state.is_running());
         running
             .or_else(|| self.workers(item.id).rfind(|worker| !worker.archived))
+            .or_else(|| {
+                item.session
+                    .and_then(|id| self.session(id))
+                    .filter(|session| !session.archived)
+            })
             .or_else(|| self.home(item.owner))
     }
 
@@ -546,12 +692,11 @@ impl Workbench {
 
     /// How many messages wait to be given to the agent of a session.
     pub fn waiting_mail(&self, session: &Session) -> usize {
-        let Some(party) = session.receives_for() else {
-            return 0;
-        };
         self.messages
             .iter()
-            .filter(|message| message.to == party && message.delivery == Delivery::Waiting)
+            .filter(|message| {
+                message.delivery == Delivery::Waiting && self.receives(session, message.to)
+            })
             .count()
     }
 
@@ -622,7 +767,7 @@ impl Workbench {
         let unconfirmed = unconfirmed.into_iter();
         let unconfirmed = unconfirmed.map(|(to, messages)| Need::Unconfirmed { to, messages });
         let cut_off = self.sessions.iter().filter(|session| {
-            !session.archived && self.is_cut_off(session) && scope.has(session.space())
+            !session.archived && self.is_cut_off(session) && scope.includes_session(session, self)
         });
         let cut_off: Vec<_> = cut_off.collect();
         let cut_off = (!cut_off.is_empty()).then_some(Need::CutOff(cut_off));
@@ -650,9 +795,11 @@ impl Workbench {
         if session.archived {
             return false;
         }
-        let leads = |space| self.mission_led_in(space).is_some_and(Mission::is_at_work);
+        let leads = self
+            .mission_led_from(session)
+            .is_some_and(Mission::is_at_work);
         let is_cut_off = match session.role {
-            Role::Home(space) if leads(space) => {
+            Role::Home(_) | Role::Run { .. } if leads => {
                 session.state == SessionState::Stopped { interrupted: true }
             }
             _ => session.is_cut_off(),
@@ -669,6 +816,11 @@ impl Workbench {
     /// Like the overview of a bot, for one of its spaces.
     pub fn overview_in(&self, space: Space, now: Timestamp) -> Overview<'_> {
         self.survey(Scope::Space(space), now)
+    }
+
+    /// Like the overview of a space, strictly scoped to one session's isolated line of work.
+    pub fn overview_for_session(&self, session: SessionId, now: Timestamp) -> Overview<'_> {
+        self.survey(Scope::Session(session), now)
     }
 
     fn survey(&self, scope: Scope, now: Timestamp) -> Overview<'_> {
@@ -691,7 +843,10 @@ impl Workbench {
 
         let mut overview = Overview::default();
         let mut listed = HashSet::new();
-        for item in self.items.iter().filter(|item| scope.has(Some(item.owner))) {
+        for item in self.items.iter().filter(|item| match scope {
+            Scope::Session(sid) => self.item_belongs_to_session(item, sid),
+            _ => scope.has(Some(item.owner)),
+        }) {
             let mut list = match item.state() {
                 ItemState::NeedsYou(decision) => {
                     overview.needs_you.push(Need::Decision { item, decision });
@@ -729,7 +884,7 @@ impl Workbench {
         }
 
         for session in self.sessions.iter().filter(|session| {
-            !session.archived && scope.has(session.space()) && !self.is_cut_off(session)
+            !session.archived && scope.includes_session(session, self) && !self.is_cut_off(session)
         }) {
             let is_home = matches!(session.role, Role::Home(_));
             let is_at_bot = is_home && !matches!(scope, Scope::Everyone);
@@ -758,7 +913,15 @@ impl Workbench {
 
         let automations = self.automations.iter();
         let failing = automations
-            .filter(|automation| scope.has(Some(automation.space)))
+            .filter(|automation| match scope {
+                Scope::Session(sid) => {
+                    automation.run.as_ref().and_then(|run| run.session()) == Some(sid)
+                        || self
+                            .home(automation.space)
+                            .is_some_and(|home| home.id == sid)
+                }
+                _ => scope.has(Some(automation.space)),
+            })
             .filter_map(|automation| {
                 let setback = automation.complaint()?;
                 Some(Need::Automation {
@@ -846,6 +1009,7 @@ mod tests {
         let role = Role::Worker {
             space: space(bot),
             item: item.map(id),
+            parent: None,
         };
         session(n, role, state)
     }
@@ -1549,6 +1713,7 @@ mod tests {
         builds.role = Role::Worker {
             space: space_in(8, 1),
             item: None,
+            parent: None,
         };
         let done = || SessionState::Idle(None);
         let mut workbench = Workbench {
@@ -1705,6 +1870,7 @@ mod tests {
         archived_worker.role = Role::Worker {
             space: in_project,
             item: Some(id(1)),
+            parent: None,
         };
         archived_worker.archived = true;
         archived_worker.spent.add(today, &usage);
@@ -1713,6 +1879,7 @@ mod tests {
         archived_undecided.role = Role::Worker {
             space: in_project,
             item: Some(id(1)),
+            parent: None,
         };
         archived_undecided.archived = true;
 
@@ -1829,6 +1996,7 @@ mod tests {
             Role::Worker {
                 space: in_proj,
                 item: None,
+                parent: Some(id(2)),
             },
             SessionState::Stopped { interrupted: false },
         );
@@ -1837,6 +2005,7 @@ mod tests {
             Role::Worker {
                 space: in_proj,
                 item: None,
+                parent: Some(id(2)),
             },
             SessionState::Stopped { interrupted: false },
         );
@@ -1847,6 +2016,7 @@ mod tests {
             Role::Worker {
                 space: in_proj,
                 item: None,
+                parent: Some(id(2)),
             },
             SessionState::Stopped { interrupted: false },
         );
@@ -1857,6 +2027,7 @@ mod tests {
             Role::Worker {
                 space: in_proj,
                 item: None,
+                parent: Some(id(2)),
             },
             SessionState::Idle(None),
         );
@@ -1875,8 +2046,14 @@ mod tests {
             args: Default::default(),
         };
         let portrait = Portrait::for_new_bot(None, &[]);
-        let mut active_mission =
-            Mission::new(id(100), in_proj, terms.clone(), worktree.clone(), at(10));
+        let mut active_mission = Mission::new(
+            id(100),
+            in_proj,
+            id(2),
+            terms.clone(),
+            worktree.clone(),
+            at(10),
+        );
         active_mission.members = vec![
             Member {
                 session: id(6),
@@ -1894,7 +2071,8 @@ mod tests {
             },
         ];
 
-        let mut ended_mission = Mission::new(id(101), in_proj, terms.clone(), worktree, at(5));
+        let mut ended_mission =
+            Mission::new(id(101), in_proj, id(2), terms.clone(), worktree, at(5));
         ended_mission.members = vec![Member {
             session: id(7),
             duty: crate::Duty::Build,
@@ -1999,5 +2177,153 @@ mod tests {
         assert!(!workbench.is_session_manageable(id(999)));
         assert!(!workbench.can_delete_session(id(999)));
         assert_eq!(workbench.changes_session_in(other_proj), None);
+    }
+
+    #[test]
+    fn sibling_homes_in_one_space_isolate_mail_missions_items_workers_and_manageability() {
+        use crate::{CommitId, Formation, MissionLimits, Terms, Worktree};
+
+        let proj: ProjectId = id(7);
+        let untrusted_proj: ProjectId = id(8);
+        let in_proj = space_in(7, 1);
+        let in_untrusted = space_in(8, 1);
+        let worktree = Worktree {
+            repository: "/work/shop/.git".into(),
+            path: "/work/shop/wt".into(),
+            folder: "/work/shop/wt".into(),
+            branch: "mia/wt".into(),
+            start: CommitId("abc".into()),
+            target: Some("main".into()),
+            left_out: 0,
+        };
+
+        let home1 = session(10, Role::Home(in_proj), SessionState::Idle(None));
+        let home2 = session(20, Role::Home(in_proj), SessionState::Idle(None));
+        let home_untrusted = session(30, Role::Home(in_untrusted), SessionState::Idle(None));
+        let direct = session(40, Role::Direct, SessionState::Idle(None));
+
+        let w1 = session(
+            11,
+            Role::Worker {
+                space: in_proj,
+                item: Some(id(101)),
+                parent: Some(id(10)),
+            },
+            SessionState::Working,
+        );
+        let w2 = session(
+            21,
+            Role::Worker {
+                space: in_proj,
+                item: Some(id(102)),
+                parent: Some(id(20)),
+            },
+            SessionState::Working,
+        );
+
+        let mut i1 = item(101, 1);
+        i1.owner = in_proj;
+        i1.session = Some(id(10));
+        let mut i2 = item(102, 1);
+        i2.owner = in_proj;
+        i2.session = Some(id(20));
+
+        let teamwork_terms = Terms {
+            goal: id(101),
+            formation: Formation::Teamwork,
+            limits: MissionLimits::default(),
+            duties: Vec::new(),
+            team: None,
+            brief: None,
+            script: None,
+            args: Default::default(),
+        };
+        let teamwork = Mission::new(id(500), in_proj, id(10), teamwork_terms, worktree, at(1));
+
+        let to_space = Message {
+            id: MessageId(1),
+            chain: id(1),
+            hop: 0,
+            from: Party::Bot(space_in(7, 2)),
+            to: Party::Bot(in_proj),
+            kind: Kind::Question,
+            text: "for primary".into(),
+            item: None,
+            sent_at: at(1),
+            delivery: Delivery::Waiting,
+        };
+        let to_home2 = Message {
+            id: MessageId(2),
+            chain: id(2),
+            hop: 0,
+            from: Party::Worker(id(21)),
+            to: Party::Session(id(20)),
+            kind: Kind::Report(crate::Verdict::Succeeded),
+            text: "for line 2".into(),
+            item: Some(id(102)),
+            sent_at: at(2),
+            delivery: Delivery::Waiting,
+        };
+
+        let workbench = Workbench {
+            projects: vec![
+                Project {
+                    id: proj,
+                    name: "shop".into(),
+                    path: "/work/shop".into(),
+                    trusted: true,
+                    lasting_logins: false,
+                    leftovers: Vec::new(),
+                },
+                Project {
+                    id: untrusted_proj,
+                    name: "raw".into(),
+                    path: "/work/raw".into(),
+                    trusted: false,
+                    lasting_logins: false,
+                    leftovers: Vec::new(),
+                },
+            ],
+            bots: vec![bot(1)],
+            sessions: vec![home1, home2, home_untrusted, direct, w1, w2],
+            items: vec![i1, i2],
+            missions: vec![teamwork],
+            messages: vec![to_space, to_home2].into(),
+            ..Default::default()
+        };
+
+        // Multiple Homes exist in one space; primary Home receives space mail, sibling gets only its own.
+        let home_ids: Vec<_> = workbench.homes(in_proj).map(|s| s.id).collect();
+        assert_eq!(home_ids, vec![id(10), id(20)]);
+        assert_eq!(workbench.waiting_mail(&workbench.sessions[0]), 1);
+        assert_eq!(workbench.waiting_mail(&workbench.sessions[1]), 1);
+        assert!(workbench.receives(&workbench.sessions[0], Party::Bot(in_proj)));
+        assert!(!workbench.receives(&workbench.sessions[1], Party::Bot(in_proj)));
+        assert!(workbench.receives(&workbench.sessions[1], Party::Session(id(20))));
+
+        // Mission host protection applies even to Teamwork (Leads::Member), without blocking sibling line!
+        assert!(!workbench.can_delete_session(id(10)));
+        assert!(!workbench.is_session_manageable(id(10)));
+        assert!(workbench.can_delete_session(id(20)));
+        assert!(workbench.is_session_manageable(id(20)));
+
+        // Work mode eligibility follows one predicate.
+        assert!(!workbench.can_start_mission(id(10))); // already hosts Teamwork mission
+        assert!(workbench.can_start_mission(id(20))); // free Home in trusted project
+        assert!(!workbench.can_start_mission(id(30))); // untrusted project
+        assert!(!workbench.can_start_mission(id(40))); // Role::Direct
+
+        // Workers & session-scoped overview stay strictly isolated between lines.
+        let w_of_10: Vec<_> = workbench.workers_of_session(id(10)).map(|s| s.id).collect();
+        let w_of_20: Vec<_> = workbench.workers_of_session(id(20)).map(|s| s.id).collect();
+        assert_eq!(w_of_10, vec![id(11)]);
+        assert_eq!(w_of_20, vec![id(21)]);
+
+        let ov10 = workbench.overview_for_session(id(10), at(10));
+        let ov20 = workbench.overview_for_session(id(20), at(10));
+        assert_eq!(ov10.in_progress.len(), 1);
+        assert_eq!(ov20.in_progress.len(), 1);
+        assert!(matches!(&ov10.in_progress[0], Work::Item { item, .. } if item.id == id(101)));
+        assert!(matches!(&ov20.in_progress[0], Work::Item { item, .. } if item.id == id(102)));
     }
 }

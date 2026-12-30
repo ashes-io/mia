@@ -312,11 +312,11 @@ impl<'a> ProjectRoom<'a> {
                         .mission(post.mission)
                         .and_then(|m| m.member(sid))
                         .map(|m| m.duty.clone()),
-                    Party::Bot(_) => Some(Duty::Lead),
+                    Party::Bot(_) | Party::Session(_) => Some(Duty::Lead),
                 },
                 summary: truncate_line(first, 140),
                 session: match author {
-                    Party::Worker(sid) => Some(sid),
+                    Party::Session(sid) | Party::Worker(sid) => Some(sid),
                     Party::Bot(sp) => workbench.home(sp).map(|h| h.id),
                 },
             });
@@ -381,7 +381,7 @@ impl<'a> ProjectRoom<'a> {
 
         let party_in_project = |party: Party| match party {
             Party::Bot(sp) => sp.project == Some(project),
-            Party::Worker(sid) => workbench
+            Party::Session(sid) | Party::Worker(sid) => workbench
                 .session(sid)
                 .is_some_and(|s| !s.archived && s.in_project(project)),
         };
@@ -402,7 +402,7 @@ impl<'a> ProjectRoom<'a> {
                         duty: None,
                         summary: format!("{}: {}", l.message(msg), truncate_line(first, 120)),
                         session: match msg.from {
-                            Party::Worker(sid) => Some(sid),
+                            Party::Session(sid) | Party::Worker(sid) => Some(sid),
                             Party::Bot(sp) => workbench.home(sp).map(|h| h.id),
                         },
                     });
@@ -698,7 +698,16 @@ mod tests {
         home.project = Some(proj.id);
         home.state = SessionState::Working;
 
-        let mut worker = Session::new(id(101), Role::Worker { space, item: None }, agent(), at(1));
+        let mut worker = Session::new(
+            id(101),
+            Role::Worker {
+                space,
+                item: None,
+                parent: None,
+            },
+            agent(),
+            at(1),
+        );
         worker.project = Some(proj.id);
         worker.title = "Builder".into();
         worker.position = Some("Engineer".into());
@@ -842,6 +851,7 @@ mod tests {
         let mut mission = Mission::new(
             id(60),
             space,
+            id(100),
             Terms {
                 goal: goal.id,
                 formation: Formation::Swarm,
@@ -861,6 +871,7 @@ mod tests {
             Role::Worker {
                 space,
                 item: Some(goal.id),
+                parent: None,
             },
             agent(),
             at(2),
@@ -882,6 +893,7 @@ mod tests {
             Role::Worker {
                 space,
                 item: Some(goal.id),
+                parent: None,
             },
             agent(),
             at(3),
@@ -904,6 +916,7 @@ mod tests {
             Role::Worker {
                 space,
                 item: Some(goal.id),
+                parent: None,
             },
             agent(),
             at(25),
@@ -1159,12 +1172,14 @@ mod tests {
             script: None,
             args: Default::default(),
         };
-        let mut halted_mission = Mission::new(id(500), space, terms.clone(), worktree(), at(11));
+        let mut halted_mission =
+            Mission::new(id(500), space, home.id, terms.clone(), worktree(), at(11));
         halted_mission.begin_turn(at(12));
 
         let mut user_paused_mission = Mission::new(
             id(501),
             space,
+            home.id,
             Terms {
                 limits: MissionLimits::default(),
                 ..terms.clone()
