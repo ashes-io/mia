@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::{Command, DataError, Trouble};
+use mia_domain::{Command, DataError, EnvironmentTarget, Trouble};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Host, Language, TextSize as _, button, main_button,
@@ -16,6 +16,7 @@ pub fn trouble(trouble: &Trouble, host: Rc<dyn Host>, cx: &App) -> impl IntoElem
     let (what, reason, advice) = l.trouble(&trouble.cause);
     let folder = trouble.folder.clone();
     let is_here = host.is_here();
+    let local_host = host.clone();
     let quits = host.clone();
     div()
         .id("trouble")
@@ -56,6 +57,15 @@ pub fn trouble(trouble: &Trouble, host: Rc<dyn Host>, cx: &App) -> impl IntoElem
                             main_button("retry", l.try_again())
                                 .on_click(move |_, _, cx| host.send(Command::Retry, cx).detach()),
                         )
+                        .children((!is_here).then(|| {
+                            button("work-here", l.work_on_this_computer()).on_click(
+                                move |_, _, cx| {
+                                    local_host
+                                        .switch_environment(EnvironmentTarget::Local, cx)
+                                        .detach();
+                                },
+                            )
+                        }))
                         .children(is_here.then(|| {
                             button("folder", l.open_the_folder())
                                 .on_click(move |_, _, cx| cx.open_with_system(&folder))

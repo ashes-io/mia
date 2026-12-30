@@ -147,13 +147,258 @@ fn a_window_on_another_desktop_pairs_works_reconnects_and_is_turned_away() {
     );
     tools.waits_for("Work on this computer");
 
-    // Switching back to working on this computer forgets the remote target cleanly.
+    // Switching back to working on this computer switches live while keeping the saved remote.
     tools.clicks("Work on this computer");
-    client_desk.wait_until("device target removed", |_| !device_file.exists());
     tools.wait_for_window(&client_desk);
+    tools.waits_for("This computer");
+    assert!(device_file.exists());
+
+    // Removing the saved remote in Settings -> Other computers deletes device.json cleanly.
+    tools.clicks(r#"button "Settings""#);
+    tools.clicks(r#"tab "Other computers""#);
+    tools.waits_for("studio.example");
+    tools.clicks(r#"button "studio.example, More""#);
+    tools.clicks("Remove");
+    tools.waits_for("Remove studio.example?");
+    tools.clicks(r#"button "Remove""#);
+    client_desk.wait_until("device target removed", |_| !device_file.exists());
 
     let off = service_desk.run_headless(&["devices", "off"]);
     assert!(off.status.success());
+}
+
+#[test]
+fn an_already_used_client_pairs_multiple_remotes_and_switches_live_in_the_gui() {
+    let mut studio_desk = Desktop::new();
+    studio_desk.end_display();
+    studio_desk.unlock_keyring();
+    let studio_on =
+        studio_desk.run_headless(&["devices", "on", "--name", "studio.example", "--port", "0"]);
+    assert!(
+        studio_on.status.success(),
+        "{}",
+        String::from_utf8_lossy(&studio_on.stderr)
+    );
+    let studio_addr = String::from_utf8_lossy(&studio_on.stdout)
+        .split_whitespace()
+        .find(|w| w.starts_with("127.0.0.1:"))
+        .expect("studio listen address")
+        .to_owned();
+    let studio_pair = studio_desk.run_headless(&["devices", "pair", "--address", &studio_addr]);
+    assert!(studio_pair.status.success());
+    let studio_code = String::from_utf8_lossy(&studio_pair.stdout)
+        .split_whitespace()
+        .find(|w| w.starts_with("mia1-"))
+        .expect("studio pairing code")
+        .to_owned();
+
+    let mut lab_desk = Desktop::new();
+    lab_desk.end_display();
+    lab_desk.unlock_keyring();
+    let lab_on = lab_desk.run_headless(&["devices", "on", "--name", "lab.example", "--port", "0"]);
+    assert!(
+        lab_on.status.success(),
+        "{}",
+        String::from_utf8_lossy(&lab_on.stderr)
+    );
+    let lab_addr = String::from_utf8_lossy(&lab_on.stdout)
+        .split_whitespace()
+        .find(|w| w.starts_with("127.0.0.1:"))
+        .expect("lab listen address")
+        .to_owned();
+    let lab_pair = lab_desk.run_headless(&["devices", "pair", "--address", &lab_addr]);
+    assert!(lab_pair.status.success());
+    let lab_code = String::from_utf8_lossy(&lab_pair.stdout)
+        .split_whitespace()
+        .find(|w| w.starts_with("mia1-"))
+        .expect("lab pairing code")
+        .to_owned();
+
+    // Already-used client desktop with an existing local project.
+    let mut client_desk = Desktop::new();
+    client_desk.unlock_keyring();
+    let local_repo = client_desk.folder("local-repo");
+    let _client_mia = client_desk.start(&["--debug"]);
+    let mut tools = Tools::on(&client_desk, &["mcp"]);
+    tools.wait_for_window(&client_desk);
+
+    tools.clicks(r#"button "Add a project""#);
+    tools.fills(
+        r#"textbox "Path of the folder""#,
+        local_repo.to_str().unwrap(),
+    );
+    tools.clicks(r#"button "Add project""#);
+    tools.waits_for("local-repo");
+
+    // Pair first remote from header switcher on an already-used local install.
+    let device_file = client_desk.data().join("device.json");
+    tools.clicks(r#"button "This computer""#);
+    tools.clicks("Connect to another computer");
+    tools.fills(r#"textbox "Pairing code""#, &studio_code);
+    tools.clicks(r#"button "Connect""#);
+    client_desk.wait_until("saved studio target", |_| device_file.exists());
+    tools.wait_for_window(&client_desk);
+    tools.waits_for("studio.example");
+
+    // Pair a second remote from Settings -> Other computers while already on studio.example.
+    tools.clicks(r#"button "Settings""#);
+    tools.clicks(r#"tab "Other computers""#);
+    tools.waits_for("Environments");
+    tools.clicks(r#"button "Connect to another computer""#);
+    tools.fills(r#"textbox "Pairing code""#, &lab_code);
+    tools.clicks(r#"button "Connect""#);
+    tools.wait_for_window(&client_desk);
+    tools.waits_for("lab.example");
+
+    // Rename lab.example -> lab-prod in Settings -> Other computers without reconnecting.
+    tools.clicks(r#"button "Settings""#);
+    tools.clicks(r#"tab "Other computers""#);
+    tools.waits_for("lab.example");
+    tools.clicks(r#"button "lab.example, More""#);
+    tools.clicks("Rename");
+    tools.fills(r#"textbox "Environment name""#, "lab-prod");
+    tools.clicks(r#"button "Save""#);
+    tools.waits_for("lab-prod");
+    tools.clicks(r#"button "Leave the settings""#);
+
+    // Switch live between lab-prod -> studio.example -> This computer.
+    // studio.example restores its own remembered page (Settings -> Other computers), so switch
+    // back to This computer right from the Environments list.
+    tools.clicks(r#"button "lab-prod""#);
+    tools.clicks("studio.example");
+    tools.wait_for_window(&client_desk);
+    tools.waits_for("studio.example");
+    tools.waits_for("lab-prod");
+
+    tools.clicks(r#"button "Switch to This computer""#);
+    tools.wait_for_window(&client_desk);
+    tools.waits_for("local-repo");
+
+    // CLI `mia env` lists local and both remotes, and can switch / rename / remove.
+    let listed = client_desk.run_headless(&["env"]);
+    assert!(listed.status.success());
+    let listed_text = String::from_utf8_lossy(&listed.stdout);
+    assert!(listed_text.contains("* local"), "{listed_text}");
+    assert!(listed_text.contains("studio.example"), "{listed_text}");
+    assert!(listed_text.contains("lab-prod"), "{listed_text}");
+
+    let renamed = client_desk.run_headless(&["env", "rename", "lab-prod", "lab-stage"]);
+    assert!(renamed.status.success());
+    let used = client_desk.run_headless(&["env", "use", "lab-stage"]);
+    assert!(used.status.success());
+    let removed = client_desk.run_headless(&["env", "remove", "lab-stage"]);
+    assert!(removed.status.success());
+
+    let after = client_desk.run_headless(&["env"]);
+    let after_text = String::from_utf8_lossy(&after.stdout);
+    assert!(after_text.contains("* local"), "{after_text}");
+    assert!(!after_text.contains("lab-stage"), "{after_text}");
+    assert!(after_text.contains("studio.example"), "{after_text}");
+
+    assert!(
+        studio_desk
+            .run_headless(&["devices", "off"])
+            .status
+            .success()
+    );
+    assert!(lab_desk.run_headless(&["devices", "off"]).status.success());
+}
+
+#[test]
+fn switching_to_remote_keeps_a_busy_local_service_alive() {
+    let mut studio_desk = Desktop::new();
+    studio_desk.end_display();
+    studio_desk.unlock_keyring();
+    let studio_on =
+        studio_desk.run_headless(&["devices", "on", "--name", "studio.example", "--port", "0"]);
+    assert!(studio_on.status.success());
+    let studio_addr = String::from_utf8_lossy(&studio_on.stdout)
+        .split_whitespace()
+        .find(|w| w.starts_with("127.0.0.1:"))
+        .expect("studio listen address")
+        .to_owned();
+    let studio_pair = studio_desk.run_headless(&["devices", "pair", "--address", &studio_addr]);
+    assert!(studio_pair.status.success());
+    let studio_code = String::from_utf8_lossy(&studio_pair.stdout)
+        .split_whitespace()
+        .find(|w| w.starts_with("mia1-"))
+        .expect("studio pairing code")
+        .to_owned();
+
+    let mut client_desk = Desktop::new();
+    client_desk.unlock_keyring();
+    let mock = MockApi::start();
+    for (name, value) in Work::environment(&mock) {
+        client_desk.set(name, &value);
+    }
+    let made = client_desk.home().join("local-work-survived");
+    let make = json!({
+        "command": format!("touch {}", made.display()),
+        "description": "Make a file locally",
+    });
+    mock.agent.push(Answer::new().call("Bash", make));
+    mock.agent.push(Answer::new().text("Local work finished."));
+
+    let local_repo = client_desk.folder("busy-local-repo");
+    let mut client_mia = client_desk.start(&["--debug"]);
+    let mut tools = Tools::on(&client_desk, &["mcp"]);
+    tools.wait_for_window(&client_desk);
+
+    tools.clicks(r#"button "Add a project""#);
+    tools.fills(
+        r#"textbox "Path of the folder""#,
+        local_repo.to_str().unwrap(),
+    );
+    tools.clicks(r#"button "Add project""#);
+    tools.clicks(r#"button "Trust it""#);
+    tools.clicks(r#"button "busy-local-repo""#);
+    tools.waits_for(r#"textbox "What is to be done"#);
+    tools.fills(r#"textbox "What is to be done"#, "Run local task");
+    tools.does("browser_press", json!({"page": "mia", "key": "Enter"}));
+    tools.waits_for(r#"button "Allow this once""#);
+
+    // Pair and switch live to studio.example while the local session waits for approval.
+    let device_file = client_desk.data().join("device.json");
+    tools.clicks(r#"button "This computer""#);
+    tools.clicks("Connect to another computer");
+    tools.fills(r#"textbox "Pairing code""#, &studio_code);
+    tools.clicks(r#"button "Connect""#);
+    client_desk.wait_until("saved studio target", |_| device_file.exists());
+
+    // Local service must stay alive in the background with its session still waiting.
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert!(
+        client_desk.has_service(),
+        "switching to a remote must not stop a busy local service"
+    );
+    let state = tools.does("mia_state", json!({"at": "/sessions"}));
+    let sessions_text = state.to_string();
+    assert!(sessions_text.contains("Asking"), "{sessions_text}");
+
+    // Switch back to local and finish the waiting local session cleanly.
+    client_desk.close(&client_desk.sees_window());
+    let _ = client_mia.ends();
+    assert!(
+        client_desk
+            .run_headless(&["env", "use", "local"])
+            .status
+            .success()
+    );
+    let _reopened = client_desk.start(&["--debug"]);
+    tools.wait_for_window(&client_desk);
+    tools.waits_for(r#"button "Allow this once""#);
+    tools.clicks(r#"button "Allow this once""#);
+    tools.waits_for("Finished its turn");
+    tools.clicks("Run local task");
+    tools.waits_for("Local work finished.");
+    assert!(made.exists());
+
+    assert!(
+        studio_desk
+            .run_headless(&["devices", "off"])
+            .status
+            .success()
+    );
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -328,12 +573,14 @@ fn serve_remote_container() {
         }
     });
 
-    // Also allow the client container to request one fresh code minted for its local relay port.
+    // Also allow the client container to request fresh codes on demand.
     let relay_req = shared.join("want-relay-port");
     let relay_resp = shared.join("relay-code");
+    let gui_req = shared.join("want-gui-code");
+    let gui_resp = shared.join("gui-code");
 
     let setup = CrossContainerSetup {
-        service_ip,
+        service_ip: service_ip.clone(),
         tls_port: 7443,
         fingerprint,
         valid_code,
@@ -350,6 +597,7 @@ fn serve_remote_container() {
 
     let done = shared.join("done");
     let mut minted_relay = false;
+    let mut minted_gui = false;
     while !done.exists() {
         if !minted_relay && let Ok(port_text) = fs::read_to_string(&relay_req) {
             let addr = format!("127.0.0.1:{}", port_text.trim());
@@ -364,6 +612,20 @@ fn serve_remote_container() {
             fs::write(shared.join(".relay-code.tmp"), code).unwrap();
             fs::rename(shared.join(".relay-code.tmp"), &relay_resp).unwrap();
             minted_relay = true;
+        }
+        if !minted_gui && gui_req.exists() {
+            let addr = format!("{service_ip}:7443");
+            let out = service_desk.run_headless(&["devices", "pair", "--address", &addr]);
+            assert!(out.status.success());
+            let code = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .next()
+                .unwrap()
+                .trim()
+                .to_owned();
+            fs::write(shared.join(".gui-code.tmp"), code).unwrap();
+            fs::rename(shared.join(".gui-code.tmp"), &gui_resp).unwrap();
+            minted_gui = true;
         }
         if shared.join("check-requests").exists() && !shared.join("requests-count").exists() {
             let follow_ups = mock
@@ -688,7 +950,63 @@ fn verify_from_another_container() {
         );
     }
 
-    // 8. Too many failed attempts across containers -> TooManyAttempts throttle.
+    // 8. Already-used client container binds the remote container in the GUI and switches live
+    //    between local and remote environments without re-pairing.
+    {
+        fs::write(shared.join("want-gui-code"), "1").unwrap();
+        let gui_code_path = shared.join("gui-code");
+        while !gui_code_path.exists() {
+            assert!(Instant::now() < deadline, "timed out waiting for gui code");
+            thread::sleep(Duration::from_millis(50));
+        }
+        let gui_code = fs::read_to_string(&gui_code_path).unwrap();
+
+        let mut gui_desk = Desktop::new();
+        gui_desk.unlock_keyring();
+        let local_repo = gui_desk.folder("container-local-repo");
+        let _gui_window = gui_desk.start(&["--debug"]);
+        let mut gui_tools = Tools::on(&gui_desk, &["mcp"]);
+        gui_tools.wait_for_window(&gui_desk);
+
+        gui_tools.clicks(r#"button "Add a project""#);
+        gui_tools.fills(
+            r#"textbox "Path of the folder""#,
+            local_repo.to_str().unwrap(),
+        );
+        gui_tools.clicks(r#"button "Add project""#);
+        gui_tools.waits_for("container-local-repo");
+
+        // Pair remote container directly from the header environment switcher.
+        let gui_device_file = gui_desk.data().join("device.json");
+        gui_tools.clicks(r#"button "This computer""#);
+        gui_tools.clicks("Connect to another computer");
+        gui_tools.fills(r#"textbox "Pairing code""#, gui_code.trim());
+        gui_tools.clicks(r#"button "Connect""#);
+        gui_desk.wait_until("saved remote target", |_| gui_device_file.exists());
+        gui_tools.wait_for_window(&gui_desk);
+        gui_tools.waits_for("studio.example");
+        gui_tools.waits_for("tmp");
+
+        // Switch live back to This computer and verify local project stays intact.
+        gui_tools.clicks(r#"button "studio.example""#);
+        gui_tools.clicks("This computer");
+        gui_tools.wait_for_window(&gui_desk);
+        gui_tools.waits_for("container-local-repo");
+
+        // Switch live back to studio.example without re-pairing.
+        gui_tools.clicks(r#"button "This computer""#);
+        gui_tools.clicks("studio.example");
+        gui_tools.wait_for_window(&gui_desk);
+        gui_tools.waits_for("studio.example");
+        gui_tools.waits_for("tmp");
+
+        let env_list = gui_desk.run_headless(&["env"]);
+        assert!(env_list.status.success());
+        let env_text = String::from_utf8_lossy(&env_list.stdout);
+        assert!(env_text.contains("studio.example"), "{env_text}");
+    }
+
+    // 9. Too many failed attempts across containers -> TooManyAttempts throttle.
     {
         let wrong_secret_code = rewrite_code_field(
             &setup.valid_code,

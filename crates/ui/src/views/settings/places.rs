@@ -89,6 +89,11 @@ pub fn all(
             }
             Part::Devices => {
                 for (name, also) in [
+                    (l.environments(), l.to_find_environments()),
+                    (
+                        l.connect_to_another_computer(),
+                        l.to_find_connecting_environment(),
+                    ),
                     (l.allow_paired_devices(), l.to_find_allowing_devices()),
                     (l.pair_a_device(), l.to_find_pairing()),
                     (l.encryption_on_the_line(), l.to_find_encryption()),

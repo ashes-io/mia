@@ -8,6 +8,7 @@ mod automations;
 mod bot_items;
 mod browser;
 mod changes;
+pub mod connect;
 mod files;
 mod inbox;
 mod items;

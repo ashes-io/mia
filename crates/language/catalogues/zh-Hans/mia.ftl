@@ -23,7 +23,10 @@ usage =
            mia [OPTIONS] devices     查看或更改其他电脑的访问（on、off、pair、turn-away）
            mia [OPTIONS] connect CODE [--name NAME]
                                      与另一台电脑上的Mia配对
-           mia [OPTIONS] disconnect  忘记已配对的电脑，改在本机工作
+           mia [OPTIONS] disconnect [--all | NAME]
+                                     移除已配对的电脑，改在本机工作
+           mia [OPTIONS] env [use|rename|remove]
+                                     查看或切换本机与已配对的远程环境
            mia [OPTIONS] mcp         供MCP客户端查看和操作以--debug运行的Mia
            mia --version
 

@@ -21,7 +21,10 @@ usage =
              mia [OPTIONS] devices     ほかのコンピューターからの接続を確認・変更する（on、off、pair、turn-away）
              mia [OPTIONS] connect CODE [--name NAME]
                                        このコンピューターを別のコンピューターのMiaとペアリングする
-             mia [OPTIONS] disconnect  ペアリングを解除し、このコンピューターで作業する
+             mia [OPTIONS] disconnect [--all | NAME]
+                                       ペアリング済みの接続を削除し、このコンピューターで作業する
+             mia [OPTIONS] env [use|rename|remove]
+                                       このコンピューターとペアリング済み環境の一覧表示・切り替え
              mia [OPTIONS] mcp         --debugで動くMiaをMCPクライアントに見せ、操作させる
              mia --version
 

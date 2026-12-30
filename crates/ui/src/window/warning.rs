@@ -7,7 +7,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::Command;
+use mia_domain::{Command, EnvironmentTarget};
 
 use super::desk::Desk;
 use crate::{
@@ -54,12 +54,23 @@ pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>
                 } else {
                     l.remote_reconnecting(&line.service_name)
                 };
-                (words.into(), None, None)
+                let local = button("work-here", l.work_on_this_computer())
+                    .flex_none()
+                    .on_click(move |_, _, cx| {
+                        host_for_local
+                            .switch_environment(EnvironmentTarget::Local, cx)
+                            .detach();
+                    });
+                (words.into(), None, Some(local))
             }
             (Some(line), Some(Away::Again)) => {
                 let local = button("work-here", l.work_on_this_computer())
                     .flex_none()
-                    .on_click(move |_, _, cx| host_for_local.disconnect_device(cx).detach());
+                    .on_click(move |_, _, cx| {
+                        host_for_local
+                            .switch_environment(EnvironmentTarget::Local, cx)
+                            .detach();
+                    });
                 (
                     l.remote_lost(&line.service_name, l.service_stops_again())
                         .into(),
@@ -70,7 +81,11 @@ pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>
             (Some(line), Some(Away::Lost(reason))) => {
                 let local = button("work-here", l.work_on_this_computer())
                     .flex_none()
-                    .on_click(move |_, _, cx| host_for_local.disconnect_device(cx).detach());
+                    .on_click(move |_, _, cx| {
+                        host_for_local
+                            .switch_environment(EnvironmentTarget::Local, cx)
+                            .detach();
+                    });
                 (
                     l.remote_lost(&line.service_name, reason).into(),
                     Some(try_again(desk, l)),

@@ -1,4 +1,4 @@
-//! Operating remote access from a terminal, and keeping the paired target on a client computer.
+//! Operating remote access from a terminal, and keeping paired environments on a client computer.
 
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt as _;
@@ -8,35 +8,83 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use mia_domain::{RemoteChange, RemoteStatus, RemoteTls};
-use mia_keyring::{Keyring as _, Place, SystemKeyring};
-use mia_link::{Build, Called, End, StoredTarget, pair_device};
+use mia_domain::{
+    ClientEnvironments, DeviceId, EnvironmentTarget, RemoteChange, RemoteStatus, RemoteTls,
+};
+use mia_keyring::{Keyring, Place, SystemKeyring};
+use mia_link::{Build, Called, StoredTarget, pair_device};
 use mia_service::{Call, Desktop, Mia, Reaction, Wish};
+use serde::{Deserialize, Serialize};
 
 use crate::{complaint::Complaint, reach};
 
 const DEVICE_FILE: &str = "device.json";
 
+/// All paired remote environments remembered by this client computer, plus whichever environment
+/// (this computer or one of `remotes`) is currently active.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvironmentRegistry {
+    #[serde(default)]
+    pub active: EnvironmentTarget,
+    #[serde(default)]
+    pub remotes: Vec<StoredTarget>,
+}
+
+impl EnvironmentRegistry {
+    pub fn active_target(&self) -> Option<&StoredTarget> {
+        let EnvironmentTarget::Remote(id) = self.active else {
+            return None;
+        };
+        self.remotes.iter().find(|r| r.device_id == id)
+    }
+
+    pub fn to_client(&self) -> ClientEnvironments {
+        ClientEnvironments {
+            active: self.active,
+            remotes: self.remotes.iter().map(StoredTarget::line).collect(),
+        }
+    }
+
+    fn sanitize(&mut self) {
+        if let EnvironmentTarget::Remote(id) = self.active
+            && !self.remotes.iter().any(|r| r.device_id == id)
+        {
+            self.active = EnvironmentTarget::Local;
+        }
+    }
+}
+
 pub fn target_path(data: &Path) -> PathBuf {
     data.join(DEVICE_FILE)
 }
 
-pub fn load_target(data: &Path) -> io::Result<Option<StoredTarget>> {
+pub fn load_registry(data: &Path) -> io::Result<EnvironmentRegistry> {
     let path = target_path(data);
-    match fs::read(&path) {
-        Ok(bytes) => {
-            let target = serde_json::from_slice(&bytes)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-            Ok(Some(target))
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return Ok(EnvironmentRegistry::default());
         }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err),
-    }
+        Err(err) => return Err(err),
+    };
+    let mut reg: EnvironmentRegistry = serde_json::from_slice(&bytes)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    reg.sanitize();
+    Ok(reg)
 }
 
-pub fn save_target(data: &Path, target: &StoredTarget) -> io::Result<()> {
+pub fn save_registry(data: &Path, registry: &EnvironmentRegistry) -> io::Result<()> {
+    let mut clean = registry.clone();
+    clean.sanitize();
+    if clean.remotes.is_empty() && clean.active == EnvironmentTarget::Local {
+        return match fs::remove_file(target_path(data)) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err),
+        };
+    }
     mia_store::create_folder(data)?;
-    let bytes = serde_json::to_vec_pretty(target)
+    let bytes = serde_json::to_vec_pretty(&clean)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let tmp = data.join(".device.json.tmp");
     let mut options = OpenOptions::new();
@@ -50,16 +98,101 @@ pub fn save_target(data: &Path, target: &StoredTarget) -> io::Result<()> {
     fs::rename(&tmp, target_path(data))
 }
 
-pub fn remove_target(data: &Path) -> io::Result<()> {
-    if let Ok(Some(target)) = load_target(data) {
-        let place = Place::device_key(target.device_id, &target.service_name);
-        let _ = SystemKeyring.delete(&place);
+pub fn load_active_target(data: &Path) -> io::Result<Option<StoredTarget>> {
+    Ok(load_registry(data)?.active_target().cloned())
+}
+
+/// Adds a newly paired remote, replacing any prior entry for the same device or `(address,
+/// fingerprint)` (deleting the superseded keyring key), and marks it active.
+pub fn add_and_activate(
+    data: &Path,
+    target: StoredTarget,
+    keyring: &dyn Keyring,
+) -> io::Result<EnvironmentRegistry> {
+    let mut reg = load_registry(data)?;
+    let mut superseded = Vec::new();
+    reg.remotes.retain(|existing| {
+        let same = existing.device_id == target.device_id
+            || (existing.address == target.address && existing.fingerprint == target.fingerprint);
+        if same && existing.device_id != target.device_id {
+            superseded.push((existing.device_id, existing.service_name.clone()));
+        }
+        !same
+    });
+    for (old_id, old_name) in superseded {
+        let _ = keyring.delete(&Place::device_key(old_id, &old_name));
     }
-    match fs::remove_file(target_path(data)) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(err),
+    reg.active = EnvironmentTarget::Remote(target.device_id);
+    reg.remotes.push(target);
+    save_registry(data, &reg)?;
+    Ok(reg)
+}
+
+pub fn set_active(data: &Path, target: EnvironmentTarget) -> io::Result<EnvironmentRegistry> {
+    let mut reg = load_registry(data)?;
+    if let EnvironmentTarget::Remote(id) = target
+        && !reg.remotes.iter().any(|r| r.device_id == id)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("no saved environment with id {id}"),
+        ));
     }
+    reg.active = target;
+    save_registry(data, &reg)?;
+    Ok(reg)
+}
+
+pub fn rename_remote(data: &Path, id: DeviceId, new_name: &str) -> io::Result<EnvironmentRegistry> {
+    let trimmed = new_name.trim();
+    if trimmed.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "environment name cannot be empty",
+        ));
+    }
+    let mut reg = load_registry(data)?;
+    let Some(entry) = reg.remotes.iter_mut().find(|r| r.device_id == id) else {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("no saved environment with id {id}"),
+        ));
+    };
+    entry.service_name = trimmed.to_owned();
+    save_registry(data, &reg)?;
+    Ok(reg)
+}
+
+/// Removes `id`, deletes its device key from `keyring`, and falls back to `Local` if it was
+/// active. Returns the updated registry and whether the removed remote was active.
+pub fn remove_remote(
+    data: &Path,
+    id: DeviceId,
+    keyring: &dyn Keyring,
+) -> io::Result<(EnvironmentRegistry, bool)> {
+    let mut reg = load_registry(data)?;
+    let Some(pos) = reg.remotes.iter().position(|r| r.device_id == id) else {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("no saved environment with id {id}"),
+        ));
+    };
+    let removed = reg.remotes.remove(pos);
+    let _ = keyring.delete(&Place::device_key(removed.device_id, &removed.service_name));
+    let was_active = reg.active == EnvironmentTarget::Remote(id);
+    if was_active {
+        reg.active = EnvironmentTarget::Local;
+    }
+    save_registry(data, &reg)?;
+    Ok((reg, was_active))
+}
+
+pub fn remove_all_remotes(data: &Path, keyring: &dyn Keyring) -> io::Result<()> {
+    let reg = load_registry(data)?;
+    for remote in &reg.remotes {
+        let _ = keyring.delete(&Place::device_key(remote.device_id, &remote.service_name));
+    }
+    save_registry(data, &EnvironmentRegistry::default())
 }
 
 /// Runs `mia devices ...` from a terminal without needing a display.
@@ -115,17 +248,118 @@ pub fn connect(mia: &Mia, args: &[&str]) -> Result<(), Complaint> {
     let build = Build::of_this_program()?;
     let (target, _caller) = pair_device(code, &device_name, &SystemKeyring, &build)
         .map_err(|e| Complaint::other(e.to_string()))?;
-    save_target(&mia.data, &target)?;
-    let _ = mia_link::end(&mia.run, End::WhenIdle);
-    println!("connected to {} ({})", target.service_name, target.address);
+    let (service_name, address) = (target.service_name.clone(), target.address.clone());
+    add_and_activate(&mia.data, target, &SystemKeyring)?;
+    println!("connected to {service_name} ({address})");
     Ok(())
 }
 
-/// Runs `mia disconnect` on a client computer.
-pub fn disconnect(mia: &Mia) -> Result<(), Complaint> {
-    remove_target(&mia.data)?;
-    println!("disconnected");
-    Ok(())
+/// Runs `mia disconnect [--all | <NAME|ID>]` on a client computer.
+pub fn disconnect(mia: &Mia, args: &[&str]) -> Result<(), Complaint> {
+    match args {
+        [] => {
+            let reg = load_registry(&mia.data)?;
+            match reg.active {
+                EnvironmentTarget::Local => println!("already on this computer"),
+                EnvironmentTarget::Remote(id) => {
+                    remove_remote(&mia.data, id, &SystemKeyring)?;
+                    println!("disconnected");
+                }
+            }
+            Ok(())
+        }
+        ["--all"] => {
+            remove_all_remotes(&mia.data, &SystemKeyring)?;
+            println!("disconnected");
+            Ok(())
+        }
+        [who] if !who.starts_with('-') => {
+            let reg = load_registry(&mia.data)?;
+            let target = resolve_remote(&reg, who)?;
+            remove_remote(&mia.data, target.device_id, &SystemKeyring)?;
+            println!("removed {} ({})", target.service_name, target.address);
+            Ok(())
+        }
+        _ => Err(Complaint::other(
+            mia_language::Language::of_system().usage(),
+        )),
+    }
+}
+
+/// Runs `mia env [use <local|NAME|ID> | rename <NAME|ID> <NEW> | remove <NAME|ID>]`.
+pub fn env_command(mia: &Mia, args: &[&str]) -> Result<(), Complaint> {
+    match args {
+        [] => {
+            let reg = load_registry(&mia.data)?;
+            let local_mark = if reg.active == EnvironmentTarget::Local {
+                "*"
+            } else {
+                " "
+            };
+            println!("{local_mark} local  This computer");
+            for remote in &reg.remotes {
+                let mark = if reg.active == EnvironmentTarget::Remote(remote.device_id) {
+                    "*"
+                } else {
+                    " "
+                };
+                println!(
+                    "{mark} {}  {}  {}",
+                    remote.device_id, remote.service_name, remote.address
+                );
+            }
+            Ok(())
+        }
+        ["use", target] => {
+            if *target == "local" {
+                set_active(&mia.data, EnvironmentTarget::Local)?;
+                println!("active: local");
+                return Ok(());
+            }
+            let reg = load_registry(&mia.data)?;
+            let remote = resolve_remote(&reg, target)?;
+            set_active(&mia.data, EnvironmentTarget::Remote(remote.device_id))?;
+            println!("active: {} ({})", remote.service_name, remote.address);
+            Ok(())
+        }
+        ["rename", who, new_name] => {
+            let reg = load_registry(&mia.data)?;
+            let remote = resolve_remote(&reg, who)?;
+            rename_remote(&mia.data, remote.device_id, new_name)?;
+            println!("renamed {} -> {}", remote.service_name, new_name.trim());
+            Ok(())
+        }
+        ["remove", who] => {
+            let reg = load_registry(&mia.data)?;
+            let remote = resolve_remote(&reg, who)?;
+            remove_remote(&mia.data, remote.device_id, &SystemKeyring)?;
+            println!("removed {} ({})", remote.service_name, remote.address);
+            Ok(())
+        }
+        _ => Err(Complaint::other(
+            mia_language::Language::of_system().usage(),
+        )),
+    }
+}
+
+fn resolve_remote<'a>(
+    reg: &'a EnvironmentRegistry,
+    who: &str,
+) -> Result<&'a StoredTarget, Complaint> {
+    let matches: Vec<_> = reg
+        .remotes
+        .iter()
+        .filter(|r| r.device_id.to_string() == who || r.service_name == who)
+        .collect();
+    match &matches[..] {
+        [] => Err(Complaint::other(format!(
+            "no saved environment named {who}"
+        ))),
+        [one] => Ok(*one),
+        _ => Err(Complaint::other(format!(
+            "more than one environment is named {who}; give its identifier instead"
+        ))),
+    }
 }
 
 fn turn_on(mia: &Mia, args: &[&str]) -> Result<(), Complaint> {
@@ -305,4 +539,151 @@ pub fn default_device_name() -> String {
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Mia".into())
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use mia_domain::Secret;
+    use mia_keyring::MemoryKeyring;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn target(seed: u128, name: &str, address: &str, fp: Option<&str>) -> StoredTarget {
+        StoredTarget {
+            device_id: Uuid::from_u128(seed).into(),
+            device_name: "Laptop".into(),
+            service_name: name.into(),
+            address: address.into(),
+            fingerprint: fp.map(str::to_owned),
+            data_folder: None,
+        }
+    }
+
+    #[test]
+    fn registry_adds_deduplicates_switches_renames_and_cleans_keyring_on_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        let keyring = MemoryKeyring::new();
+
+        let studio1 = target(10, "studio", "10.0.0.1:7443", Some("fp-studio"));
+        keyring
+            .store(
+                &Place::device_key(studio1.device_id, &studio1.service_name),
+                &Secret::new("key-10"),
+            )
+            .unwrap();
+        let reg = add_and_activate(dir.path(), studio1.clone(), &keyring).unwrap();
+        assert_eq!(reg.active, EnvironmentTarget::Remote(studio1.device_id));
+        assert_eq!(reg.remotes.len(), 1);
+        #[cfg(unix)]
+        {
+            let mode = fs::metadata(target_path(dir.path()))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        // Adding a second distinct remote keeps both and activates the new one.
+        let prod = target(20, "prod", "10.0.0.2:7443", Some("fp-prod"));
+        keyring
+            .store(
+                &Place::device_key(prod.device_id, &prod.service_name),
+                &Secret::new("key-20"),
+            )
+            .unwrap();
+        let reg = add_and_activate(dir.path(), prod.clone(), &keyring).unwrap();
+        assert_eq!(reg.active, EnvironmentTarget::Remote(prod.device_id));
+        assert_eq!(reg.remotes.len(), 2);
+
+        // Re-pairing the same (address, fingerprint) replaces the old entry and deletes its key.
+        let studio2 = target(11, "studio", "10.0.0.1:7443", Some("fp-studio"));
+        keyring
+            .store(
+                &Place::device_key(studio2.device_id, &studio2.service_name),
+                &Secret::new("key-11"),
+            )
+            .unwrap();
+        let reg = add_and_activate(dir.path(), studio2.clone(), &keyring).unwrap();
+        assert_eq!(reg.active, EnvironmentTarget::Remote(studio2.device_id));
+        assert_eq!(reg.remotes.len(), 2);
+        assert!(
+            keyring
+                .find(&Place::device_key(studio1.device_id, "studio"))
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            keyring
+                .find(&Place::device_key(studio2.device_id, "studio"))
+                .unwrap()
+                .is_some()
+        );
+
+        // Switching to Local keeps saved remotes intact.
+        let reg = set_active(dir.path(), EnvironmentTarget::Local).unwrap();
+        assert_eq!(reg.active, EnvironmentTarget::Local);
+        assert_eq!(reg.remotes.len(), 2);
+        assert_eq!(load_active_target(dir.path()).unwrap(), None);
+
+        // Renaming preserves keyring lookup (owner keys strictly on device_id).
+        let reg = rename_remote(dir.path(), studio2.device_id, "  home-studio  ").unwrap();
+        assert_eq!(
+            reg.remotes
+                .iter()
+                .find(|r| r.device_id == studio2.device_id)
+                .unwrap()
+                .service_name,
+            "home-studio"
+        );
+        assert!(
+            keyring
+                .find(&Place::device_key(studio2.device_id, "home-studio"))
+                .unwrap()
+                .is_some()
+        );
+        assert!(rename_remote(dir.path(), studio2.device_id, "   ").is_err());
+
+        // Switching to prod and removing inactive studio keeps prod active.
+        set_active(dir.path(), EnvironmentTarget::Remote(prod.device_id)).unwrap();
+        let (reg, was_active) = remove_remote(dir.path(), studio2.device_id, &keyring).unwrap();
+        assert!(!was_active);
+        assert_eq!(reg.active, EnvironmentTarget::Remote(prod.device_id));
+        assert!(
+            keyring
+                .find(&Place::device_key(studio2.device_id, "home-studio"))
+                .unwrap()
+                .is_none()
+        );
+
+        // Removing the last (and active) remote falls back to Local and deletes device.json.
+        let (reg, was_active) = remove_remote(dir.path(), prod.device_id, &keyring).unwrap();
+        assert!(was_active);
+        assert_eq!(reg.active, EnvironmentTarget::Local);
+        assert!(reg.remotes.is_empty());
+        assert!(!target_path(dir.path()).exists());
+    }
+
+    #[test]
+    fn dangling_active_remote_id_sanitizes_back_to_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = DeviceId::from(Uuid::from_u128(999));
+        let broken = EnvironmentRegistry {
+            active: EnvironmentTarget::Remote(missing),
+            remotes: vec![target(1, "studio", "10.0.0.1:7443", None)],
+        };
+        fs::write(
+            target_path(dir.path()),
+            serde_json::to_vec_pretty(&broken).unwrap(),
+        )
+        .unwrap();
+
+        let loaded = load_registry(dir.path()).unwrap();
+        assert_eq!(loaded.active, EnvironmentTarget::Local);
+        assert_eq!(loaded.remotes.len(), 1);
+    }
 }

@@ -9,10 +9,11 @@ use std::{
 use gpui_kit::{App, Task, WeakEntity};
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, FolderListing,
-    Installation, KeptWorkflow, Loss, MemoryFilter, MemoryHit, MemoryQuery, MemoryRecord,
-    ModelSpec, Obstacle, Picture, PictureId, Profile, ProjectId, Refused, RemoteChange, RemoteLine,
-    RemoteStatus, Review, Run, Secret, SessionId, SessionInstructions, Space, Written,
+    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, ClientEnvironments, Command,
+    DeviceId, EnvironmentTarget, FolderListing, Installation, KeptWorkflow, Loss, MemoryFilter,
+    MemoryHit, MemoryQuery, MemoryRecord, ModelSpec, Obstacle, Picture, PictureId, Profile,
+    ProjectId, Refused, RemoteChange, RemoteLine, RemoteStatus, Review, Run, Secret, SessionId,
+    SessionInstructions, Space, Written,
 };
 use mia_models::{Draft, Helper};
 
@@ -106,6 +107,23 @@ pub trait Host: 'static {
         None
     }
 
+    /// All environments known to this client (this computer plus paired remotes) and which one is
+    /// currently active.
+    fn environments(&self) -> ClientEnvironments {
+        match self.remote_line() {
+            Some(line) => ClientEnvironments {
+                active: EnvironmentTarget::Remote(line.device_id),
+                remotes: vec![line],
+            },
+            None => ClientEnvironments::default(),
+        }
+    }
+
+    /// Default name suggested for this client computer when pairing with another service.
+    fn default_device_name(&self) -> String {
+        "Laptop".into()
+    }
+
     /// How many things from the user wait for a lost connection to come back.
     fn waiting_to_send(&self) -> usize {
         0
@@ -135,8 +153,28 @@ pub trait Host: 'static {
         Task::ready(Err("not supported here".into()))
     }
 
-    /// Forgets the paired service on this computer and goes back to working locally.
-    fn disconnect_device(&self, _cx: &mut App) -> Task<Result<(), Refused>> {
+    /// Switches the active window live to `target` without restarting or stopping background work.
+    fn switch_environment(
+        &self,
+        _target: EnvironmentTarget,
+        _cx: &mut App,
+    ) -> Task<Result<(), Refused>> {
+        Task::ready(Ok(()))
+    }
+
+    /// Renames a saved remote environment locally on this client.
+    fn rename_environment(
+        &self,
+        _device: DeviceId,
+        _name: String,
+        _cx: &mut App,
+    ) -> Task<Result<(), Refused>> {
+        Task::ready(Ok(()))
+    }
+
+    /// Removes a saved remote environment and deletes its key from the keyring. If it is active,
+    /// switches back to this computer.
+    fn forget_environment(&self, _device: DeviceId, _cx: &mut App) -> Task<Result<(), Refused>> {
         Task::ready(Ok(()))
     }
 

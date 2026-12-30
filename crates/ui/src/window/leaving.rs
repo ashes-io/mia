@@ -59,7 +59,7 @@ pub fn quit(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
         let state = desk.read(cx);
         (state.workbench().clone(), state.host().clone(), state.now())
     };
-    if workbench.under_way(now).at_work.is_empty() {
+    if !host.is_here() || workbench.under_way(now).at_work.is_empty() {
         return host.quit(cx);
     }
     window.close_all_dialogs(cx);

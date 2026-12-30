@@ -1,0 +1,224 @@
+//! Pairing remote computers from anywhere in the GUI and switching live between environments.
+
+use std::sync::Arc;
+
+use gpui_kit::{AppContext as _, Role, TestAppContext};
+use mia_domain::{DataError, EnvironmentTarget, RemoteLine, Trouble, Workbench};
+use mia_ui::{Away, Language};
+use uuid::Uuid;
+
+use crate::{
+    sample::{self, Backstage},
+    user::User,
+};
+
+fn remote(seed: u128, name: &str, address: &str) -> RemoteLine {
+    RemoteLine {
+        device_id: Uuid::from_u128(seed).into(),
+        service_name: name.into(),
+        address: address.into(),
+    }
+}
+
+#[gpui_kit::test]
+async fn already_used_local_install_binds_remote_from_header_switcher_and_switches_environments(
+    cx: &mut TestAppContext,
+) {
+    let mut user = User::of(sample::workbench(Language::EN), cx).await;
+    let studio = remote(101, "studio.example", "198.51.100.10:7443");
+    let prod = remote(102, "prod.example", "198.51.100.20:7443");
+    user.backstage
+        .pairing_codes
+        .borrow_mut()
+        .insert("mia1-studio".into(), studio.clone());
+    user.backstage
+        .pairing_codes
+        .borrow_mut()
+        .insert("mia1-prod".into(), prod.clone());
+
+    // Header switcher is visible even on an already-used local install.
+    assert!(user.sees("This computer"));
+    user.click("This computer");
+    user.choose("Connect to another computer");
+
+    // Invalid code stays in dialog and shows inline alert.
+    user.fill("Pairing code", "mia1-invalid");
+    user.click("Connect");
+    assert_eq!(
+        user.names(Role::Alert),
+        ["the pairing code was rejected, expired, or used already"]
+    );
+
+    // Valid code pairs, closes dialog, and activates studio.example.
+    user.fill("Pairing code", "mia1-studio");
+    user.click("Connect");
+    assert_eq!(user.backstage.remote_line.borrow().as_ref(), Some(&studio));
+    assert_eq!(
+        *user.backstage.switched_to.borrow(),
+        [EnvironmentTarget::Remote(studio.device_id)]
+    );
+
+    // Open Settings -> Other computers and manage multiple environments.
+    user.click("Settings");
+    user.click("Other computers");
+    assert!(user.everything().contains("Environments"));
+    assert!(user.everything().contains("studio.example"));
+    assert!(user.everything().contains("198.51.100.10:7443"));
+
+    // Pair a second remote while already connected to studio.example.
+    user.click("Connect to another computer");
+    user.fill("Pairing code", "mia1-prod");
+    user.click("Connect");
+    assert_eq!(user.backstage.remote_line.borrow().as_ref(), Some(&prod));
+    assert_eq!(user.backstage.saved_remotes.borrow().len(), 2);
+
+    // Leave settings and switch back to This computer from the header switcher.
+    user.click("Leave the settings");
+    user.show(Ok(sample::workbench(Language::EN)));
+    user.click("prod.example");
+    user.choose("This computer");
+    assert!(user.backstage.remote_line.borrow().is_none());
+    assert_eq!(
+        user.backstage.switched_to.borrow().last().copied(),
+        Some(EnvironmentTarget::Local)
+    );
+    assert_eq!(
+        user.backstage.saved_remotes.borrow().len(),
+        2,
+        "switching to local must keep saved remotes"
+    );
+
+    // Command palette lists inactive environments and connect action.
+    user.press("ctrl-k");
+    user.type_in("Switch to studio.example");
+    user.press("enter");
+    assert_eq!(
+        user.backstage.switched_to.borrow().last().copied(),
+        Some(EnvironmentTarget::Remote(studio.device_id))
+    );
+}
+
+#[gpui_kit::test]
+async fn settings_renames_and_removes_saved_environments_with_confirmation(
+    cx: &mut TestAppContext,
+) {
+    let studio = remote(201, "studio.example", "198.51.100.10:7443");
+    let prod = remote(202, "prod.example", "198.51.100.20:7443");
+    let backstage = Backstage::default();
+    backstage
+        .saved_remotes
+        .borrow_mut()
+        .extend([studio.clone(), prod.clone()]);
+    let mut user = User::with(Ok(Arc::new(sample::workbench(Language::EN))), backstage, cx).await;
+
+    user.click("Settings");
+    user.click("Other computers");
+    assert!(user.everything().contains("studio.example"));
+    assert!(user.everything().contains("prod.example"));
+
+    // Rename studio.example via its row menu.
+    user.click("studio.example, More");
+    user.choose("Rename");
+    user.fill("Environment name", "home-studio");
+    user.click("Save");
+    assert_eq!(
+        *user.backstage.renamed_envs.borrow(),
+        [(studio.device_id, "home-studio".into())]
+    );
+    user.show(Ok(sample::workbench(Language::EN)));
+    assert!(user.everything().contains("home-studio"));
+
+    // Remove prod.example via its row menu (asks once before forgetting).
+    user.click("prod.example, More");
+    user.choose("Remove");
+    assert!(user.everything().contains("Remove prod.example?"));
+    user.click("Remove");
+    assert_eq!(*user.backstage.forgotten_envs.borrow(), [prod.device_id]);
+    assert_eq!(user.backstage.saved_remotes.borrow().len(), 1);
+}
+
+#[gpui_kit::test]
+async fn unreachable_remote_and_trouble_screen_switch_to_local_without_forgetting_remote(
+    cx: &mut TestAppContext,
+) {
+    let studio = remote(301, "studio.example", "198.51.100.10:7443");
+    let backstage = Backstage::default();
+    backstage.saved_remotes.borrow_mut().push(studio.clone());
+    backstage.remote_line.replace(Some(studio.clone()));
+    let mut user = User::with(Ok(Arc::new(Workbench::default())), backstage, cx).await;
+
+    // While reconnecting, user can still switch back to local in one click without losing pairing.
+    user.miss_service(Some(Away::Returning));
+    assert!(user.sees("Work on this computer"));
+    user.click("Work on this computer");
+    assert_eq!(
+        *user.backstage.switched_to.borrow(),
+        [EnvironmentTarget::Local]
+    );
+    assert!(user.backstage.forgotten_envs.borrow().is_empty());
+    assert_eq!(user.backstage.saved_remotes.borrow().len(), 1);
+
+    // Fatal remote error also switches cleanly without forgetting.
+    user.backstage.remote_line.replace(Some(studio.clone()));
+    user.miss_service(Some(Away::Lost("version mismatch".into())));
+    user.click("Work on this computer");
+    assert_eq!(
+        user.backstage.switched_to.borrow().last().copied(),
+        Some(EnvironmentTarget::Local)
+    );
+    assert!(user.backstage.forgotten_envs.borrow().is_empty());
+
+    // Even a remote Trouble screen offers switching back to this computer.
+    user.backstage.remote_line.replace(Some(studio));
+    user.show(Err(Trouble {
+        cause: DataError::Unreachable("disk full".into()),
+        folder: "/srv/mia".into(),
+    }));
+    assert!(user.sees("Work on this computer"));
+    user.click("Work on this computer");
+    assert_eq!(
+        user.backstage.switched_to.borrow().last().copied(),
+        Some(EnvironmentTarget::Local)
+    );
+}
+
+#[gpui_kit::test]
+async fn main_window_reconnect_flushes_old_memory_closes_dialogs_and_swaps_workbench(
+    cx: &mut TestAppContext,
+) {
+    let mut user = User::of(sample::workbench(Language::EN), cx).await;
+    // Open a dialog before reconnecting to confirm reconnect dismisses it cleanly.
+    user.click("This computer");
+    user.choose("Connect to another computer");
+    assert!(user.sees("Pairing code"));
+
+    let studio = remote(401, "studio.example", "198.51.100.10:7443");
+    let next_host = Backstage::default();
+    next_host.saved_remotes.borrow_mut().push(studio.clone());
+    next_host.remote_line.replace(Some(studio));
+    let mut remote_wb = Workbench::default();
+    remote_wb.projects.push(mia_domain::Project {
+        id: sample::id(77),
+        name: "remote-only-repo".into(),
+        path: "/srv/remote-only-repo".into(),
+        trusted: true,
+        lasting_logins: false,
+        leftovers: Vec::new(),
+    });
+
+    let window_entity = user.window.clone();
+    let handle = user.handle;
+    user.cx
+        .update_window(handle, |_, window, cx| {
+            window_entity.update(cx, |win, cx| {
+                let _ = win.flush_memory(cx);
+                win.reconnect(Ok(Arc::new(remote_wb)), next_host, window, cx);
+            });
+        })
+        .unwrap();
+    user.cx.run_until_parked();
+
+    assert!(!user.sees("Pairing code"));
+    assert!(user.everything().contains("studio.example"));
+    assert!(user.everything().contains("remote-only-repo"));
+}

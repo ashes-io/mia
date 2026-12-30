@@ -9,6 +9,7 @@ mod browser;
 mod changes;
 mod composer;
 mod conversation;
+mod environments;
 mod forms;
 mod inbox;
 mod items;

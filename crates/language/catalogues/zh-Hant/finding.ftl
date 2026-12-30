@@ -73,5 +73,7 @@ to-find-allowing-devices = remote other computer device allow switch 遠端 其�
 to-find-pairing = pair pairing code connect device 配對 配對碼 連線 裝置
 to-find-encryption = tls certificate tunnel 憑證 加密 通道
 to-find-paired-devices = devices turn away revoke 已配對 裝置 撤回
+to-find-environments = environment switch remote local computer connect 環境 切換 遠端 本機 電腦 連線
+to-find-connecting-environment = connect pair remote computer environment bind add 連線 配對 綁定 遠端 電腦 環境 新增
 to-find-bot-templates = bot templates role duty agent model effort identity 角色 模板 職責 模型 強度 指令
 to-find-adding-a-template = add new custom template role duty 新建 新增 自訂 角色 模板 職責

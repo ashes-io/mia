@@ -100,6 +100,11 @@ pub struct Backstage {
     pub uploaded_files: Rc<RefCell<Vec<UploadedFile>>>,
     pub remote: Rc<RefCell<RemoteStatus>>,
     pub remote_line: Rc<RefCell<Option<RemoteLine>>>,
+    pub saved_remotes: Rc<RefCell<Vec<RemoteLine>>>,
+    pub pairing_codes: Rc<RefCell<HashMap<String, RemoteLine>>>,
+    pub switched_to: Rc<RefCell<Vec<EnvironmentTarget>>>,
+    pub renamed_envs: Rc<RefCell<Vec<(DeviceId, String)>>>,
+    pub forgotten_envs: Rc<RefCell<Vec<DeviceId>>>,
     pub clock_offset: Rc<Cell<jiff::SignedDuration>>,
     pub waiting: Rc<Cell<usize>>,
     pub remote_folders: Rc<RefCell<HashMap<PathBuf, Vec<FolderEntry>>>>,
@@ -157,6 +162,11 @@ impl Default for Backstage {
                 devices: Vec::new(),
             })),
             remote_line: Rc::default(),
+            saved_remotes: Rc::default(),
+            pairing_codes: Rc::default(),
+            switched_to: Rc::default(),
+            renamed_envs: Rc::default(),
+            forgotten_envs: Rc::default(),
             clock_offset: Rc::default(),
             waiting: Rc::default(),
             remote_folders: Rc::default(),
@@ -512,6 +522,23 @@ impl Host for Backstage {
         self.remote_line.borrow().clone()
     }
 
+    fn environments(&self) -> ClientEnvironments {
+        let mut remotes = self.saved_remotes.borrow().clone();
+        if let Some(line) = self.remote_line.borrow().clone() {
+            if !remotes.iter().any(|r| r.device_id == line.device_id) {
+                remotes.push(line.clone());
+            }
+            return ClientEnvironments {
+                active: EnvironmentTarget::Remote(line.device_id),
+                remotes,
+            };
+        }
+        ClientEnvironments {
+            active: EnvironmentTarget::Local,
+            remotes,
+        }
+    }
+
     fn waiting_to_send(&self) -> usize {
         self.waiting.get()
     }
@@ -576,14 +603,23 @@ impl Host for Backstage {
         code: &str,
         _: &mut App,
     ) -> Task<Result<RemoteLine, String>> {
-        let expected = self.expected_pairing_code.borrow().clone();
-        if expected.as_deref() == Some(code) {
-            let line = RemoteLine {
+        let matched = self.pairing_codes.borrow().get(code).cloned().or_else(|| {
+            let expected = self.expected_pairing_code.borrow().clone();
+            (expected.as_deref() == Some(code)).then(|| RemoteLine {
                 device_id: uuid::Uuid::from_u128(99).into(),
                 service_name: "studio.example".into(),
                 address: "198.51.100.12:7443".into(),
-            };
+            })
+        });
+        if let Some(line) = matched {
+            let mut saved = self.saved_remotes.borrow_mut();
+            saved.retain(|r| r.device_id != line.device_id);
+            saved.push(line.clone());
+            drop(saved);
             *self.remote_line.borrow_mut() = Some(line.clone());
+            self.switched_to
+                .borrow_mut()
+                .push(EnvironmentTarget::Remote(line.device_id));
             Task::ready(Ok(line))
         } else {
             Task::ready(Err(
@@ -592,8 +628,61 @@ impl Host for Backstage {
         }
     }
 
-    fn disconnect_device(&self, _: &mut App) -> Task<Result<(), Refused>> {
-        *self.remote_line.borrow_mut() = None;
+    fn switch_environment(
+        &self,
+        target: EnvironmentTarget,
+        _: &mut App,
+    ) -> Task<Result<(), Refused>> {
+        self.switched_to.borrow_mut().push(target);
+        match target {
+            EnvironmentTarget::Local => {
+                *self.remote_line.borrow_mut() = None;
+            }
+            EnvironmentTarget::Remote(id) => {
+                let found = self
+                    .saved_remotes
+                    .borrow()
+                    .iter()
+                    .find(|r| r.device_id == id)
+                    .cloned();
+                if let Some(line) = found {
+                    *self.remote_line.borrow_mut() = Some(line);
+                }
+            }
+        }
+        Task::ready(Ok(()))
+    }
+
+    fn rename_environment(
+        &self,
+        device: DeviceId,
+        name: String,
+        _: &mut App,
+    ) -> Task<Result<(), Refused>> {
+        self.renamed_envs.borrow_mut().push((device, name.clone()));
+        for remote in self.saved_remotes.borrow_mut().iter_mut() {
+            if remote.device_id == device {
+                remote.service_name.clone_from(&name);
+            }
+        }
+        if let Some(line) = self.remote_line.borrow_mut().as_mut()
+            && line.device_id == device
+        {
+            line.service_name = name;
+        }
+        Task::ready(Ok(()))
+    }
+
+    fn forget_environment(&self, device: DeviceId, _: &mut App) -> Task<Result<(), Refused>> {
+        self.forgotten_envs.borrow_mut().push(device);
+        self.saved_remotes
+            .borrow_mut()
+            .retain(|r| r.device_id != device);
+        let mut active = self.remote_line.borrow_mut();
+        if active.as_ref().is_some_and(|r| r.device_id == device) {
+            *active = None;
+            self.switched_to.borrow_mut().push(EnvironmentTarget::Local);
+        }
         Task::ready(Ok(()))
     }
 

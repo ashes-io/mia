@@ -268,10 +268,11 @@ async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppCon
     let mut user = User::of(english(), cx).await;
     let names = column(&mut user);
     assert_eq!(
-        &names[..16],
+        &names[..17],
         [
             "Fold the side column away",
             "Back to the sessions",
+            "This computer",
             "Search, or tell a bot",
             "Waits for you, Two things need you",
             "Overview",
@@ -289,7 +290,7 @@ async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppCon
         ]
     );
     assert_eq!(
-        &names[16..],
+        &names[17..],
         [
             "stream-kit",
             "Let everybody pause",
@@ -307,8 +308,9 @@ async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppCon
     user.click("简体中文");
     user.click("退出设置");
     let names = column(&mut user);
+    assert_eq!(names[2], "这台电脑");
     assert_eq!(
-        names[3..10],
+        names[4..11],
         [
             "等你，2 件事等你决定",
             "总览",
