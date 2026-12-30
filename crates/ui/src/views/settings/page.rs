@@ -42,10 +42,11 @@ impl Page {
     /// Leads back to the page that this one belongs to.
     pub fn back(mut self, to: Spot, name: &str, desk: &Entity<Desk>, cx: &App) -> Self {
         let desk = desk.clone();
-        let back = icon_button("back", Icon::Back.regular(), cx.language().back_to(name));
-        let back = back.on_click(move |_, _, cx| {
-            desk.update(cx, |desk, cx| desk.open_settings(to.clone(), cx));
-        });
+        let back = icon_button("back", Icon::Back.regular(), cx.language().back_to(name))
+            .occlude()
+            .on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.open_settings(to.clone(), cx));
+            });
         self.back = Some(back.into_any_element());
         self
     }
@@ -112,7 +113,10 @@ impl RenderOnce for Page {
         });
         let (header, actions) = match is_narrow {
             true => (header, actions),
-            false => (header.children(actions), None),
+            false => (
+                header.children(actions.map(InteractiveElement::occlude)),
+                None,
+            ),
         };
         let columns = self.columns.map(|groups| {
             div()

@@ -15,7 +15,7 @@ use mia_domain::EnvironmentTarget;
 
 use super::{
     Away,
-    desk::{Desk, Spot},
+    desk::{Desk, Page, Spot},
     keys::Shortcut,
     leaving,
 };
@@ -28,7 +28,17 @@ use crate::{
 /// The window is moved by this part of it, and a double click makes it as large as the screen.
 pub fn moves_window(content: impl IntoElement, height: Rems) -> impl IntoElement {
     // Lying above the bar, it cannot make that wider than the window.
-    let content = div().absolute().inset_0().child(content);
+    let content = div()
+        .absolute()
+        .inset_0()
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            // Stop MouseDown propagation once a descendant control handled it so the caption drag
+            // loop does not swallow the release on Windows.
+            if window.default_prevented() {
+                cx.stop_propagation();
+            }
+        })
+        .child(content);
     bare()
         .window_controls(false)
         .w_full()
@@ -44,7 +54,11 @@ pub fn window_buttons(desk: &Entity<Desk>) -> impl IntoElement {
             window.remove_window();
         }
     };
-    bare().on_close_window(close).h(height::HEADER)
+    // Occlude any surrounding drag area so Windows hit-tests Min/Max/Close instead of Drag.
+    div()
+        .flex_none()
+        .occlude()
+        .child(bare().on_close_window(close).h(height::HEADER))
 }
 
 /// A bar that looks like nothing.
@@ -61,6 +75,7 @@ pub fn debugged(host: &dyn Host, cx: &App) -> Option<impl IntoElement + use<>> {
             .id("debugged")
             .h_flex()
             .flex_none()
+            .occlude()
             .h(pt(20.))
             .px(pt(7.))
             .rounded(radius::CONTROL)
@@ -316,6 +331,7 @@ pub fn column_button(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement +
             .h_flex()
             .flex_none()
             .gap(pt(6.))
+            .occlude()
             .child(show)
             .children(environment)
             .children(debugged),
@@ -376,8 +392,9 @@ impl RenderOnce for PageHeader {
             let state = self.desk.read(cx);
             column.is_some()
                 && !state.is_column_drawn()
-                && state.page().is_some()
-                && !state.is_new()
+                && state
+                    .page()
+                    .is_some_and(|page| page != Page::Start || !state.is_new())
         };
         let back = show_back.then(|| {
             let desk = self.desk.clone();
@@ -386,6 +403,7 @@ impl RenderOnce for PageHeader {
                 .accessibility_label(cx.language().back_to_sessions())
                 .on_click(move |_, _, cx| desk.update(cx, Desk::show_panes))
                 .keyboard_ring(cx)
+                .occlude()
                 .h(pt(26.))
                 .px(pt(6.))
                 .gap(pt(6.))
@@ -407,7 +425,11 @@ impl RenderOnce for PageHeader {
                     .map(|title| div().flex_none().child(heading(title))),
             )
             .child(div().h_flex().flex_1().min_w_0().pt(pt(3.)).children(about))
-            .children(self.buttons)
+            .children(
+                self.buttons
+                    .into_iter()
+                    .map(|button| div().flex_none().occlude().child(button)),
+            )
             .child(window_buttons(&self.desk));
         moves_window(content, height::PAGE)
     }

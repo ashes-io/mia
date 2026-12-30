@@ -19,6 +19,8 @@ mod side;
 pub(crate) mod side_custody;
 mod stage;
 pub mod tell;
+#[cfg(test)]
+mod titlebar_tests;
 mod trouble;
 mod warning;
 pub mod words;
@@ -465,9 +467,13 @@ impl Parts {
             self.desk.update(cx, Desk::put_column_away);
             return;
         }
-        if !window.has_active_dialog(cx)
-            && self.desk.read(cx).page().is_some()
-            && !self.desk.read(cx).is_new()
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        let state = self.desk.read(cx);
+        if state
+            .page()
+            .is_some_and(|page| page != Page::Start || !state.is_new())
         {
             self.desk.update(cx, Desk::show_panes);
         }
