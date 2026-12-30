@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use jiff::Timestamp;
 use mia_domain::{
-    Act, Duty, Entry, Event, Fate, Inquiry, Item, ItemState, LandingState, Live, Mission,
+    Act, BotId, Duty, Entry, Event, Fate, Inquiry, Item, ItemState, LandingState, Live, Mission,
     MissionId, Party, Passage, Portrait, Presence, ProjectId, Role as SessionRole, Said, Session,
     SessionId, Speaker, Words, Workbench,
 };
@@ -527,8 +527,19 @@ impl<'a> ProjectRoom<'a> {
                 }
             }
         }
+        #[derive(Eq, Hash, PartialEq)]
+        enum RoleKey {
+            Bot(BotId),
+            Session(SessionId),
+        }
         let mut seen_roles = HashSet::new();
-        spectator_roles.retain(|s| seen_roles.insert(s.id));
+        spectator_roles.retain(|s| {
+            let key = match s.role {
+                SessionRole::Home(space) => RoleKey::Bot(space.bot),
+                _ => RoleKey::Session(s.id),
+            };
+            seen_roles.insert(key)
+        });
 
         let decisions = collect_decisions(
             DecisionScope {
@@ -1496,5 +1507,135 @@ mod tests {
             RoomDecision::Landing { session, detail: Some(detail) }
                 if *session == conflict_worker.id && detail.contains("disk is full")
         ));
+    }
+
+    #[test]
+    fn spectator_roles_deduplicates_concurrent_home_lines_by_bot_while_keeping_distinct_workers() {
+        let proj = project(1, "shop-web");
+        let jacob_id: BotId = id(11);
+        let frank_id: BotId = id(12);
+        let jacob_space = Space::in_project(jacob_id, proj.id);
+        let frank_space = Space::in_project(frank_id, proj.id);
+
+        let mut jacob_line_1 = Session::new(id(701), Role::Home(jacob_space), agent(), at(1));
+        jacob_line_1.project = Some(proj.id);
+        jacob_line_1.position = Some("Tech lead".into());
+        jacob_line_1.portrait = Some(Portrait::Drawn(Character::Person(Person::Chef)));
+
+        let mut jacob_line_2 = Session::new(id(702), Role::Home(jacob_space), agent(), at(2));
+        jacob_line_2.project = Some(proj.id);
+        jacob_line_2.position = Some("Tech lead".into());
+        jacob_line_2.portrait = Some(Portrait::Drawn(Character::Person(Person::Chef)));
+
+        let mut frank_line = Session::new(id(703), Role::Home(frank_space), agent(), at(3));
+        frank_line.project = Some(proj.id);
+        frank_line.position = Some("Tech lead".into());
+        frank_line.portrait = Some(Portrait::Drawn(Character::Person(Person::Elder)));
+
+        let bots = vec![
+            Bot {
+                id: jacob_id,
+                name: "Jacob".into(),
+                position: "Tech lead".into(),
+                job: String::new(),
+                portrait: Portrait::Drawn(Character::Person(Person::Chef)),
+                agent: agent(),
+                mode: None,
+                permission: PermissionMode::Ask,
+                paused: false,
+                paused_in: Default::default(),
+                browser: false,
+                template: Some("tech-lead".into()),
+            },
+            Bot {
+                id: frank_id,
+                name: "Frank".into(),
+                position: "Tech lead".into(),
+                job: String::new(),
+                portrait: Portrait::Drawn(Character::Person(Person::Elder)),
+                agent: agent(),
+                mode: None,
+                permission: PermissionMode::Ask,
+                paused: false,
+                paused_in: Default::default(),
+                browser: false,
+                template: Some("tech-lead".into()),
+            },
+        ];
+
+        let home_only_wb = Workbench {
+            projects: vec![proj.clone()],
+            bots: bots.clone(),
+            sessions: vec![
+                jacob_line_1.clone(),
+                jacob_line_2.clone(),
+                frank_line.clone(),
+            ],
+            ..Workbench::default()
+        };
+        let home_only = ProjectRoom::of(proj.id, &home_only_wb, |_| None, at(10), Language::EN);
+        assert_eq!(
+            home_only
+                .spectator_roles
+                .iter()
+                .map(|s| s.id)
+                .collect::<Vec<_>>(),
+            vec![jacob_line_1.id, frank_line.id]
+        );
+        assert_eq!(
+            home_only.spectator_headline(Language::EN),
+            Language::EN.background_collaboration(2, 0)
+        );
+
+        let mut worker_a = Session::new(
+            id(704),
+            Role::Worker {
+                space: jacob_space,
+                item: None,
+                parent: Some(jacob_line_1.id),
+            },
+            agent(),
+            at(4),
+        );
+        worker_a.project = Some(proj.id);
+        worker_a.position = Some("Engineer".into());
+        worker_a.portrait = Some(Portrait::Drawn(Character::Person(Person::Astronaut)));
+
+        let mut worker_b = Session::new(
+            id(705),
+            Role::Worker {
+                space: jacob_space,
+                item: None,
+                parent: Some(jacob_line_2.id),
+            },
+            agent(),
+            at(5),
+        );
+        worker_b.project = Some(proj.id);
+        worker_b.position = Some("Reviewer".into());
+        worker_b.portrait = Some(Portrait::Drawn(Character::Person(Person::Witch)));
+
+        let with_workers_wb = Workbench {
+            projects: vec![proj.clone()],
+            bots,
+            sessions: vec![
+                jacob_line_1,
+                jacob_line_2,
+                frank_line,
+                worker_a.clone(),
+                worker_b.clone(),
+            ],
+            ..Workbench::default()
+        };
+        let with_workers =
+            ProjectRoom::of(proj.id, &with_workers_wb, |_| None, at(10), Language::EN);
+        assert_eq!(
+            with_workers
+                .spectator_roles
+                .iter()
+                .map(|s| s.id)
+                .collect::<Vec<_>>(),
+            vec![worker_a.id, worker_b.id]
+        );
     }
 }

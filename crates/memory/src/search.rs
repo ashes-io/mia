@@ -22,6 +22,10 @@ const WEIGHT_LEXICAL: f32 = 1.2;
 /// Minimum cosine similarity required for a candidate to enter the vector ranking list.
 pub const MIN_VECTOR_COSINE: f32 = 0.12;
 
+/// Stricter cosine floor required when a candidate has neither a lexical match nor an exact
+/// substring match, filtering out random Count-Sketch hash collisions on short queries.
+pub const MIN_VECTOR_ONLY_COSINE: f32 = 0.22;
+
 /// Maximum candidates drawn from each retriever before RRF fusion.
 pub const CANDIDATE_POOL: usize = 50;
 
@@ -195,12 +199,21 @@ pub fn fuse_hybrid_results(
         return Vec::new();
     }
 
+    let query_lower = query_text.trim().to_lowercase();
+
     // 1. Score vector similarities over pre-filtered candidates and rank top CANDIDATE_POOL.
     let mut vec_scored: Vec<(MemoryId, f32)> = candidates
         .iter()
         .filter_map(|item| {
             let cos = cosine_similarity(query_vec, &item.vector);
-            (cos >= MIN_VECTOR_COSINE).then_some((item.id, cos))
+            let has_lexical_or_exact = lexical_ranks.contains_key(&item.id)
+                || (!query_lower.is_empty() && item.content_lower.contains(&query_lower));
+            let floor = if has_lexical_or_exact {
+                MIN_VECTOR_COSINE
+            } else {
+                MIN_VECTOR_ONLY_COSINE
+            };
+            (cos >= floor).then_some((item.id, cos))
         })
         .collect();
     vec_scored.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -212,7 +225,6 @@ pub fn fuse_hybrid_results(
         .map(|(idx, (id, _))| (*id, idx + 1))
         .collect();
 
-    let query_lower = query_text.trim().to_lowercase();
     let max_rrf = (WEIGHT_VECTOR + WEIGHT_LEXICAL) / (RRF_K + 1.0);
 
     let mut hits: Vec<MemoryHit> = Vec::new();

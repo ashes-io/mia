@@ -83,6 +83,12 @@ pub struct Backstage {
     pub project_files: Rc<RefCell<HashMap<ProjectId, BTreeMap<BotFile, String>>>>,
     /// Structured tiered memory records returned by `list_memory` / `search_memory`.
     pub memories: Rc<RefCell<Vec<MemoryRecord>>>,
+    /// Optional async latency applied to `list_memory` and `search_memory` RPCs in tests.
+    pub memory_delay: Rc<Cell<Option<Duration>>>,
+    /// Number of `list_memory` calls received by this stand-in host.
+    pub list_memory_calls: Rc<Cell<usize>>,
+    /// Number of `search_memory` calls received by this stand-in host.
+    pub search_memory_calls: Rc<Cell<usize>>,
     /// The startup instructions and Mia tools of each session.
     pub instructions: Rc<RefCell<HashMap<SessionId, SessionInstructions>>>,
     /// Kept workflow scripts, keyed by project (`None` for shared scripts across all projects).
@@ -130,6 +136,9 @@ impl Default for Backstage {
             files: Rc::default(),
             project_files: Rc::default(),
             memories: Rc::default(),
+            memory_delay: Rc::default(),
+            list_memory_calls: Rc::default(),
+            search_memory_calls: Rc::default(),
             instructions: Rc::default(),
             workflows: Rc::default(),
             runs: Rc::default(),
@@ -789,8 +798,9 @@ impl Host for Backstage {
     fn list_memory(
         &self,
         filter: MemoryFilter,
-        _: &mut App,
+        cx: &mut App,
     ) -> Task<Result<Vec<MemoryRecord>, Refused>> {
+        self.list_memory_calls.set(self.list_memory_calls.get() + 1);
         let records = self.memories.borrow();
         let mut matched: Vec<MemoryRecord> = records
             .iter()
@@ -809,14 +819,22 @@ impl Host for Backstage {
         if filter.limit > 0 {
             matched.truncate(filter.limit);
         }
-        Task::ready(Ok(matched))
+        match self.memory_delay.get() {
+            Some(delay) => cx.spawn(async move |cx| {
+                cx.background_executor().timer(delay).await;
+                Ok(matched)
+            }),
+            None => Task::ready(Ok(matched)),
+        }
     }
 
     fn search_memory(
         &self,
         query: MemoryQuery,
-        _: &mut App,
+        cx: &mut App,
     ) -> Task<Result<Vec<MemoryHit>, Refused>> {
+        self.search_memory_calls
+            .set(self.search_memory_calls.get() + 1);
         let needle = query.query.trim().to_lowercase();
         if needle.is_empty() {
             return Task::ready(Ok(Vec::new()));
@@ -877,7 +895,13 @@ impl Host for Backstage {
         if query.limit > 0 {
             hits.truncate(query.limit);
         }
-        Task::ready(Ok(hits))
+        match self.memory_delay.get() {
+            Some(delay) => cx.spawn(async move |cx| {
+                cx.background_executor().timer(delay).await;
+                Ok(hits)
+            }),
+            None => Task::ready(Ok(hits)),
+        }
     }
 
     fn instructions(

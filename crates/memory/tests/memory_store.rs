@@ -451,6 +451,70 @@ fn bilingual_cjk_short_queries_code_identifiers_strict_isolation_and_speed() {
 }
 
 #[test]
+fn two_char_cjk_query_excludes_unrelated_english_vector_collisions() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = MemoryStore::open(dir.path()).unwrap();
+    let project: ProjectId = id(35);
+    let role_scope = MemoryScope::Role {
+        template_id: "tech-lead".into(),
+        project: None,
+    };
+    let now = at(0);
+
+    store
+        .upsert(
+            draft(
+                MemoryScope::Project(project),
+                "结算金额统一使用整数分并采用银行家舍入",
+            ),
+            now,
+        )
+        .unwrap();
+    for english in [
+        "Split architectural tasks into verifiable milestones and enforce clean module boundaries.",
+        "Keep pull requests small and verify every public seam with focused regression tests.",
+        "Prefer explicit domain types over stringly-typed flags across crate boundaries.",
+        "Review concurrency locks carefully so background workers never block the UI loop.",
+        "Document breaking wire changes before merging into the release branch.",
+    ] {
+        store
+            .upsert(draft(role_scope.clone(), english), now)
+            .unwrap();
+    }
+    store
+        .upsert(
+            draft(
+                MemoryScope::Global,
+                "Prefer concise technical summaries without boilerplate.",
+            ),
+            now,
+        )
+        .unwrap();
+
+    let hits = store
+        .search(
+            &MemoryQuery {
+                query: "结算".into(),
+                scopes: vec![
+                    MemoryScope::Project(project),
+                    role_scope,
+                    MemoryScope::Global,
+                ],
+                limit: 10,
+                ..Default::default()
+            },
+            now,
+        )
+        .unwrap();
+    assert_eq!(
+        hits.len(),
+        1,
+        "unexpected hits for 2-char CJK query: {hits:#?}"
+    );
+    assert!(hits[0].snippet.contains("结算金额"), "{hits:#?}");
+}
+
+#[test]
 fn hygiene_guard_blocks_secrets_injection_and_rollback_clears_session_writes() {
     let dir = tempfile::tempdir().unwrap();
     let store = MemoryStore::open(dir.path()).unwrap();
