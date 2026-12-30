@@ -18,3 +18,7 @@ remote-reconnecting = { $name }との接続が切れました — 再接続中�
 remote-reconnecting-waiting = { $name }との接続が切れました — 再接続中（{ NUMBER($count) }件待機中）…
 remote-lost = { $name }に接続できません：{ $reason }
 remote-badge-waiting = { $name } · { NUMBER($count) }
+this-computer = このコンピューター
+switch-environment = 環境を切り替え
+switch-to-environment = { $name }に切り替え
+manage-computers = コンピューターを管理…

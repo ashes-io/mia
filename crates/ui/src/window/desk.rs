@@ -1807,6 +1807,27 @@ impl Desk {
         let host = self.host.clone();
         cx.defer(move |cx| host.send(set, cx).detach());
     }
+
+    /// Writes any unsaved window memory synchronously onto the current host before switching away
+    /// to another environment. Returns the send task so the caller can briefly await delivery.
+    pub fn flush_memory(&mut self, cx: &mut App) -> Option<Task<Result<(), Refused>>> {
+        self.keeping = None;
+        self.sync_memory();
+        if self.memory == self.kept || self.away.is_some() {
+            return None;
+        }
+        self.kept = self.memory.clone();
+        let set = Command::Set {
+            name: SETTING.into(),
+            value: serde_json::to_value(&self.memory).expect("it consists of plain values"),
+        };
+        Some(self.host.send(set, cx))
+    }
+
+    /// Restores default shortcut bindings before this desk is replaced by another environment.
+    pub fn clear_keys(&self, cx: &mut App) {
+        keys::change(&self.memory.keys, &Chosen::default(), cx);
+    }
 }
 
 #[cfg(test)]

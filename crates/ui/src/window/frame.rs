@@ -2,15 +2,27 @@
 //! desktop leaves them to mia, and the way back to a side column that is not there.
 
 use gpui_kit::{
-    component::{StyledExt as _, TitleBar, tooltip::Tooltip},
+    component::{
+        Sizable as _, StyledExt as _, TitleBar,
+        button::{Button, ButtonVariants as _},
+        menu::{DropdownMenu as _, PopupMenuItem},
+        tooltip::Tooltip,
+    },
     prelude::*,
     *,
 };
+use mia_domain::EnvironmentTarget;
 
-use super::{Away, desk::Desk, keys::Shortcut, leaving};
+use super::{
+    Away,
+    desk::{Desk, Spot},
+    keys::Shortcut,
+    leaving,
+};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Host, Icon, KeyboardRing as _, STRONG, Sign,
-    TextSize as _, heading, height, icon_button, mark, pt, radius, sign, spoken,
+    ActiveLanguage as _, ActivePalette as _, Host, Icon, KeyboardRing as _, Measures as _, PLAIN,
+    STRONG, Sign, TextSize as _, heading, height, icon_button, mark, pt, radius, sign, spoken,
+    views,
 };
 
 /// The window is moved by this part of it, and a double click makes it as large as the screen.
@@ -59,50 +71,205 @@ pub fn debugged(host: &dyn Host, cx: &App) -> Option<impl IntoElement + use<>> {
     })
 }
 
-/// Says which other computer this window shows, whether the line is there, and what waits.
-pub fn remote_badge(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>> {
+/// Shows which environment this window is connected to and lets the user switch between this
+/// computer and paired remotes or connect to a new one.
+pub fn environment_switcher(desk: &Entity<Desk>, cx: &App) -> impl IntoElement + use<> {
+    environment_switcher_layout(desk, false, cx)
+}
+
+/// Full-width environment switcher row for the side column, keeping long names and status clear.
+pub fn environment_switcher_row(desk: &Entity<Desk>, cx: &App) -> impl IntoElement + use<> {
+    environment_switcher_layout(desk, true, cx)
+}
+
+fn environment_switcher_layout(
+    desk: &Entity<Desk>,
+    full_width: bool,
+    cx: &App,
+) -> impl IntoElement + use<> {
     let l = cx.language();
     let p = cx.palette();
     let state = desk.read(cx);
-    let line = state.host().remote_line()?;
+    let envs = state.host().environments();
     let waiting = state.host().waiting_to_send();
-    let (status_sign, tip): (Sign, String) = match state.away() {
+    let active_remote = state
+        .host()
+        .remote_line()
+        .or_else(|| envs.active_remote().cloned());
+    let (lead, text, tip, pill): (AnyElement, String, String, bool) = match active_remote {
+        Some(line) => {
+            let (status_sign, tip) = match state.away() {
+                None => (
+                    Sign::Done,
+                    l.remote_connected(&line.address, &line.service_name),
+                ),
+                Some(Away::Returning) if waiting > 0 => (
+                    Sign::AtWork,
+                    l.remote_reconnecting_waiting(waiting, &line.service_name),
+                ),
+                Some(Away::Returning) => (Sign::AtWork, l.remote_reconnecting(&line.service_name)),
+                Some(Away::Again) => (
+                    Sign::Failed,
+                    l.remote_lost(&line.service_name, l.service_stops_again()),
+                ),
+                Some(Away::Lost(reason)) => {
+                    (Sign::Failed, l.remote_lost(&line.service_name, reason))
+                }
+            };
+            let text = if waiting > 0 {
+                l.remote_badge_waiting(waiting, &line.service_name)
+            } else {
+                line.service_name
+            };
+            (sign(status_sign, pt(11.), cx), text, tip, true)
+        }
         None => (
-            Sign::Done,
-            l.remote_connected(&line.address, &line.service_name),
+            Icon::Home
+                .regular()
+                .size(if full_width { pt(14.) } else { pt(12.) })
+                .flex_none()
+                .text_color(if envs.remotes.is_empty() {
+                    p.faint
+                } else {
+                    p.soft
+                })
+                .into_any_element(),
+            l.this_computer().into(),
+            l.switch_environment().into(),
+            !full_width && !envs.remotes.is_empty(),
         ),
-        Some(Away::Returning) if waiting > 0 => (
-            Sign::AtWork,
-            l.remote_reconnecting_waiting(waiting, &line.service_name),
-        ),
-        Some(Away::Returning) => (Sign::AtWork, l.remote_reconnecting(&line.service_name)),
-        Some(Away::Again) => (
-            Sign::Failed,
-            l.remote_lost(&line.service_name, l.service_stops_again()),
-        ),
-        Some(Away::Lost(reason)) => (Sign::Failed, l.remote_lost(&line.service_name, reason)),
     };
-    let text = if waiting > 0 {
-        l.remote_badge_waiting(waiting, &line.service_name)
+    let label: SharedString = text.into();
+    let desk_menu = desk.clone();
+    let name_color = if pill {
+        p.ink
+    } else if envs.remotes.is_empty() {
+        p.faint
     } else {
-        line.service_name
+        p.soft
     };
-    Some(
-        div()
-            .id("remote-machine")
-            .test_support()
-            .h_flex()
-            .flex_none()
-            .max_w(pt(130.))
-            .h(pt(20.))
-            .px(pt(7.))
-            .gap(pt(5.))
-            .rounded(radius::CONTROL)
-            .bg(p.quiet)
-            .label()
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            .child(sign(status_sign, pt(11.), cx))
-            .child(div().min_w_0().truncate().child(spoken(text))),
+    let trigger = Styled::rounded(Button::new("remote-machine"), radius::CONTROL)
+        .accessibility_label(label.clone())
+        .tooltip(tip)
+        .small()
+        .ghost()
+        .border_1()
+        .border_color(transparent_black())
+        .font_weight(PLAIN)
+        .text_color(name_color)
+        .when(pill, |btn| btn.bg(p.quiet));
+    let trigger = if full_width {
+        trigger.w_full().h(pt(28.)).px(pt(8.)).child(
+            div()
+                .h_flex()
+                .w_full()
+                .min_w_0()
+                .gap(pt(8.))
+                .child(lead)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_left()
+                        .second()
+                        .child(label),
+                )
+                .child(
+                    Icon::Down
+                        .regular()
+                        .size(pt(12.))
+                        .flex_none()
+                        .text_color(p.faint),
+                ),
+        )
+    } else {
+        trigger.h(pt(22.)).px(pt(7.)).child(
+            div()
+                .h_flex()
+                .min_w_0()
+                .gap(pt(5.))
+                .child(lead)
+                .child(
+                    div()
+                        .max_w(pt(160.))
+                        .min_w_0()
+                        .truncate()
+                        .label()
+                        .child(label),
+                )
+                .child(
+                    Icon::Down
+                        .regular()
+                        .size(pt(11.))
+                        .flex_none()
+                        .text_color(p.faint),
+                ),
+        )
+    };
+    trigger.dropdown_menu_with_anchor(
+        Anchor::TopLeft,
+        crate::live_menu(move |mut menu, l, _, cx| {
+            if full_width {
+                menu = menu.min_w(cx.pixels(pt(216.)));
+            }
+            let host = desk_menu.read(cx).host().clone();
+            let envs = host.environments();
+            let is_here = host.is_here();
+            let host_local = host.clone();
+            menu = menu.item(
+                PopupMenuItem::new(l.this_computer())
+                    .checked(is_here)
+                    .on_click(move |_, _, cx| {
+                        if !is_here {
+                            host_local
+                                .switch_environment(EnvironmentTarget::Local, cx)
+                                .detach();
+                        }
+                    }),
+            );
+            for remote in envs.remotes {
+                let device_id = remote.device_id;
+                let is_active = !is_here
+                    && host
+                        .remote_line()
+                        .is_some_and(|line| line.device_id == device_id);
+                let name = remote.service_name.clone();
+                let address = remote.address.clone();
+                let host_switch = host.clone();
+                let item = PopupMenuItem::element(move |_, cx| {
+                    let p = cx.palette();
+                    div()
+                        .v_flex()
+                        .py(pt(2.))
+                        .child(div().list().child(name.clone()))
+                        .child(div().label().text_color(p.faint).child(address.clone()))
+                })
+                .accessibility_label(remote.service_name)
+                .checked(is_active)
+                .on_click(move |_, _, cx| {
+                    if !is_active {
+                        host_switch
+                            .switch_environment(EnvironmentTarget::Remote(device_id), cx)
+                            .detach();
+                    }
+                });
+                menu = menu.item(item);
+            }
+            let desk_connect = desk_menu.clone();
+            let desk_manage = desk_menu.clone();
+            menu.separator()
+                .item(
+                    PopupMenuItem::new(l.connect_to_another_computer()).on_click(
+                        move |_, window, cx| views::connect::open(&desk_connect, window, cx),
+                    ),
+                )
+                .item(
+                    PopupMenuItem::new(l.manage_computers()).on_click(move |_, _, cx| {
+                        desk_manage.update(cx, |desk, cx| desk.open_settings(Spot::Devices, cx));
+                    }),
+                )
+        }),
     )
 }
 
@@ -127,7 +294,8 @@ pub fn column_button(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement +
         return None;
     }
     let debugged = debugged(&**state.host(), cx);
-    let remote = remote_badge(desk, cx);
+    let show_env = !state.host().is_here() || !state.host().environments().remotes.is_empty();
+    let environment = show_env.then(|| environment_switcher(desk, cx));
     let name = cx.language().side_column();
     let show = shortcut_icon_button(
         "side-column",
@@ -145,7 +313,7 @@ pub fn column_button(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement +
             .flex_none()
             .gap(pt(6.))
             .child(show)
-            .children(remote)
+            .children(environment)
             .children(debugged),
     )
 }

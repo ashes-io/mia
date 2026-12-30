@@ -73,5 +73,7 @@ to-find-allowing-devices = remote other computer device allow switch リモー�
 to-find-pairing = pair pairing code connect device ペアリング コード 接続 デバイス
 to-find-encryption = tls certificate tunnel 証明書 暗号化 トンネル
 to-find-paired-devices = devices turn away revoke ペアリング済み デバイス 解除
+to-find-environments = environment switch remote local computer connect 環境 切り替え リモート ローカル コンピューター 接続
+to-find-connecting-environment = connect pair remote computer environment bind add 接続 ペアリング リモート コンピューター 環境 追加
 to-find-bot-templates = bot templates role duty agent model effort identity ボット テンプレート ロール 役割 エージェント モデル 指示
 to-find-adding-a-template = add new custom template role duty 追加 新規 自作 テンプレート ロール 役割

@@ -31,7 +31,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Matter, Trouble, Workbench};
+use mia_domain::{Matter, Refused, Trouble, Workbench};
 
 use self::{
     column::Column,
@@ -188,11 +188,7 @@ impl MainWindow {
             ..TitleBar::window_options()
         };
         let opening = gpui_kit::open_window(options, cx, move |window, cx| {
-            let title = match host.remote_line() {
-                Some(line) => format!("Mia — {}", line.service_name),
-                None => "Mia".into(),
-            };
-            window.set_window_title(&title);
+            window.set_window_title(&window_title(&host));
             // The bounds alone say where the window returns to, but do not maximize it.
             if frame.is_some_and(|frame| frame.maximized) && !window.is_maximized() {
                 window.zoom_window();
@@ -288,6 +284,43 @@ impl MainWindow {
         cx.notify();
     }
 
+    /// Flushes any unsaved window memory (panes, drafts, layout) onto the current host before
+    /// switching environments.
+    pub fn flush_memory(&mut self, cx: &mut Context<Self>) -> Option<Task<Result<(), Refused>>> {
+        let parts = self.content.as_ref().ok()?;
+        parts.desk.update(cx, |desk, cx| desk.flush_memory(cx))
+    }
+
+    /// Replaces the service behind this window cleanly without closing or recreating the window.
+    pub fn reconnect(
+        &mut self,
+        state: Result<Arc<Workbench>, Trouble>,
+        host: impl Host,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.close_all_dialogs(cx);
+        if let Ok(parts) = &self.content {
+            parts.desk.update(cx, |desk, cx| desk.clear_keys(cx));
+        }
+        let host: Rc<dyn Host> = Rc::new(host);
+        let pictures = host.clone();
+        find_pictures(move |id, cx| pictures.picture(None, id, cx), cx);
+        window.set_window_title(&window_title(&*host));
+        self.host = host.clone();
+        self.content = state.map(|workbench| Parts::new(workbench, host, cx));
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// Updates the window title and re-renders views after the client's saved environment list
+    /// changes (for example, renaming or removing an inactive remote).
+    pub fn note_environments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.set_window_title(&window_title(&*self.host));
+        self.at_desk(cx, |_, cx| cx.notify());
+        cx.notify();
+    }
+
     /// Shows a page, such as the projects after one was added from outside.
     pub fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         self.at_desk(cx, |desk, cx| desk.go(page, cx));
@@ -312,6 +345,13 @@ impl MainWindow {
 
     fn desk(&self) -> Option<&Entity<Desk>> {
         Some(&self.content.as_ref().ok()?.desk)
+    }
+}
+
+fn window_title(host: &dyn Host) -> String {
+    match host.remote_line() {
+        Some(line) => format!("Mia — {}", line.service_name),
+        None => "Mia".into(),
     }
 }
 

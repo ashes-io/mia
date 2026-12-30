@@ -16,6 +16,10 @@ _Avoid_: Daemon, server, backend
 A computer from which the user opens windows of a **Service** that runs on another one. It is let in after it has been paired once, and the user can turn it away again.
 _Avoid_: Client, remote, host
 
+**Environment**:
+One **Service** that a window can connect to: either this computer's own service or a paired service on another computer. Switching environments reconnects the window live without stopping work on the other services.
+_Avoid_: Profile, cluster, server
+
 ### Who does the work
 
 **Agent**:

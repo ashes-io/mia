@@ -13,9 +13,9 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Matter,
-    MissionCommand, MissionId, MissionSettings, Mode, Need, PageId, Party, Presence, ProjectId,
-    Said, SessionId, Space, TemplateSettings, Workbench,
+    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, EnvironmentTarget, ItemId,
+    Matter, MissionCommand, MissionId, MissionSettings, Mode, Need, PageId, Party, Presence,
+    ProjectId, Said, SessionId, Space, TemplateSettings, Workbench,
 };
 
 use super::{
@@ -31,7 +31,7 @@ use super::{
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, STRONG, Sign,
     TextSize as _, Zoom, pt, radius, sign, spoken, user_picture,
-    views::{new_item, settings::places},
+    views::{connect, new_item, settings::places},
 };
 
 /// More than anyone reads through; typing another letter is quicker.
@@ -57,6 +57,7 @@ pub enum Goal {
     NewBotSession(BotId),
     NewSession,
     NewAutomation,
+    SwitchEnvironment(EnvironmentTarget),
     Do(Deed),
 }
 
@@ -93,6 +94,7 @@ pub enum Deed {
     PauseAll(bool),
     ShowInstructions,
     SteerMission(MissionId, bool),
+    ConnectEnvironment,
     Quit,
 }
 
@@ -114,6 +116,7 @@ impl Goal {
             | Self::NewBotSession(_)
             | Self::NewSession
             | Self::NewAutomation
+            | Self::SwitchEnvironment(_)
             | Self::Do(_) => Group::Commands,
         }
     }
@@ -419,6 +422,11 @@ fn pursue_with(goal: Goal, beside: bool, desk: &Entity<Desk>, window: &mut Windo
             desk.start_bot_session(space, beside, cx);
         }),
         Goal::NewSession => desk.update(cx, |desk, cx| desk.go(Page::Start, cx)),
+        Goal::SwitchEnvironment(target) => {
+            let host = desk.read(cx).host().clone();
+            host.switch_environment(target, cx).detach();
+        }
+        Goal::Do(Deed::ConnectEnvironment) => connect::open(desk, window, cx),
         Goal::Do(Deed::ShowInstructions) => {
             let session = desk.read(cx).current().map(|session| session.id);
             if let Some(session) = session {
@@ -465,7 +473,7 @@ fn pursue_with(goal: Goal, beside: bool, desk: &Entity<Desk>, window: &mut Windo
             Deed::Speak(language) => desk.set_language(language, cx),
             Deed::Pause(bot, paused) => desk.send(BotCommand::Pause { bot, paused }, cx),
             Deed::PauseAll(paused) => desk.pause_all(paused, cx),
-            Deed::ShowInstructions => {}
+            Deed::ShowInstructions | Deed::ConnectEnvironment => {}
             Deed::SteerMission(id, pause) => {
                 let command = match pause {
                     true => MissionCommand::Stop(id),
@@ -942,6 +950,38 @@ impl Language {
             deeds.push(deed(Deed::Speak(language), name.into(), also));
         }
         deeds.push(deed(
+            Deed::ConnectEnvironment,
+            self.connect_to_another_computer().into(),
+            self.to_find_connecting_environment(),
+        ));
+        let host = desk.host();
+        let envs = host.environments();
+        let is_here = host.is_here();
+        if !is_here {
+            deeds.push(
+                Entry::new(
+                    Goal::SwitchEnvironment(EnvironmentTarget::Local),
+                    self.switch_to_environment(self.this_computer()),
+                    self.local_service(),
+                )
+                .also(self.to_find_environments()),
+            );
+        }
+        let active_remote_id = host.remote_line().map(|line| line.device_id);
+        for remote in envs.remotes {
+            if !is_here && active_remote_id == Some(remote.device_id) {
+                continue;
+            }
+            deeds.push(
+                Entry::new(
+                    Goal::SwitchEnvironment(EnvironmentTarget::Remote(remote.device_id)),
+                    self.switch_to_environment(&remote.service_name),
+                    remote.address,
+                )
+                .also(self.to_find_environments()),
+            );
+        }
+        deeds.push(deed(
             Deed::Quit,
             self.quit_mia().into(),
             self.to_find_quitting(),
@@ -1114,6 +1154,8 @@ fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
         Goal::NewItem(_) => Icon::Add,
         Goal::NewBotSession(_) | Goal::NewSession => Icon::NewSession,
         Goal::Automation(_) | Goal::NewAutomation => Icon::Automations,
+        Goal::SwitchEnvironment(EnvironmentTarget::Local) => Icon::Home,
+        Goal::SwitchEnvironment(EnvironmentTarget::Remote(_)) => Icon::Provider,
         Goal::Go(page) => match page {
             Page::Inbox => Icon::Inbox,
             Page::Overview => Icon::Overview,
@@ -1142,6 +1184,7 @@ fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
                 Icon::Play
             }
             Deed::ShowInstructions => Icon::Read,
+            Deed::ConnectEnvironment => Icon::Provider,
             Deed::Quit => Icon::Quit,
         },
     };

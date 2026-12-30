@@ -7,17 +7,24 @@ use gpui_kit::{
     component::{
         Disableable as _, StyledExt as _,
         input::{InputEvent, InputState},
+        menu::{DropdownMenu as _, PopupMenuItem},
     },
     prelude::*,
     *,
 };
-use mia_domain::{DeviceId, PairedDevice, RemoteChange, RemoteStatus, RemoteTls};
+use mia_domain::{
+    DeviceId, EnvironmentTarget, PairedDevice, RemoteChange, RemoteLine, RemoteStatus, RemoteTls,
+};
 
-use super::page::{Group, group, page};
+use super::{
+    ask_once,
+    page::{Group, group, page},
+};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, STRONG, Sign, Surfaces as _,
-    TextSize as _, button, choice, form, main_button, pt, sign, spoken, switch, text_field,
-    window::desk::Desk,
+    TextSize as _, button, choice, form, icon_button, main_button, pt, sign, small_button, spoken,
+    switch, text_field, views,
+    window::{Away, desk::Desk},
 };
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
@@ -159,19 +166,210 @@ impl Devices {
             .update(cx, |input, cx| input.set_value(public, window, cx));
     }
 
-    fn this_device(&self, l: Language, cx: &mut Context<Self>) -> Option<Group> {
+    fn environments_group(&self, l: Language, cx: &mut Context<Self>) -> Group {
+        let p = cx.palette();
+        let state = self.desk.read(cx);
+        let host = state.host().clone();
+        let envs = host.environments();
+        let is_here = host.is_here();
+        let active_remote_id = host.remote_line().map(|line| line.device_id);
+        let away = state.away().cloned();
+
+        let desk_add = self.desk.clone();
+        let add = small_button("connect-environment", l.connect_to_another_computer())
+            .icon(Icon::Add.regular())
+            .on_click(move |_, window, cx| views::connect::open(&desk_add, window, cx));
+
+        let local_action: AnyElement = if is_here {
+            div()
+                .h_flex()
+                .gap(pt(6.))
+                .label()
+                .text_color(p.soft)
+                .child(sign(Sign::Done, pt(13.), cx))
+                .child(spoken(l.current_environment()))
+                .into_any_element()
+        } else {
+            let host_local = host.clone();
+            button("switch-local", l.switch_to_this())
+                .accessibility_label(l.switch_to_environment(l.this_computer()))
+                .on_click(move |_, _, cx| {
+                    host_local
+                        .switch_environment(EnvironmentTarget::Local, cx)
+                        .detach();
+                })
+                .into_any_element()
+        };
+        let local_row = div()
+            .id("env-local")
+            .role(Role::Group)
+            .aria_label(l.this_computer())
+            .test_support()
+            .h_flex()
+            .items_center()
+            .gap(pt(10.))
+            .px(pt(14.))
+            .py(pt(10.))
+            .child(Icon::Home.regular().flex_none().text_color(p.soft))
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(pt(2.))
+                    .child(
+                        div()
+                            .list()
+                            .font_weight(STRONG)
+                            .truncate()
+                            .child(l.this_computer()),
+                    )
+                    .child(spoken(l.local_service()).label().text_color(p.faint)),
+            )
+            .child(local_action)
+            .into_any_element();
+
+        let mut rows = vec![local_row];
+        for remote in &envs.remotes {
+            let is_active = !is_here && active_remote_id == Some(remote.device_id);
+            rows.push(self.environment_row(remote, is_active, away.as_ref(), l, cx));
+        }
+
+        let mut card = div().v_flex();
+        for (nth, row) in rows.into_iter().enumerate() {
+            if nth > 0 {
+                card = card.child(div().h(pt(1.)).bg(p.line));
+            }
+            card = card.child(row);
+        }
+        group(l.environments(), card.card(cx))
+            .about(l.environments_about())
+            .action(add)
+    }
+
+    fn environment_row(
+        &self,
+        remote: &RemoteLine,
+        is_active: bool,
+        away: Option<&Away>,
+        l: Language,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = cx.palette();
+        let id = remote.device_id;
         let host = self.desk.read(cx).host().clone();
-        let line = host.remote_line()?;
-        let disconnect =
-            button("work-here", l.work_on_this_computer()).on_click(move |_, _, cx| {
-                host.disconnect_device(cx).detach();
-            });
-        let row = FormLine::new(
-            l.connected_to_computer(&line.address, &line.service_name),
-            disconnect,
+        let action: AnyElement = if is_active {
+            let (status_sign, status_label) = match away {
+                None => (Sign::Done, l.current_environment()),
+                Some(Away::Returning) => (Sign::AtWork, l.current_environment()),
+                Some(Away::Again | Away::Lost(_)) => (Sign::Failed, l.current_environment()),
+            };
+            div()
+                .h_flex()
+                .gap(pt(6.))
+                .label()
+                .text_color(p.soft)
+                .child(sign(status_sign, pt(13.), cx))
+                .child(spoken(status_label))
+                .into_any_element()
+        } else {
+            let host_switch = host.clone();
+            button(
+                ("switch-env", Uuid::from(id).as_u128() as usize),
+                l.switch_to_this(),
+            )
+            .accessibility_label(l.switch_to_environment(&remote.service_name))
+            .on_click(move |_, _, cx| {
+                host_switch
+                    .switch_environment(EnvironmentTarget::Remote(id), cx)
+                    .detach();
+            })
+            .into_any_element()
+        };
+        let desk_menu = self.desk.clone();
+        let name_for_menu = remote.service_name.clone();
+        let more_label = l.row(&[&remote.service_name, l.more_choices()]);
+        let more = icon_button(
+            ("env-more", Uuid::from(id).as_u128() as usize),
+            Icon::More,
+            l.more_choices(),
         )
-        .small();
-        Some(group(l.this_device(), form([row], cx)))
+        .accessibility_label(more_label)
+        .dropdown_menu_with_anchor(
+            Anchor::TopRight,
+            crate::live_menu(move |menu, l, _, _| {
+                let desk_rename = desk_menu.clone();
+                let current_name = name_for_menu.clone();
+                let desk_remove = desk_menu.clone();
+                let remove_name = name_for_menu.clone();
+                menu.item(PopupMenuItem::new(l.rename_environment()).on_click(
+                    move |_, window, cx| {
+                        views::connect::open_rename(
+                            &desk_rename,
+                            id,
+                            current_name.clone(),
+                            window,
+                            cx,
+                        );
+                    },
+                ))
+                .item(
+                    PopupMenuItem::new(l.remove_environment()).on_click(move |_, window, cx| {
+                        let desk_confirm = desk_remove.clone();
+                        let display = remove_name.clone();
+                        ask_once(
+                            move |l| {
+                                (
+                                    l.remove_environment_question(&display),
+                                    l.remove_environment_loss(),
+                                    l.remove_environment(),
+                                )
+                            },
+                            move |_, cx| {
+                                let host = desk_confirm.read(cx).host().clone();
+                                host.forget_environment(id, cx).detach();
+                            },
+                            window,
+                            cx,
+                        );
+                    }),
+                )
+            }),
+        );
+        div()
+            .id(ElementId::Name(format!("env-remote-{id}").into()))
+            .role(Role::Group)
+            .aria_label(remote.service_name.clone())
+            .test_support()
+            .h_flex()
+            .items_center()
+            .gap(pt(10.))
+            .px(pt(14.))
+            .py(pt(10.))
+            .child(Icon::Provider.regular().flex_none().text_color(p.soft))
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(pt(2.))
+                    .child(
+                        div()
+                            .list()
+                            .font_weight(STRONG)
+                            .truncate()
+                            .child(remote.service_name.clone()),
+                    )
+                    .child(
+                        spoken(remote.address.clone())
+                            .code()
+                            .label()
+                            .text_color(p.faint),
+                    ),
+            )
+            .child(action)
+            .child(more)
+            .into_any_element()
     }
 
     fn access_group(&self, l: Language, cx: &mut Context<Self>) -> Group {
@@ -428,11 +626,7 @@ use uuid::Uuid;
 impl Render for Devices {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
-        let left: Vec<Group> = self
-            .this_device(l, cx)
-            .into_iter()
-            .chain([self.access_group(l, cx)])
-            .collect();
+        let left = [self.environments_group(l, cx), self.access_group(l, cx)];
         let right = [self.pairing_group(l, cx), self.devices_group(l, cx)];
         page(l.other_computers(), l.other_computers_about())
             .left(left)

@@ -102,7 +102,8 @@ impl Start {
         .detach();
         window.focus(&words.focus_handle(cx), cx);
 
-        let device_name = cx.new(|cx| InputState::new(window, cx).default_value("Laptop"));
+        let default_device = host.default_device_name();
+        let device_name = cx.new(|cx| InputState::new(window, cx).default_value(default_device));
         let pairing_code = cx.new(|cx| InputState::new(window, cx).placeholder("mia1-…"));
         cx.subscribe_in(
             &pairing_code,
@@ -199,16 +200,16 @@ impl Start {
         if code.is_empty() {
             return;
         }
+        let host = self.desk.read(cx).host().clone();
         let name = self.device_name.read(cx).value().trim().to_owned();
         let name = if name.is_empty() {
-            "Laptop".into()
+            host.default_device_name()
         } else {
             name
         };
         self.connecting = true;
         self.connect_problem = None;
         cx.notify();
-        let host = self.desk.read(cx).host().clone();
         let task = host.connect_device(&name, &code, cx);
         self._connecting_task = Some(cx.spawn_in(window, async move |this, cx| {
             let outcome = task.await;

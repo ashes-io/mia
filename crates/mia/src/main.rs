@@ -211,9 +211,13 @@ fn main() -> ExitCode {
             attach_console_if_needed();
             explained(mia().and_then(|mia| remote::connect(&mia, &words[1..])))
         }
-        ["disconnect"] => {
+        ["disconnect", ..] => {
             attach_console_if_needed();
-            explained(mia().and_then(|mia| remote::disconnect(&mia)))
+            explained(mia().and_then(|mia| remote::disconnect(&mia, &words[1..])))
+        }
+        ["env", ..] => {
+            attach_console_if_needed();
+            explained(mia().and_then(|mia| remote::env_command(&mia, &words[1..])))
         }
         ["mcp"] => mcp(options),
         ["hook", event] if !event.starts_with('-') => mia_bridge::hook(event, false),
@@ -314,7 +318,7 @@ fn mcp(options: Options) -> ExitCode {
 
 /// Has the service do what the user wants, and opens a window if it takes one.
 fn call(mia: &Mia, wish: Wish) -> Result<(), Complaint> {
-    if remote::load_target(&mia.data)?.is_some() {
+    if remote::load_active_target(&mia.data)?.is_some() {
         return match wish {
             Wish::Show { .. } | Wish::Follow(_) => {
                 let call = Call {

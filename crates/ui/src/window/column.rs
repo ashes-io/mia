@@ -20,7 +20,7 @@ use mia_domain::{
 use super::{
     desk::{Desk, Page, confirm_delete_session},
     entries,
-    frame::{debugged, moves_window, remote_badge, shortcut_icon_button},
+    frame::{debugged, environment_switcher_row, moves_window, shortcut_icon_button},
     keys::Shortcut,
     news::news,
     palette,
@@ -104,7 +104,6 @@ impl Column {
             .gap(pt(6.))
             .pl(pt(8.))
             .child(name)
-            .children(remote_badge(&self.desk, cx))
             .children(debugged(&**self.desk.read(cx).host(), cx))
             .child(div().flex_1())
             .child(fold);
@@ -857,6 +856,8 @@ impl Render for Column {
         }
         column
             .child(self.head(cx))
+            .child(div().flex_none().h(pt(4.)))
+            .child(environment_switcher_row(&self.desk, cx))
             .child(div().flex_none().h(pt(6.)))
             .child(self.search(cx))
             .child(div().flex_none().h(pt(6.)))

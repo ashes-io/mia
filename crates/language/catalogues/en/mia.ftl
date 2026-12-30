@@ -27,7 +27,10 @@ usage =
            mia [OPTIONS] devices     show or change access from other computers (on, off, pair, turn-away)
            mia [OPTIONS] connect CODE [--name NAME]
                                      pair this computer with another computer's Mia
-           mia [OPTIONS] disconnect  forget the paired computer and work on this computer
+           mia [OPTIONS] disconnect [--all | NAME]
+                                     forget a paired computer and work on this computer
+           mia [OPTIONS] env [use|rename|remove]
+                                     list or switch between this computer and paired remotes
            mia [OPTIONS] mcp         show and operate the Mia that runs with --debug, for an MCP client
            mia --version
 

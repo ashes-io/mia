@@ -587,6 +587,15 @@ impl Service {
         self.0.ask(Question::Word(word), Refused::Unknown)
     }
 
+    /// Closes this window's connection to the service at once, even if another handle has not yet
+    /// been dropped.
+    pub fn close(&self) {
+        self.0.wish(Wish::Close);
+        if let Some(voice) = &lock(&self.0.talk).voice {
+            voice.hang_up();
+        }
+    }
+
     /// Asks something that changes nothing, so it does no harm if the answer is lost.
     fn look<T: DeserializeOwned + Send + 'static>(&self, ask: Ask) -> Answer<T> {
         self.0.ask(ask, Refused::OutOfReach)
@@ -601,10 +610,7 @@ fn last<T: DeserializeOwned>(said: &[u8], feed: &Feed<T>) -> bool {
 
 impl Drop for Service {
     fn drop(&mut self) {
-        self.0.wish(Wish::Close);
-        if let Some(voice) = &lock(&self.0.talk).voice {
-            voice.hang_up();
-        }
+        self.close();
     }
 }
 

@@ -67,6 +67,35 @@ pub struct RemoteLine {
     pub address: String,
 }
 
+/// Which Mia service the client window connects to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum EnvironmentTarget {
+    /// The service running on this computer.
+    #[default]
+    Local,
+    /// A paired remote service, identified by this client's device identifier there.
+    Remote(DeviceId),
+}
+
+/// All environments stored on this client: this computer is always available alongside `remotes`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientEnvironments {
+    #[serde(default)]
+    pub active: EnvironmentTarget,
+    #[serde(default)]
+    pub remotes: Vec<RemoteLine>,
+}
+
+impl ClientEnvironments {
+    /// The paired remote service currently active, or `None` when working on this computer.
+    pub fn active_remote(&self) -> Option<&RemoteLine> {
+        let EnvironmentTarget::Remote(id) = self.active else {
+            return None;
+        };
+        self.remotes.iter().find(|r| r.device_id == id)
+    }
+}
+
 /// One entry inside a folder on the service's machine.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderEntry {

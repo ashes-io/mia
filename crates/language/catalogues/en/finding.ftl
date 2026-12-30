@@ -76,5 +76,7 @@ to-find-allowing-devices = remote other computer device allow switch
 to-find-pairing = pair pairing code connect device
 to-find-encryption = tls certificate tunnel
 to-find-paired-devices = devices turn away revoke
+to-find-environments = environment switch remote local computer connect
+to-find-connecting-environment = connect pair remote computer environment bind add
 to-find-bot-templates = bot templates role duty agent model effort identity
 to-find-adding-a-template = add new custom template role duty
