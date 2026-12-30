@@ -49,7 +49,7 @@ say 'Remove'
 sh ~/.local/share/mia/uninstall.sh
 left=$(comm -13 <(echo "$before") <(snapshot))
 echo "$left"
-[[ -s ~/.local/share/mia/mia.db ]]
-data="\.local\(/share\(/mia\(/.*\)\?\)\?\)\?$"
+[[ -s ~/.mia/mia.db ]]
+data="\.mia\(/.*\)\?$"
 if grep -v "^$HOME/$data\|^$HOME/\.cache\|^$HOME/\.config" <<< "$left"; then failed=1; fi
 exit "$failed"

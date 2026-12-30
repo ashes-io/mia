@@ -497,7 +497,7 @@ impl Host for Backstage {
     }
 
     fn folder(&self) -> &Path {
-        Path::new("/home/you/.local/share/mia")
+        Path::new("/home/you/.mia")
     }
 
     fn is_here(&self) -> bool {
