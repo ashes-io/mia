@@ -9,7 +9,7 @@ mod templates;
 mod who;
 
 pub use self::{
-    files::{Files, show_instructions},
+    files::{Files, ProjectMemorySaved, show_instructions},
     paper::Paper,
     setup::{Setup, look_again, model_part, models_or_note, obstacle_note, setup_lines, way_lines},
     spaces::pause_in,

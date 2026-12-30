@@ -1,6 +1,6 @@
 //! What the user finds while nothing is open: choose a project and an optional task work mode,
-//! write what to build, and press Enter — Mia opens the project's unified Room and spawns the
-//! lead and specialists from role templates automatically.
+//! write what to build, and press Enter — Mia starts an isolated task session and spawns the lead
+//! and specialists from role templates automatically.
 
 use gpui_kit::{
     component::{
@@ -13,9 +13,10 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    Animal, BUILTIN_TEMPLATES, Character, Person, Project, ProjectCommand, ProjectId,
+    Animal, BUILTIN_TEMPLATES, Character, Person, Project, ProjectCommand, ProjectId, SessionId,
     WishedMission, Words,
 };
+use uuid::Uuid;
 
 use super::new_session::project_hurdle;
 use crate::{
@@ -27,10 +28,7 @@ use crate::{
     form, heading, icon_button, main_button, main_icon_button,
     mission::task_mode_choice,
     pt, radius, select, small_button, spoken, text_field,
-    window::{
-        desk::{Desk, Spot},
-        pane::Content,
-    },
+    window::desk::{Desk, Spot},
     words_field::{WordsField, Wrote},
 };
 
@@ -309,7 +307,7 @@ impl Start {
             .child(div().h_flex().justify_end().child(connect_btn))
     }
 
-    /// Sends `ProjectCommand::Say` to the chosen trusted project and opens its unified Room.
+    /// Starts a fresh isolated task session in the chosen trusted project and opens it once ready.
     fn begin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_sending {
             return;
@@ -326,8 +324,12 @@ impl Start {
         }
         self.is_sending = true;
         cx.notify();
-        let command = ProjectCommand::Say { project, words };
-        let sent = self.desk.update(cx, |desk, cx| desk.order(command, cx));
+        let id: SessionId = Uuid::now_v7().into();
+        let command = ProjectCommand::StartSession { id, project, words };
+        let sent = self.desk.update(cx, |desk, cx| {
+            desk.await_session(id, cx);
+            desk.order(command, cx)
+        });
         cx.spawn_in(window, async move |start, cx| {
             let ok = sent.await;
             start
@@ -338,9 +340,8 @@ impl Start {
                         start
                             .words
                             .update(cx, |field, cx| field.write(Words::default(), window, cx));
-                        start
-                            .desk
-                            .update(cx, |desk, cx| desk.open(Content::Room { project }, cx));
+                    } else {
+                        start.desk.update(cx, |desk, _| desk.cancel_awaited(id));
                     }
                     cx.notify();
                 })

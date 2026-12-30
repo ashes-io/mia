@@ -29,7 +29,7 @@ impl<'a> Everybody<'a> {
         };
         if mission.terms.formation.arrangement().lead == Leads::Bot {
             let bot = workbench.bot(mission.space.bot);
-            let home = workbench.home(mission.space);
+            let home = workbench.mission_owner_session(mission);
             everybody.lead = home
                 .zip(bot)
                 .map(|(session, bot)| One::leading(session, bot));

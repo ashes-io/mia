@@ -7,7 +7,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Decision, Item, ItemCommand, ItemId, ItemState, SessionCommand, SessionId, Workbench,
+    Decision, Item, ItemCommand, ItemId, ItemState, Role as SessionRole, Session, SessionCommand,
+    SessionId, Workbench,
 };
 
 use super::{bot_items::BotItems, mission_panel::MissionPanel};
@@ -330,14 +331,32 @@ impl Render for Items {
                 .child(item)
                 .into_any_element();
         }
-        self.all.take_if(|all| Some(all.read(cx).space()) != space);
-        if let (None, Some(space)) = (&self.all, space) {
-            self.all = Some(cx.new(|cx| BotItems::new(space, &self.desk, cx)));
+        let current = desk.current().map(|session| line_root(session, &workbench));
+        let key = space.zip(current);
+        self.all.take_if(|all| Some(all.read(cx).key()) != key);
+        if let (None, Some((space, session))) = (&self.all, key) {
+            self.all = Some(cx.new(|cx| BotItems::new(space, session, &self.desk, cx)));
         }
         div()
             .size_full()
             .children(self.all.clone())
             .into_any_element()
+    }
+}
+
+/// The top-level session that anchors `session`'s line of work: a Home session anchors itself,
+/// while a Worker inherits its mission owner or spawning parent (or the space's primary Home for
+/// legacy workers without a recorded parent).
+fn line_root(session: &Session, workbench: &Workbench) -> SessionId {
+    match session.role {
+        SessionRole::Worker { space, parent, .. } => workbench
+            .mission_of(session.id)
+            .and_then(|mission| workbench.mission_owner_session(mission))
+            .map(|owner| owner.id)
+            .or(parent)
+            .or_else(|| workbench.home(space).map(|home| home.id))
+            .unwrap_or(session.id),
+        _ => session.id,
     }
 }
 

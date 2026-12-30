@@ -27,7 +27,9 @@ use crate::{
     asking, circle,
     closeup::Place,
     conversation::general_mention_candidates,
-    icon_button, main_icon_button, pt,
+    icon_button, main_icon_button,
+    mission::task_mode_choice,
+    pt,
     setup::{Room, Setup},
     small_button, spoken,
     window::desk::Desk,
@@ -152,8 +154,15 @@ impl Composer {
             .detach();
             return;
         }
+        let wish = self
+            .desk
+            .read(cx)
+            .workbench()
+            .can_start_mission(self.session)
+            .then_some(self.wish)
+            .flatten();
         let words = Words {
-            wish: self.wish,
+            wish,
             ..self.words.read(cx).words(cx)
         };
         self.write(Words::default(), window, cx);
@@ -377,12 +386,33 @@ impl Composer {
             Room::Enough => (None, hint),
             Room::Little => (hint, None),
         };
+        let mode = self
+            .desk
+            .read(cx)
+            .workbench()
+            .can_start_mission(self.session)
+            .then(|| {
+                let this = cx.weak_entity();
+                task_mode_choice(
+                    self.wish,
+                    move |wish, _, cx| {
+                        this.update(cx, |composer, cx| {
+                            composer.wish = wish;
+                            composer.keep(cx);
+                        })
+                        .ok();
+                    },
+                    cx,
+                )
+            });
         let left = div()
             .h_flex()
+            .flex_wrap()
             .min_w_0()
             .gap(pt(2.))
             .child(add)
-            .child(div().min_w_0().child(permission));
+            .child(div().min_w_0().child(permission))
+            .children(mode);
         let right = div()
             .h_flex()
             .ml_auto()

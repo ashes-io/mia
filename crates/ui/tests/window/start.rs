@@ -1,12 +1,12 @@
 //! What the user finds while nothing is open: choose a project and an optional task work mode,
-//! write what to build, and press Enter to open the project's unified Room.
+//! write what to build, and press Enter to start an isolated task session.
 
 use std::path::PathBuf;
 
 use gpui_kit::{Role, TestAppContext, test::TestWindowExt as _};
 use mia_domain::{
-    Command, FolderEntry, Formation, ProjectCommand, Refused, RemoteLine, WishedMission, Words,
-    Workbench,
+    Command, FolderEntry, Formation, ProjectCommand, Refused, RemoteLine, Session, SessionId,
+    SessionState, Space, WishedMission, Words, Workbench,
 };
 use mia_ui::{Away, Language};
 
@@ -25,29 +25,56 @@ pub fn fresh() -> Workbench {
     }
 }
 
+fn started_session(commands: &[Command]) -> Option<(SessionId, mia_domain::ProjectId, Words)> {
+    commands.iter().rev().find_map(|command| match command {
+        Command::Project(ProjectCommand::StartSession { id, project, words }) => {
+            Some((*id, *project, words.clone()))
+        }
+        _ => None,
+    })
+}
+
+fn attach_started_session(
+    user: &mut User<'_>,
+    session_id: SessionId,
+    project: mia_domain::ProjectId,
+    title: &str,
+) {
+    let mut workbench = user.workbench();
+    let bot_id = sample::id(sample::CELIA);
+    if workbench.bot(bot_id).is_none() {
+        workbench.bots = sample::workbench(Language::EN).bots;
+    }
+    let mut session = Session::new(
+        session_id,
+        mia_domain::Role::Home(Space::in_project(bot_id, project)),
+        workbench.bots[0].agent.clone(),
+        sample::ago(0),
+    );
+    session.project = Some(project);
+    session.title = title.into();
+    session.state = SessionState::Working;
+    workbench.sessions.push(session);
+    user.show(Ok(workbench));
+}
+
 #[gpui_kit::test]
 async fn words_are_enough_to_begin(cx: &mut TestAppContext) {
     let mut user = User::of(fresh(), cx).await;
-    // The field has the keyboard, and pressing Enter sends the task to the project and opens its Room.
+    // Pressing Enter sends StartSession for a fresh isolated session and opens it once it arrives.
     user.type_in(WISH);
     user.press("enter");
-    assert_eq!(
-        user.asked(),
-        [ProjectCommand::Say {
-            project: id(1),
-            words: WISH.into(),
-        }
-        .into()]
-    );
-    let panes: Vec<String> = user.see(|window| {
-        window
-            .within("stage")
-            .find_all_by_role(Role::Group)
-            .into_iter()
-            .filter_map(|it| it.label().map(str::to_owned))
-            .collect()
-    });
-    assert!(panes.contains(&"shop-web".to_owned()), "{panes:?}");
+    let (session_id, project, words) = started_session(&user.asked()).expect("StartSession sent");
+    assert_eq!(project, id(1));
+    assert_eq!(words, WISH.into());
+
+    // Before the new session arrives, Start does not jump into the project's Room.
+    assert!(!user.sees("Ready in shop-web"));
+
+    attach_started_session(&mut user, session_id, project, WISH);
+    assert!(!user.sees("What is to be done"));
+    assert!(user.sees("Message"));
+    assert!(!user.sees("Ready in shop-web"));
 }
 
 #[gpui_kit::test]
@@ -80,20 +107,18 @@ async fn a_work_mode_can_be_chosen_for_the_task_and_templates_are_one_click_away
     user.click("How it works: Auto");
     user.click("Swarm");
     user.click("Begin");
+    let (_, project, words) = started_session(&user.asked()).expect("StartSession sent");
+    assert_eq!(project, id(1));
     assert_eq!(
-        user.asked(),
-        [ProjectCommand::Say {
-            project: id(1),
-            words: Words {
-                text: WISH.into(),
-                wish: Some(WishedMission {
-                    formation: Formation::Swarm,
-                    team: None,
-                }),
-                ..Words::default()
-            },
+        words,
+        Words {
+            text: WISH.into(),
+            wish: Some(WishedMission {
+                formation: Formation::Swarm,
+                team: None,
+            }),
+            ..Words::default()
         }
-        .into()]
     );
 }
 
@@ -108,7 +133,10 @@ async fn words_stay_when_the_task_cannot_be_sent(cx: &mut TestAppContext) {
     user.press("enter");
     let said = user.asked().split_off(before);
     assert!(
-        matches!(&said[..], [Command::Project(ProjectCommand::Say { words, .. })] if words.text == WISH),
+        matches!(
+            &said[..],
+            [Command::Project(ProjectCommand::StartSession { words, .. })] if words.text == WISH
+        ),
         "{said:#?}"
     );
 }
@@ -139,20 +167,22 @@ async fn a_folder_has_to_be_there_and_trusted_first(cx: &mut TestAppContext) {
     workbench.projects[0].trusted = true;
     user.show(Ok(workbench));
     user.click("Begin");
+    let asked = user.asked();
     assert_eq!(
-        user.asked(),
-        [
-            ProjectCommand::Trust {
-                project: id(1),
-                trusted: true,
-            }
-            .into(),
-            ProjectCommand::Say {
-                project: id(1),
-                words: WISH.into(),
-            }
-            .into(),
-        ]
+        asked[0],
+        ProjectCommand::Trust {
+            project: id(1),
+            trusted: true,
+        }
+        .into()
+    );
+    assert!(
+        matches!(
+            &asked[1..],
+            [Command::Project(ProjectCommand::StartSession { project, words, .. })]
+                if *project == id(1) && *words == WISH.into()
+        ),
+        "{asked:#?}"
     );
 }
 
@@ -273,27 +303,16 @@ async fn new_session_and_closing_the_last_pane_open_the_start_page(cx: &mut Test
     assert!(user.sees("Start the session"));
     user.press("escape");
 
-    // Submitting a wish from Start opens that project's Room.
+    // Submitting a wish from Start starts an isolated session and opens it when it arrives.
     user.click("What is to be done");
     user.type_in(WISH);
     user.press("enter");
-    assert_eq!(
-        user.asked(),
-        [ProjectCommand::Say {
-            project: id(1),
-            words: WISH.into(),
-        }
-        .into()]
-    );
-    let panes: Vec<String> = user.see(|window| {
-        window
-            .within("stage")
-            .find_all_by_role(Role::Group)
-            .into_iter()
-            .filter_map(|it| it.label().map(str::to_owned))
-            .collect()
-    });
-    assert!(panes.contains(&"shop-web".to_owned()), "{panes:?}");
+    let (session_id, project, words) = started_session(&user.asked()).expect("StartSession sent");
+    assert_eq!(project, id(1));
+    assert_eq!(words, WISH.into());
+    attach_started_session(&mut user, session_id, project, WISH);
+    assert!(!user.sees("What is to be done"));
+    assert!(user.sees("Message"));
 
     // Closing the last pane lands directly back on the Start page.
     user.press("ctrl-shift-w");
@@ -313,16 +332,9 @@ async fn new_session_and_closing_the_last_pane_open_the_start_page(cx: &mut Test
     user.click("What is to be done");
     user.type_in(WISH);
     user.press("enter");
-    assert_eq!(
-        user.asked().last(),
-        Some(
-            &ProjectCommand::Say {
-                project: id(2),
-                words: WISH.into(),
-            }
-            .into()
-        )
-    );
+    let (_, project, words) = started_session(&user.asked()).expect("StartSession sent");
+    assert_eq!(project, id(2));
+    assert_eq!(words, WISH.into());
 }
 
 #[gpui_kit::test]
@@ -390,16 +402,9 @@ async fn clicking_a_trusted_project_or_its_new_session_button_opens_start_presel
     assert!(user.sees("What is to be done"));
     user.type_in(WISH);
     user.press("enter");
-    assert_eq!(
-        user.asked().last(),
-        Some(
-            &ProjectCommand::Say {
-                project: id(1),
-                words: WISH.into(),
-            }
-            .into()
-        )
-    );
+    let (_, project, words) = started_session(&user.asked()).expect("StartSession sent");
+    assert_eq!(project, id(1));
+    assert_eq!(words, WISH.into());
 
     // Clicking the sibling new-session icon button right after a project's name also opens Start
     // preselected to that project.
@@ -407,16 +412,11 @@ async fn clicking_a_trusted_project_or_its_new_session_button_opens_start_presel
     assert!(user.sees("What is to be done"));
     user.type_in(WISH);
     user.press("enter");
-    assert_eq!(
-        user.asked().last(),
-        Some(
-            &ProjectCommand::Say {
-                project: id(2),
-                words: WISH.into(),
-            }
-            .into()
-        )
-    );
+    let (stream_session, project, words) =
+        started_session(&user.asked()).expect("StartSession sent");
+    assert_eq!(project, id(2));
+    assert_eq!(words, WISH.into());
+    attach_started_session(&mut user, stream_session, id(2), "Stream task");
 
     // Ctrl+click on a trusted project opens its unified Room beside the active pane.
     let shop = user.place_in("column", "shop-web");
@@ -434,7 +434,8 @@ async fn clicking_a_trusted_project_or_its_new_session_button_opens_start_presel
             .filter_map(|it| it.label().map(str::to_owned))
             .collect()
     });
-    assert_eq!(panes, ["stream-kit", "shop-web"]);
+    assert_eq!(panes.len(), 2, "{panes:?}");
+    assert_eq!(panes[1], "shop-web");
 
     // Right-clicking a trusted project row offers both New session and Open project room.
     user.click_in("column", "New session in shop-web");

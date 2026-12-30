@@ -118,7 +118,7 @@ impl Profile {
             position,
             job,
             problem: None,
-            files: cx.new(|cx| BotFiles::for_profile(id, desk, cx)),
+            files: cx.new(|cx| BotFiles::for_profile(id, desk, window, cx)),
         }
     }
 
@@ -219,7 +219,7 @@ impl Profile {
         };
         let mut homes = workbench
             .spaces_of(self.bot)
-            .filter_map(|it| workbench.home(it));
+            .flat_map(|it| workbench.homes(it));
         let has_talked = homes.any(|home| home.native_id.is_some());
         if bot.agent.agent == setup.agent.agent || !has_talked {
             return self.change(cx, |bot| setup.apply(bot));
@@ -311,11 +311,30 @@ impl Profile {
                 .icon(Icon::Chat.filled())
                 .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.pick(id, false, cx)))
         };
+        let new_session = {
+            let desk = self.desk.clone();
+            let bot_name = l.bot(bot);
+            button("new-session", l.new_session())
+                .icon(Icon::NewSession.regular())
+                .accessibility_label(l.new_session_with(&bot_name))
+                .on_click(move |event, _, cx| {
+                    let beside = event.modifiers().secondary(cx);
+                    desk.update(cx, |desk, cx| {
+                        let space = desk
+                            .workbench()
+                            .spaces_of(id)
+                            .find(|space| space.project.is_some())
+                            .unwrap_or_else(|| mia_domain::Space::without_project(id));
+                        desk.start_bot_session(space, beside, cx);
+                    });
+                })
+        };
         let buttons = div()
             .h_flex()
             .flex_wrap()
             .gap(pt(6.))
             .child(talk)
+            .child(new_session)
             .child(pause)
             .child(delete);
         let this = cx.weak_entity();

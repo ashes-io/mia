@@ -11,5 +11,6 @@ background-collaboration = バックグラウンド連携：{ NUMBER($roles) }�
 expand-spectator = 展開して見学
 collapse-spectator = 折りたたむ
 open-mission-beside = 横にミッションを開く
+all-threads = すべて
 merged-into-branch = { $branch }にマージ済み
 merged-into-branch-commit = { $branch }にマージ済み（{ $commit }）

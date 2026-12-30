@@ -469,16 +469,19 @@ impl Language {
             Some(item) => item.title.clone().into(),
             None => Called::session(session, workbench, self),
         };
+        let has_task_title = bot.is_some_and(|bot| self.home_task_title(session, bot).is_some());
         let who = match session.role {
             Role::Direct => Some(self.your_session().into()),
             Role::Worker { .. } => match workbench.mission_of(session.id) {
                 Some(mission) => Some(self.mission(mission, workbench).into()),
                 None => name.map(|name| self.worker_of(&name)),
             },
-            Role::Home(_) if of_item.is_none() => None,
-            Role::Home(_) | Role::Run { .. } => {
-                bot.map(|bot| Called::bot(bot, self).spoken().into())
-            }
+            Role::Home(_) if of_item.is_none() && !has_task_title => None,
+            Role::Home(_) | Role::Run { .. } => bot.map(|bot| {
+                Called::home_bot(bot, session.template.as_deref(), self)
+                    .spoken()
+                    .into()
+            }),
         };
         let job = bot.map(|bot| bot.job.clone());
         let project = workbench.project_name(session.project);

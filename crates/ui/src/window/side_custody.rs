@@ -58,8 +58,8 @@ impl SideCustody {
     pub fn offered_panels(shown: Option<Content>, workbench: &Workbench) -> &'static [Panel] {
         match shown {
             Some(Content::Room { project }) => match workbench.changes_session_in(project) {
-                Some(_) => &[Panel::Changes],
-                None => &[],
+                Some(_) => &[Panel::Changes, Panel::Files],
+                None => &[Panel::Files],
             },
             Some(Content::Mission { mission }) => {
                 let Some(mission) = workbench.mission(mission) else {
@@ -319,6 +319,9 @@ mod tests {
         landed.project = Some(proj.id);
         landed.worktree = Some(worktree());
 
+        let mut direct_in_project = Session::new(id(103), Role::Direct, agent(), at(0));
+        direct_in_project.project = Some(proj.id);
+
         let goal = Item::new(id(50), 1, "Goal".into(), String::new(), space, at(0));
         let teamwork = mission_with(60, space, goal.id, Formation::Teamwork);
         let mut workflow_landed = mission_with(61, space, goal.id, Formation::Workflow);
@@ -326,7 +329,12 @@ mod tests {
 
         let wb = Workbench {
             projects: vec![proj.clone()],
-            sessions: vec![direct.clone(), home.clone(), landed.clone()],
+            sessions: vec![
+                direct.clone(),
+                home.clone(),
+                landed.clone(),
+                direct_in_project.clone(),
+            ],
             items: vec![goal],
             missions: vec![teamwork.clone(), workflow_landed.clone()],
             ..Workbench::default()
@@ -335,6 +343,10 @@ mod tests {
         assert_eq!(
             SideCustody::offered_panels(Some(Content::Session(direct.id)), &wb),
             &[Panel::Changes, Panel::Browser]
+        );
+        assert_eq!(
+            SideCustody::offered_panels(Some(Content::Session(direct_in_project.id)), &wb),
+            &[Panel::Changes, Panel::Files, Panel::Browser]
         );
         assert_eq!(
             SideCustody::offered_panels(Some(Content::Session(home.id)), &wb),
@@ -360,7 +372,13 @@ mod tests {
         );
         assert_eq!(
             SideCustody::offered_panels(Some(Content::Room { project: proj.id }), &wb),
-            &[Panel::Changes]
+            &[Panel::Changes, Panel::Files]
+        );
+        let mut wb_no_changes = wb.clone();
+        wb_no_changes.sessions.retain(|s| s.id != landed.id);
+        assert_eq!(
+            SideCustody::offered_panels(Some(Content::Room { project: proj.id }), &wb_no_changes),
+            &[Panel::Files]
         );
         assert_eq!(
             SideCustody::changes_session(

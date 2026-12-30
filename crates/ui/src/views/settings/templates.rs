@@ -1,22 +1,25 @@
 //! Built-in and custom role templates: which specialist roles Mia spawns automatically for each
 //! duty, their preferred agent and model, and custom templates of the user's own.
 
-use std::{collections::HashSet, rc::Rc};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 use gpui_kit::{
     base::{self, SelectableText},
     component::{
         Disableable as _, StyledExt as _,
         button::ButtonVariants as _,
-        input::Textarea,
+        input::{InputEvent, InputState, Textarea},
         popover::{Popover, PopoverState},
     },
     prelude::*,
     *,
 };
 use mia_domain::{
-    AgentChoice, BotTemplate, CustomDuty, Duty, MissionSettings, Profile, Selection,
-    TemplateSettings,
+    AgentChoice, BotTemplate, CustomDuty, Duty, MemoryCommand, MemoryFilter, MemoryId, MemoryKind,
+    MemoryRecord, MemoryScope, MemoryTier, MissionSettings, Profile, Selection, TemplateSettings,
 };
 use uuid::Uuid;
 
@@ -29,10 +32,12 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, LiveLines,
     LiveText, STRONG, Surfaces as _, TextSize as _, agent_tile,
     bot::{change_templates, effective_templates, models_or_note, one_line, template_settings},
-    button, chip, form, hint, long_choice, main_button, model_control, pictured_chip, pt, radius,
+    button, chip, form, hint, icon_button, long_choice, main_button, model_control, pictured_chip,
+    pt, radius,
     setup::words_of,
     small_button, spoken,
     team::duty_tag,
+    text_field,
     window::{
         desk::{Desk, Spot},
         words::joined,
@@ -49,6 +54,9 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
         TemplatesPage {
             desk,
             expanded: HashSet::new(),
+            role_memories: HashMap::new(),
+            role_inputs: HashMap::new(),
+            role_tasks: HashMap::new(),
         }
     })
     .into()
@@ -102,14 +110,234 @@ pub fn open_custom(
 struct TemplatesPage {
     desk: Entity<Desk>,
     expanded: HashSet<String>,
+    role_memories: HashMap<String, Vec<MemoryRecord>>,
+    role_inputs: HashMap<String, Entity<InputState>>,
+    role_tasks: HashMap<String, Task<()>>,
 }
 
 impl TemplatesPage {
-    fn toggle_identity(&mut self, id: &str, cx: &mut Context<Self>) {
+    fn toggle_identity(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if !self.expanded.remove(id) {
             self.expanded.insert(id.to_owned());
+            self.ensure_role_input(id, window, cx);
+            self.load_role_memory(id, cx);
         }
         cx.notify();
+    }
+
+    fn ensure_role_input(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.role_inputs.contains_key(id) {
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx));
+        hint(&input, |l| l.add_memory_note(), window, cx);
+        cx.observe(&input, |_, _, cx| cx.notify()).detach();
+        let template_id = id.to_owned();
+        cx.subscribe_in(&input, window, move |this, _, event, window, cx| {
+            if let InputEvent::PressEnter { .. } = event {
+                this.add_role_memory(&template_id, window, cx);
+            }
+        })
+        .detach();
+        self.role_inputs.insert(id.to_owned(), input);
+    }
+
+    fn load_role_memory(&mut self, id: &str, cx: &mut Context<Self>) {
+        let host = self.desk.read(cx).host().clone();
+        let template_id = id.to_owned();
+        let task = host.list_memory(
+            MemoryFilter {
+                scopes: vec![MemoryScope::Role {
+                    template_id: template_id.clone(),
+                    project: None,
+                }],
+                tier: None,
+                kind: None,
+                topic: None,
+                include_expired: false,
+                limit: 100,
+            },
+            cx,
+        );
+        let key = template_id.clone();
+        self.role_tasks.insert(
+            key,
+            cx.spawn(async move |this, cx| {
+                let records = task.await.unwrap_or_default();
+                this.update(cx, |this, cx| {
+                    this.role_memories.insert(template_id, records);
+                    cx.notify();
+                })
+                .ok();
+            }),
+        );
+    }
+
+    fn add_role_memory(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = self.role_inputs.get(id).cloned() else {
+            return;
+        };
+        let content = input.read(cx).value().trim().to_owned();
+        if content.is_empty() {
+            return;
+        }
+        input.update(cx, |state, cx| state.set_value("", window, cx));
+        let template_id = id.to_owned();
+        let ordered = self.desk.update(cx, |desk, cx| {
+            desk.order(
+                MemoryCommand::Upsert {
+                    scope: MemoryScope::Role {
+                        template_id: template_id.clone(),
+                        project: None,
+                    },
+                    tier: MemoryTier::LongTerm,
+                    kind: MemoryKind::Procedural,
+                    topic: None,
+                    slot_key: None,
+                    content,
+                    citations: Vec::new(),
+                    ttl_days: None,
+                    pinned: false,
+                },
+                cx,
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            if ordered.await {
+                this.update(cx, |this, cx| this.load_role_memory(&template_id, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn pin_role_memory(
+        &mut self,
+        template_id: String,
+        id: MemoryId,
+        pinned: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let ordered = self.desk.update(cx, |desk, cx| {
+            desk.order(MemoryCommand::Pin { id, pinned }, cx)
+        });
+        cx.spawn(async move |this, cx| {
+            if ordered.await {
+                this.update(cx, |this, cx| this.load_role_memory(&template_id, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn remove_role_memory(&mut self, template_id: String, id: MemoryId, cx: &mut Context<Self>) {
+        let ordered = self
+            .desk
+            .update(cx, |desk, cx| desk.order(MemoryCommand::Remove { id }, cx));
+        cx.spawn(async move |this, cx| {
+            if ordered.await {
+                this.update(cx, |this, cx| this.load_role_memory(&template_id, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn role_memory_box(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let input = self.role_inputs.get(id)?;
+        let l = cx.language();
+        let p = cx.palette();
+        let records = self.role_memories.get(id);
+        let mut rows = div().v_flex().gap(pt(4.));
+        if let Some(records) = records {
+            for (nth, rec) in records.iter().enumerate() {
+                let rec_id = rec.id;
+                let pinned = rec.pinned;
+                let tpl_pin = id.to_owned();
+                let tpl_rm = id.to_owned();
+                let pin_label = if pinned {
+                    l.unpin_memory()
+                } else {
+                    l.pin_memory()
+                };
+                rows = rows.child(
+                    div()
+                        .h_flex()
+                        .gap(pt(6.))
+                        .py(pt(4.))
+                        .when(nth > 0, |r| r.border_t_1().border_color(p.line))
+                        .child(spoken(rec.content.clone()).flex_1().min_w_0().list())
+                        .child(
+                            small_button(
+                                ElementId::Name(format!("tpl-pin-{id}-{nth}").into()),
+                                pin_label,
+                            )
+                            .ghost()
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.pin_role_memory(tpl_pin.clone(), rec_id, !pinned, cx);
+                                },
+                            )),
+                        )
+                        .child(
+                            icon_button(
+                                ElementId::Name(format!("tpl-rm-{id}-{nth}").into()),
+                                Icon::Remove,
+                                l.delete_it(),
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.remove_role_memory(tpl_rm.clone(), rec_id, cx);
+                                },
+                            )),
+                        ),
+                );
+            }
+        }
+        let can_add = !input.read(cx).value().trim().is_empty();
+        let tpl_add = id.to_owned();
+        Some(
+            div()
+                .id(ElementId::Name(format!("role-memory-{id}").into()))
+                .test_support()
+                .v_flex()
+                .gap(pt(6.))
+                .mt(pt(8.))
+                .px(pt(10.))
+                .py(pt(8.))
+                .well(cx)
+                .child(
+                    div()
+                        .v_flex()
+                        .gap(pt(2.))
+                        .child(spoken(l.role_memory()).label().font_weight(STRONG))
+                        .child(spoken(l.what_role_memory_is()).second().text_color(p.faint)),
+                )
+                .child(rows)
+                .child(
+                    div()
+                        .h_flex()
+                        .gap(pt(6.))
+                        .child(div().flex_1().min_w_0().child(text_field(
+                            input,
+                            l.add_memory_note(),
+                            cx,
+                        )))
+                        .child(
+                            small_button(
+                                ElementId::Name(format!("tpl-add-memory-{id}").into()),
+                                l.add(),
+                            )
+                            .disabled(!can_add)
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.add_role_memory(&tpl_add, window, cx);
+                                },
+                            )),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
 
     fn template_row(
@@ -170,7 +398,9 @@ impl TemplatesPage {
         )
         .ghost()
         .accessibility_label(preview_label)
-        .on_click(cx.listener(move |this, _, _, cx| this.toggle_identity(&id_toggle, cx)));
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.toggle_identity(&id_toggle, window, cx);
+        }));
 
         let edit_custom = (!template.builtin).then(|| {
             let desk = self.desk.clone();
@@ -210,6 +440,8 @@ impl TemplatesPage {
                     .in_paint_order(),
                 )
         });
+
+        let role_memory_box = is_expanded.then(|| self.role_memory_box(&id, cx)).flatten();
 
         div()
             .id(ElementId::Name(format!("template-{id}").into()))
@@ -252,6 +484,7 @@ impl TemplatesPage {
             )
             .child(spoken(template.job.clone()).second().text_color(p.soft))
             .children(identity_box)
+            .children(role_memory_box)
             .into_any_element()
     }
 

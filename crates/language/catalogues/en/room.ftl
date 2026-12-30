@@ -19,5 +19,6 @@ background-collaboration = { $roles ->
 expand-spectator = Spectate
 collapse-spectator = Fold
 open-mission-beside = Open mission beside
+all-threads = All
 merged-into-branch = Merged into { $branch }
 merged-into-branch-commit = Merged into { $branch } ({ $commit })

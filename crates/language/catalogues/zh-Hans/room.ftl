@@ -11,5 +11,6 @@ background-collaboration = 后台协作：已自动生成{ NUMBER($roles) }名�
 expand-spectator = 展开旁观
 collapse-spectator = 收起旁观
 open-mission-beside = 分屏打开任务视图
+all-threads = 全部
 merged-into-branch = 已合并到{ $branch }
 merged-into-branch-commit = 已合并到{ $branch }（{ $commit }）

@@ -59,6 +59,7 @@ pub fn all(
                     (l.your_name(), l.to_find_your_name()),
                     (l.your_picture(), l.to_find_your_picture()),
                     (l.your_data(), l.to_find_your_data()),
+                    (l.global_memory(), l.to_find_global_memory()),
                 ] {
                     all.push(setting(Spot::You, name, within.clone(), also));
                 }

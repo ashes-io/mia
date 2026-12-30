@@ -226,8 +226,13 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
         .selected(state.side().is_some())
         .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_side))
     };
-    // Where there is no room for both, the session of a member has taken the place of its mission.
-    let led_from = session.and_then(|session| workbench.mission_of(session.id));
+    // Where there is no room for both, the session of a member or lead has taken the place of its
+    // mission.
+    let led_from = session.and_then(|session| {
+        workbench
+            .mission_of(session.id)
+            .or_else(|| workbench.mission_of_session(session.id))
+    });
     let led_from = led_from.map(|mission| Content::from(mission.id));
     let led_from = led_from.filter(|mission| panes.pane_of(mission).is_none());
     let back = led_from.map(|mission| {
@@ -278,32 +283,54 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
     let steer = steer.and_then(|mission| pause(desk, mission, l));
     let session_actions = session
         .filter(|session| {
-            content == Some(session.id.into()) && workbench.is_session_manageable(session.id)
+            content == Some(session.id.into())
+                && (workbench.is_session_manageable(session.id) || session.space().is_some())
         })
         .map(|session| {
             let (desk, id, archived) = (desk.clone(), session.id, session.archived);
+            let can_manage = workbench.is_session_manageable(id);
+            let bot_space = session
+                .space()
+                .filter(|space| workbench.bot(space.bot).is_some());
             icon_button("session-actions", Icon::More, l.session_actions())
                 .dropdown_menu_with_anchor(
                     Anchor::TopRight,
-                    crate::live_menu(move |menu, l, _, _| {
-                        let desk_archive = desk.clone();
-                        let desk_delete = desk.clone();
-                        let label = match archived {
-                            true => l.unarchive_session(),
-                            false => l.archive_session(),
-                        };
-                        menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                            desk_archive.update(cx, |desk, cx| {
-                                desk.archive_session(id, !archived, cx);
-                            });
-                        }))
-                        .item(
-                            PopupMenuItem::new(l.delete_session()).on_click(
-                                move |_, window, cx| {
-                                    confirm_delete_session(&desk_delete, id, window, cx);
-                                },
-                            ),
-                        )
+                    crate::live_menu(move |mut menu, l, _, cx| {
+                        if let Some(space) = bot_space
+                            && let Some(bot) = desk.read(cx).workbench().bot(space.bot)
+                        {
+                            let bot_name = l.bot(bot);
+                            let desk_new = desk.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(l.new_session_with(&bot_name)).on_click(
+                                    move |_, _, cx| {
+                                        desk_new.update(cx, |desk, cx| {
+                                            desk.start_bot_session(space, false, cx);
+                                        });
+                                    },
+                                ),
+                            );
+                        }
+                        if can_manage {
+                            let desk_archive = desk.clone();
+                            let desk_delete = desk.clone();
+                            let label = match archived {
+                                true => l.unarchive_session(),
+                                false => l.archive_session(),
+                            };
+                            menu = menu
+                                .item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                                    desk_archive.update(cx, |desk, cx| {
+                                        desk.archive_session(id, !archived, cx);
+                                    });
+                                }))
+                                .item(PopupMenuItem::new(l.delete_session()).on_click(
+                                    move |_, window, cx| {
+                                        confirm_delete_session(&desk_delete, id, window, cx);
+                                    },
+                                ));
+                        }
+                        menu
                     }),
                 )
         });
@@ -564,8 +591,17 @@ fn whose(session: &Session, desk: &Desk, cx: &App) -> String {
     let bot = session.bot().and_then(|bot| workbench.bot(bot));
     match session.role {
         SessionRole::Home(space) => {
-            let project = workbench.project_name(space.project);
-            project.unwrap_or_else(|| l.no_project().into())
+            let project = workbench
+                .project_name(space.project)
+                .unwrap_or_else(|| l.no_project().into());
+            let bot_meta = bot
+                .filter(|b| l.home_task_title(session, b).is_some())
+                .map(|b| {
+                    Called::home_bot(b, session.template.as_deref(), l)
+                        .spoken()
+                        .to_string()
+                });
+            joined(bot_meta.into_iter().chain([project]))
         }
         _ => {
             let bot = bot.map(|bot| l.bot(bot));

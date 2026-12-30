@@ -64,6 +64,7 @@ pub enum FeedItem {
     User {
         key: String,
         at: Timestamp,
+        session: SessionId,
         words: Words,
     },
     Reply(ReplyItem),
@@ -75,6 +76,22 @@ pub enum FeedItem {
         commit: Option<String>,
         extent: String,
     },
+}
+
+/// One selectable thread in the Project Room's Active threads strip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ThreadTarget {
+    Session(SessionId),
+    Mission(MissionId),
+}
+
+/// Display data for a single pill in the Active threads strip.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoomThread {
+    pub target: ThreadTarget,
+    pub title: Called,
+    pub portrait: Option<Portrait>,
+    pub sign: Option<Sign>,
 }
 
 impl FeedItem {
@@ -133,9 +150,28 @@ pub enum RoomDecision<'a> {
     },
 }
 
+impl RoomDecision<'_> {
+    /// The originating session of this decision, used to attribute decisions across parallel threads.
+    pub fn origin_session(&self, workbench: &Workbench) -> Option<SessionId> {
+        match self {
+            Self::Proposal(id) => workbench.proposal(*id).map(|p| p.session),
+            Self::Inquiry { session, .. }
+            | Self::Session(session)
+            | Self::Landing { session, .. } => Some(*session),
+            Self::Item(item) => workbench.session_of(item).map(|s| s.id).or(item.session),
+            Self::Mission(id) => workbench
+                .mission(*id)
+                .and_then(|m| workbench.mission_owner_session(m))
+                .map(|s| s.id),
+        }
+    }
+}
+
 /// Pure snapshot of a project's unified Room at `now`.
 pub struct ProjectRoom<'a> {
     pub sign: Option<Sign>,
+    pub threads: Vec<RoomThread>,
+    pub front_sessions: usize,
     pub missions: Vec<&'a Mission>,
     pub feed: Vec<FeedItem>,
     pub spectator_roles: Vec<&'a Session>,
@@ -152,15 +188,54 @@ impl<'a> ProjectRoom<'a> {
         now: Timestamp,
         l: Language,
     ) -> Self {
-        let sessions = workbench.project_sessions(project);
-        let missions: Vec<&'a Mission> = workbench
+        Self::with_thread(project, None, workbench, look, now, l)
+    }
+
+    pub fn with_thread<'b>(
+        project: ProjectId,
+        thread: Option<ThreadTarget>,
+        workbench: &'a Workbench,
+        look: impl Fn(SessionId) -> Option<SessionLook<'b>>,
+        now: Timestamp,
+        l: Language,
+    ) -> Self {
+        let all_sessions = workbench.project_sessions(project);
+        let all_missions: Vec<&'a Mission> = workbench
             .missions
             .iter()
             .filter(|m| m.space.project == Some(project))
             .collect();
+        let has_front = all_sessions.iter().any(|s| is_front_stage(s, workbench));
+        let front_sessions = all_sessions
+            .iter()
+            .filter(|s| !has_front || is_front_stage(s, workbench))
+            .count();
+
+        let threads = collect_threads(&all_sessions, &all_missions, has_front, workbench, now, l);
+        let active_filter = thread.filter(|t| threads.iter().any(|it| it.target == *t));
+
+        let session_matches = |session: &Session| match active_filter {
+            None => true,
+            Some(target) => session_in_thread(session, target, workbench),
+        };
+        let mission_matches = |mission: &Mission| match active_filter {
+            None => true,
+            Some(ThreadTarget::Mission(mid)) => mission.id == mid,
+            Some(ThreadTarget::Session(sid)) => workbench
+                .mission_owner_session(mission)
+                .is_some_and(|owner| owner.id == sid),
+        };
+
+        let sessions: Vec<&'a Session> = all_sessions
+            .into_iter()
+            .filter(|s| session_matches(s))
+            .collect();
+        let missions: Vec<&'a Mission> = all_missions
+            .into_iter()
+            .filter(|m| mission_matches(m))
+            .collect();
         let any_running = missions.iter().any(|m| m.is_at_work())
             || sessions.iter().any(|s| s.state.is_running());
-        let has_front = sessions.iter().any(|s| is_front_stage(s, workbench));
 
         let mut feed = Vec::new();
         let mut spectator_roles: Vec<&'a Session> = Vec::new();
@@ -222,6 +297,7 @@ impl<'a> ProjectRoom<'a> {
                         feed.push(FeedItem::User {
                             key: format!("user-{}-{place}", session.id),
                             at: event.at,
+                            session: session.id,
                             words: words.clone(),
                         });
                     }
@@ -322,12 +398,29 @@ impl<'a> ProjectRoom<'a> {
             });
         }
 
+        let session_ids: HashSet<SessionId> = sessions.iter().map(|s| s.id).collect();
         for item in workbench.items.iter().filter(|it| {
-            it.owner.project == Some(project)
+            let in_project = it.owner.project == Some(project)
                 || it
                     .part
                     .as_ref()
-                    .is_some_and(|part| project_mission_ids.contains(&part.mission))
+                    .is_some_and(|part| project_mission_ids.contains(&part.mission));
+            in_project
+                && match active_filter {
+                    None => true,
+                    Some(ThreadTarget::Mission(mid)) => {
+                        it.part.as_ref().is_some_and(|part| part.mission == mid)
+                            || workbench
+                                .mission(mid)
+                                .is_some_and(|m| m.terms.goal == it.id)
+                    }
+                    Some(ThreadTarget::Session(sid)) => {
+                        it.session == Some(sid)
+                            || workbench
+                                .session_of(it)
+                                .is_some_and(|s| session_ids.contains(&s.id))
+                    }
+                }
         }) {
             let Some(part) = &item.part else {
                 continue;
@@ -379,16 +472,26 @@ impl<'a> ProjectRoom<'a> {
             }
         }
 
-        let party_in_project = |party: Party| match party {
-            Party::Bot(sp) => sp.project == Some(project),
-            Party::Session(sid) | Party::Worker(sid) => workbench
-                .session(sid)
-                .is_some_and(|s| !s.archived && s.in_project(project)),
+        let party_in_scope = |party: Party| match party {
+            Party::Bot(sp) => {
+                sp.project == Some(project)
+                    && match active_filter {
+                        None => true,
+                        Some(_) => workbench
+                            .home(sp)
+                            .is_some_and(|h| session_ids.contains(&h.id)),
+                    }
+            }
+            Party::Session(sid) | Party::Worker(sid) => workbench.session(sid).is_some_and(|s| {
+                !s.archived
+                    && s.in_project(project)
+                    && (active_filter.is_none() || session_ids.contains(&sid))
+            }),
         };
         for conversation in workbench.conversations() {
             for said in &conversation.said {
                 if let Said::Message(msg) = said
-                    && (party_in_project(msg.from) || party_in_project(msg.to))
+                    && (party_in_scope(msg.from) || party_in_scope(msg.to))
                 {
                     let first = msg
                         .text
@@ -427,10 +530,24 @@ impl<'a> ProjectRoom<'a> {
         let mut seen_roles = HashSet::new();
         spectator_roles.retain(|s| seen_roles.insert(s.id));
 
-        let decisions = collect_decisions(project, &sessions, &missions, workbench, &look, now, l);
+        let decisions = collect_decisions(
+            DecisionScope {
+                project,
+                active_filter,
+                session_ids: &session_ids,
+                sessions: &sessions,
+                missions: &missions,
+                workbench,
+                now,
+                l,
+            },
+            &look,
+        );
 
         Self {
             sign: project_sign(project, workbench, now, l),
+            threads,
+            front_sessions,
             missions,
             feed,
             spectator_roles,
@@ -542,19 +659,37 @@ pub fn project_sign(
     best
 }
 
-fn collect_decisions<'a, 'b>(
+struct DecisionScope<'a, 's> {
     project: ProjectId,
-    sessions: &[&'a Session],
-    missions: &[&'a Mission],
+    active_filter: Option<ThreadTarget>,
+    session_ids: &'s HashSet<SessionId>,
+    sessions: &'s [&'a Session],
+    missions: &'s [&'a Mission],
     workbench: &'a Workbench,
-    look: impl Fn(SessionId) -> Option<SessionLook<'b>>,
     now: Timestamp,
     l: Language,
+}
+
+fn collect_decisions<'a, 'b>(
+    scope: DecisionScope<'a, '_>,
+    look: impl Fn(SessionId) -> Option<SessionLook<'b>>,
 ) -> Vec<RoomDecision<'a>> {
+    let DecisionScope {
+        project,
+        active_filter,
+        session_ids,
+        sessions,
+        missions,
+        workbench,
+        now,
+        l,
+    } = scope;
     let mut decisions = Vec::new();
 
     for proposal in workbench.project_proposals(project) {
-        decisions.push(RoomDecision::Proposal(proposal.id));
+        if active_filter.is_none() || session_ids.contains(&proposal.session) {
+            decisions.push(RoomDecision::Proposal(proposal.id));
+        }
     }
 
     let mut is_first_inquiry = true;
@@ -585,7 +720,14 @@ fn collect_decisions<'a, 'b>(
     }
 
     for item in &workbench.items {
-        if item.owner.project == Some(project) && matches!(item.state(), ItemState::NeedsYou(_)) {
+        if item.owner.project == Some(project)
+            && matches!(item.state(), ItemState::NeedsYou(_))
+            && (active_filter.is_none()
+                || item.session.is_some_and(|sid| session_ids.contains(&sid))
+                || workbench
+                    .session_of(item)
+                    .is_some_and(|s| session_ids.contains(&s.id)))
+        {
             decisions.push(RoomDecision::Item(item));
         }
     }
@@ -619,6 +761,83 @@ fn collect_decisions<'a, 'b>(
     }
 
     decisions
+}
+
+/// Whether `session` belongs to the selected Project Room thread.
+pub fn session_in_thread(session: &Session, target: ThreadTarget, workbench: &Workbench) -> bool {
+    match target {
+        ThreadTarget::Session(sid) => {
+            session.id == sid || workbench.worker_belongs_to_session(session, sid)
+        }
+        ThreadTarget::Mission(mid) => {
+            workbench
+                .mission_of(session.id)
+                .is_some_and(|m| m.id == mid)
+                || workbench
+                    .landed_mission(session.id)
+                    .is_some_and(|m| m.id == mid)
+                || workbench
+                    .mission(mid)
+                    .and_then(|m| workbench.mission_owner_session(m))
+                    .is_some_and(|owner| owner.id == session.id)
+        }
+    }
+}
+
+fn collect_threads(
+    sessions: &[&Session],
+    missions: &[&Mission],
+    has_front: bool,
+    workbench: &Workbench,
+    now: Timestamp,
+    l: Language,
+) -> Vec<RoomThread> {
+    let mut threads = Vec::new();
+    let mut covered_sessions = HashSet::new();
+
+    for &mission in missions {
+        if mission.is_over() {
+            continue;
+        }
+        if let Some(owner) = workbench.mission_owner_session(mission) {
+            covered_sessions.insert(owner.id);
+        }
+        for member in &mission.members {
+            covered_sessions.insert(member.session);
+        }
+        if let Some(landing) = mission.landing {
+            covered_sessions.insert(landing);
+        }
+        let stands = MissionStands::of(mission, workbench, l);
+        threads.push(RoomThread {
+            target: ThreadTarget::Mission(mission.id),
+            title: l.mission(mission, workbench).into(),
+            portrait: workbench.bot(mission.space.bot).map(|b| b.portrait),
+            sign: Some(stands.sign),
+        });
+    }
+
+    for &session in sessions {
+        if covered_sessions.contains(&session.id) {
+            continue;
+        }
+        let front = if has_front {
+            is_front_stage(session, workbench)
+        } else {
+            true
+        };
+        if !front || workbench.landed_mission(session.id).is_some() {
+            continue;
+        }
+        threads.push(RoomThread {
+            target: ThreadTarget::Session(session.id),
+            title: Called::session(session, workbench, l),
+            portrait: role_portrait(session, workbench),
+            sign: Sign::of(Presence::of(&session.state, now)),
+        });
+    }
+
+    threads
 }
 
 fn is_front_stage(session: &Session, workbench: &Workbench) -> bool {

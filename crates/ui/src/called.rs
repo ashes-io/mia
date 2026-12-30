@@ -20,24 +20,31 @@ impl Called {
         }
     }
 
-    /// A Home goes by its bot, an auto-spawned role session by its name and position, and any
-    /// other session by its title.
+    /// A bot's name with its localized built-in template position when applicable.
+    pub fn home_bot(bot: &Bot, template: Option<&str>, l: Language) -> Self {
+        if let Some(pos) = template
+            .or(bot.template.as_deref())
+            .filter(|id| mia_language::Language::is_builtin_position(id, &bot.position))
+            .and_then(|id| l.builtin_position(id))
+        {
+            return Self {
+                name: l.bot(bot).into(),
+                position: l.in_brackets(pos).into(),
+            };
+        }
+        Self::bot(bot, l)
+    }
+
+    /// A Home with a distinct task title goes by that title; an untitled Home goes by its bot; an
+    /// auto-spawned role session by its name and position; and any other session by its title.
     pub fn session(session: &Session, workbench: &Workbench, l: Language) -> Self {
         if let Role::Home(space) = session.role
             && let Some(bot) = workbench.bot(space.bot)
         {
-            if let Some(pos) = session
-                .template
-                .as_deref()
-                .filter(|id| mia_language::Language::is_builtin_position(id, &bot.position))
-                .and_then(|id| l.builtin_position(id))
-            {
-                return Self {
-                    name: l.bot(bot).into(),
-                    position: l.in_brackets(pos).into(),
-                };
+            if let Some(title) = l.home_task_title(session, bot) {
+                return title.to_owned().into();
             }
-            return Self::bot(bot, l);
+            return Self::home_bot(bot, session.template.as_deref(), l);
         }
         let name = l.session(session, workbench);
         let localized = session
@@ -62,10 +69,12 @@ impl Called {
 
     pub fn party(party: Party, workbench: &Workbench, l: Language) -> Self {
         match party {
-            Party::Bot(space) => workbench
-                .home(space)
-                .map(|home| Self::session(home, workbench, l))
-                .or_else(|| workbench.bot(space.bot).map(|bot| Self::bot(bot, l))),
+            Party::Bot(space) => workbench.bot(space.bot).map(|bot| {
+                let template = workbench
+                    .home(space)
+                    .and_then(|home| home.template.as_deref());
+                Self::home_bot(bot, template, l)
+            }),
             Party::Session(session) | Party::Worker(session) => workbench
                 .session(session)
                 .map(|session| Self::session(session, workbench, l)),
