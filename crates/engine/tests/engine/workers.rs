@@ -437,11 +437,12 @@ fn a_bot_sees_what_it_can_refer_to() {
 fn a_worker_knows_its_job_and_the_rules_of_its_bot_but_not_its_memory() {
     let bench = Bench::new();
     let bot = bench.bot("Ada");
-    let folder = bench.engine.space_folder(space(bot)).wait().unwrap();
-    let memory = &BotFile::Memory;
-    folder
-        .write(memory, None, "The user is on holiday.")
-        .unwrap();
+    bench.does(BotCommand::Write {
+        space: space(bot),
+        file: BotFile::Memory,
+        seen: None,
+        text: "The user is on holiday.".into(),
+    });
     bench.repository("decoder");
     bench.tell(bot, "Begin");
     let home = bench.stage.enter();
@@ -527,13 +528,18 @@ fn session_instructions_preserve_launched_xml_tags_tools_and_exclude_memory_on_w
             "Never push to main.",
         )
         .unwrap();
-    global_folder
-        .write(&BotFile::Memory, None, "Prefers concise diffs.")
-        .unwrap();
-    let project_folder = bench.engine.space_folder(in_project).wait().unwrap();
-    project_folder
-        .write(&BotFile::Memory, None, "Decoder uses cents.")
-        .unwrap();
+    bench.does(BotCommand::Write {
+        space: space(bot),
+        file: BotFile::Memory,
+        seen: None,
+        text: "Prefers concise diffs.".into(),
+    });
+    bench.does(BotCommand::Write {
+        space: in_project,
+        file: BotFile::Memory,
+        seen: None,
+        text: "Decoder uses cents.".into(),
+    });
 
     let home_id = bench
         .now()
@@ -549,16 +555,13 @@ fn session_instructions_preserve_launched_xml_tags_tools_and_exclude_memory_on_w
         idle_home.text
     );
     assert!(
-        idle_home.text.contains(
-            "<memory-of-all-projects>\nPrefers concise diffs.\n</memory-of-all-projects>"
-        ),
+        idle_home.text.contains("<memory-of-all-projects>")
+            && idle_home.text.contains("Prefers concise diffs."),
         "{}",
         idle_home.text
     );
     assert!(
-        idle_home
-            .text
-            .contains("<memory>\nDecoder uses cents.\n</memory>"),
+        idle_home.text.contains("<memory>") && idle_home.text.contains("Decoder uses cents."),
         "{}",
         idle_home.text
     );

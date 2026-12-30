@@ -186,6 +186,7 @@ pub fn workbench(l: Language) -> Workbench {
             paused: n == OTTO,
             paused_in: Default::default(),
             browser: true,
+            template: None,
         });
     }
 

@@ -28,13 +28,21 @@ fn two_projects() -> Two {
 
 impl Bench {
     fn notes(&self, space: Space, text: &str) {
-        let folder = self.engine.space_folder(space).wait().unwrap();
-        folder.write(&BotFile::Memory, None, text).unwrap();
+        self.does(BotCommand::Write {
+            space,
+            file: BotFile::Memory,
+            seen: None,
+            text: text.into(),
+        });
     }
 
     fn noted(&self, space: Space) -> Option<String> {
-        let folder = self.engine.space_folder(space).wait().unwrap();
-        folder.read(&BotFile::Memory).unwrap()
+        self.engine
+            .files(space)
+            .wait()
+            .unwrap()
+            .get(&BotFile::Memory)
+            .map(|written| written.text.trim_end_matches('\n').to_owned())
     }
 
     fn sessions_in(&self, space: Space) -> usize {

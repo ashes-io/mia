@@ -40,6 +40,7 @@ fn codex_lists_and_calls_the_tools() {
         "read_sender",
         "reply",
         "report",
+        "search_memory",
     ];
     assert_eq!(codex.tools(), worker_tools);
 

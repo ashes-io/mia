@@ -47,6 +47,7 @@ fn with_ada(subject: &'static Subject) -> (Whole, Space, Team) {
             paused: false,
             paused_in: Default::default(),
             browser: true,
+            template: None,
         },
         identity: "You are patient.".into(),
     });
@@ -250,6 +251,7 @@ fn five_agents_reach_a_goal_together() {
             paused: false,
             paused_in: Default::default(),
             browser: true,
+            template: None,
         },
         identity: "You are steady.".into(),
     });

@@ -5,10 +5,10 @@ use serde_json::Value;
 
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
-    ItemId, KeyringError, Leftover, Loss, MessageId, MissionId, MissionLimits, Mode, Named,
-    NoPicture, Obstacle, PageId, Party, PermissionMode, Permit, Picture, PictureId, Plan,
-    ProjectId, Response, ScriptError, Selection, SessionId, Snapshot, Space, Team, Terms, Words,
-    any_path,
+    ItemId, KeyringError, Leftover, Loss, MemoryId, MemoryKind, MemoryScope, MemoryTier, MessageId,
+    MissionId, MissionLimits, Mode, Named, NoPicture, Obstacle, PageId, Party, PermissionMode,
+    Permit, Picture, PictureId, Plan, ProjectId, Response, ScriptError, Selection, SessionId,
+    Snapshot, Space, Team, Terms, Words, any_path,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -38,6 +38,7 @@ pub enum Command {
     Message(MessageCommand),
     Project(ProjectCommand),
     Automation(AutomationCommand),
+    Memory(MemoryCommand),
     /// Keeps a named part of the settings.
     Set {
         name: String,
@@ -353,10 +354,61 @@ pub enum ProjectCommand {
     /// Replaces a project's shared memory file (or one of its topics), or creates it.
     WriteMemory {
         project: ProjectId,
+        #[serde(default)]
+        tier: MemoryTier,
         topic: Option<String>,
         seen: Option<String>,
         text: String,
     },
+}
+
+/// Structured user operations against the dedicated memory store.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum MemoryCommand {
+    /// Creates or upserts a memory entry.
+    Upsert {
+        scope: MemoryScope,
+        #[serde(default)]
+        tier: MemoryTier,
+        #[serde(default)]
+        kind: MemoryKind,
+        #[serde(default)]
+        topic: Option<String>,
+        #[serde(default)]
+        slot_key: Option<String>,
+        content: String,
+        #[serde(default)]
+        citations: Vec<String>,
+        #[serde(default)]
+        ttl_days: Option<u32>,
+        #[serde(default)]
+        pinned: bool,
+    },
+    /// Replaces an existing memory entry by superseding it atomically.
+    Update {
+        id: MemoryId,
+        content: String,
+        #[serde(default)]
+        citations: Option<Vec<String>>,
+    },
+    /// Removes a memory entry.
+    Remove { id: MemoryId },
+    /// Atomically promotes a memory entry to a higher tier or broader scope.
+    Promote {
+        id: MemoryId,
+        #[serde(default)]
+        target_tier: Option<MemoryTier>,
+        #[serde(default)]
+        target_scope: Option<MemoryScope>,
+        #[serde(default)]
+        topic: Option<String>,
+        #[serde(default)]
+        kind: Option<MemoryKind>,
+    },
+    /// Pins or unpins a memory entry against eviction and ranking decay.
+    Pin { id: MemoryId, pinned: bool },
+    /// Purges ephemeral working memory owned by a session.
+    PurgeSession { session: SessionId },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -433,6 +485,12 @@ impl From<ProjectCommand> for Command {
 impl From<AutomationCommand> for Command {
     fn from(command: AutomationCommand) -> Self {
         Self::Automation(command)
+    }
+}
+
+impl From<MemoryCommand> for Command {
+    fn from(command: MemoryCommand) -> Self {
+        Self::Memory(command)
     }
 }
 

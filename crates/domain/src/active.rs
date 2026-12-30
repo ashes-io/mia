@@ -326,6 +326,7 @@ mod tests {
                 paused: false,
                 paused_in: Default::default(),
                 browser: false,
+                template: None,
             }],
             sessions: vec![
                 worker(21, None, interrupted.clone()),

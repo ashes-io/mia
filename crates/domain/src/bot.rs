@@ -32,6 +32,9 @@ pub struct Bot {
     /// Whether it and its workers can use the browser.
     #[serde(default = "yes")]
     pub browser: bool,
+    /// Template identifier from which this bot was generated, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
 }
 
 fn yes() -> bool {
@@ -46,10 +49,14 @@ pub enum BotFile {
     Identity,
     /// What the bot has noted in this space.
     Memory,
+    /// What the bot has noted for active short-term work in this space.
+    ShortTermMemory,
     /// What it has noted there about one larger subject, by its name.
     Topic(String),
     /// Shared across every bot and session in this space's project.
     ProjectMemory,
+    /// Short-term shared working notes for this space's project.
+    ProjectShortTermMemory,
     /// Shared across every bot and session in this space's project, for one larger subject.
     ProjectTopic(String),
 }

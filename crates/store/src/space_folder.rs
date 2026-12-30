@@ -212,11 +212,14 @@ impl SpaceFolder {
 
     fn base_dir(&self, file: &BotFile) -> &Path {
         match file {
-            BotFile::ProjectMemory | BotFile::ProjectTopic(_) => self
-                .project
-                .as_ref()
-                .map_or(&self.path, ProjectFolder::path),
-            BotFile::Identity | BotFile::Memory | BotFile::Topic(_) => &self.path,
+            BotFile::ProjectMemory | BotFile::ProjectShortTermMemory | BotFile::ProjectTopic(_) => {
+                self.project
+                    .as_ref()
+                    .map_or(&self.path, ProjectFolder::path)
+            }
+            BotFile::Identity | BotFile::Memory | BotFile::ShortTermMemory | BotFile::Topic(_) => {
+                &self.path
+            }
         }
     }
 
@@ -224,10 +227,15 @@ impl SpaceFolder {
         match file {
             BotFile::Identity => Ok(self.identity.clone()),
             BotFile::Memory => Ok(self.path.join("MEMORY.md")),
+            BotFile::ShortTermMemory => Ok(self.path.join("SHORT_TERM.md")),
             BotFile::Topic(topic) => locate_memory(&self.path, Some(topic)),
             BotFile::ProjectMemory => {
                 let project = self.project.as_ref().ok_or(BotFileError::NoProject)?;
                 locate_memory(&project.path, None)
+            }
+            BotFile::ProjectShortTermMemory => {
+                let project = self.project.as_ref().ok_or(BotFileError::NoProject)?;
+                Ok(project.path.join("SHORT_TERM.md"))
             }
             BotFile::ProjectTopic(topic) => {
                 let project = self.project.as_ref().ok_or(BotFileError::NoProject)?;

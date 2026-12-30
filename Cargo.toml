@@ -80,6 +80,7 @@ mia-git = { path = "crates/git" }
 mia-keyring = { path = "crates/keyring" }
 mia-language = { path = "crates/language" }
 mia-link = { path = "crates/link" }
+mia-memory = { path = "crates/memory" }
 mia-models = { path = "crates/models" }
 mia-program = { path = "crates/program" }
 mia-service = { path = "crates/service" }

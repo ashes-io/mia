@@ -3,7 +3,9 @@
 # The files that the user and the bot both write.
 identity = 身份
 memory = 記憶
+short-term-memory = 短期記憶
 project-memory = 專案共享記憶
+project-short-term-memory = 專案短期記憶
 instructions = 工作階段指令
 what-instructions-are = 工作階段啟動時傳送給agent的完整英文系統提示詞原文與Mia工具。
 view-instructions = 檢視指令原文

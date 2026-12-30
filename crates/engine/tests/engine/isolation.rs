@@ -559,6 +559,7 @@ fn start_project_session_spawns_dedicated_bot_with_project_memory_or_opens_paral
     // Project shared memory is inherited by every newly spawned dedicated bot.
     bench.does(ProjectCommand::WriteMemory {
         project,
+        tier: MemoryTier::LongTerm,
         topic: None,
         text: "All codecs must stay streaming-safe.".into(),
         seen: None,

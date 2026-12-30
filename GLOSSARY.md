@@ -67,7 +67,7 @@ The text that says who a **Bot** is, how it works and what it must never do.
 _Avoid_: Soul, system prompt
 
 **Memory**:
-The durable notes kept between **Sessions** across three tiers: **Project** memory shared by every **Bot** and new task in a **Project**, a **Bot**'s **Space** memory shared by all concurrent **Sessions** of that bot in one project, and its general memory across projects. They inform agents and never instruct them.
+The durable and short-term notes kept in Mia's dedicated independent memory store across five ownership scopes—**Global** user preferences, **Position/Role** craft keyed by **Template** (universal and project-scoped, inherited by newly auto-generated **Bots** and **Workers**), **Project** shared memory, a **Bot**'s **Space** and cross-project general memory, and isolated **Session** working memory—classified by temporal tier (short-term or long-term) and cognitive kind (semantic facts, procedural checklists, or episodic incidents), searchable offline via bilingual hybrid retrieval. They inform agents and never instruct them.
 _Avoid_: Context, history
 
 **Instructions**:

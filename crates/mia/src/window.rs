@@ -851,6 +851,24 @@ impl Host for Behind {
         cx.spawn(async move |_| Ok(files.get().await?.into_iter().collect()))
     }
 
+    fn search_memory(
+        &self,
+        query: mia_domain::MemoryQuery,
+        cx: &mut App,
+    ) -> Task<Result<Vec<mia_domain::MemoryHit>, Refused>> {
+        let hits = self.0.service.search_memory(query);
+        cx.spawn(async move |_| hits.get().await)
+    }
+
+    fn list_memory(
+        &self,
+        filter: mia_domain::MemoryFilter,
+        cx: &mut App,
+    ) -> Task<Result<Vec<mia_domain::MemoryRecord>, Refused>> {
+        let records = self.0.service.list_memory(filter);
+        cx.spawn(async move |_| records.get().await)
+    }
+
     fn instructions(
         &self,
         session: SessionId,

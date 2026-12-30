@@ -470,6 +470,7 @@ fn a_mission_is_seen_and_steered_through_mia_mcp() {
         paused: false,
         paused_in: Default::default(),
         browser: true,
+        template: None,
     };
     tools.does(
         "mia_command",
@@ -1118,6 +1119,7 @@ fn twenty_hard_kills_of_the_service_lose_nothing_join_nothing_twice_and_never_le
         paused: false,
         paused_in: Default::default(),
         browser: false,
+        template: None,
     };
     tools.does(
         "mia_command",

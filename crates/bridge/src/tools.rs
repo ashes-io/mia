@@ -2,8 +2,8 @@ use std::{collections::BTreeSet, path::PathBuf, sync::LazyLock};
 
 use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
 use mia_domain::{
-    Answer, Cron, Decision, EventKind, Formation, MemoryEdit, MemoryReadScope, MemoryScope,
-    MessageId, Requirement, Role, Schedule, coerce_to_schema,
+    Answer, Cron, Decision, EventKind, Formation, MemoryEdit, MemoryKind, MemoryReadScope,
+    MemoryTier, MemoryWriteScope, MessageId, Requirement, Role, Schedule, coerce_to_schema,
 };
 use schemars::{
     JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema,
@@ -238,41 +238,117 @@ pub enum Call {
     /// failed.
     Report(Report),
 
-    /// Read shared memory notes (`MEMORY.md` or a topic file under `memory/`). Bots may read
-    /// `bot` (space memory), `project` (project-wide shared memory), `general` (cross-project
-    /// memory), or `all`. Workers may read `project` only.
+    /// Read shared memory notes across authorized scopes (`bot`, `project`, `role`, `global`,
+    /// `general`, `session`, or `all`). Workers may read `global`, `role`, and `project` only.
     ReadMemory {
-        /// Which memory scope to read: `bot`, `project`, `general`, or `all`.
+        /// Which memory scope to read: `bot`, `project`, `role`, `global`, `general`, `session`,
+        /// or `all`.
         #[serde(default)]
         #[schemars(schema_with = "memory_read_scope_schema")]
         scope: Option<MemoryReadScope>,
-        /// Optional topic name inside `memory/` (without `.md`).
+        /// Optional temporal tier filter: `short_term` or `long_term`. Omit for both.
+        #[serde(default)]
+        #[schemars(schema_with = "memory_tier_schema")]
+        tier: Option<MemoryTier>,
+        /// Optional topic name (without `.md`).
         #[serde(default)]
         #[schemars(with = "String")]
         topic: Option<String>,
     },
 
-    /// Safely update shared memory (`MEMORY.md` or `memory/<topic>.md`) with concurrency-safe
-    /// locking and line deduplication. Use `project` for facts useful to every bot in this
-    /// project, and `bot` for your own notes.
+    /// Search memory across authorized scopes using offline bilingual hybrid lexical and vector
+    /// retrieval. Workers may search `global`, `role`, and `project` only.
+    SearchMemory {
+        /// Natural-language, keyword, or code-symbol query.
+        query: String,
+        /// Optional scope filter: `bot`, `project`, `role`, `global`, `general`, `session`, or
+        /// `all`.
+        #[serde(default)]
+        #[schemars(schema_with = "memory_read_scope_schema")]
+        scope: Option<MemoryReadScope>,
+        /// Optional temporal tier filter: `short_term` or `long_term`.
+        #[serde(default)]
+        #[schemars(schema_with = "memory_tier_schema")]
+        tier: Option<MemoryTier>,
+        /// Optional cognitive kind filter: `semantic`, `procedural`, or `episodic`.
+        #[serde(default)]
+        #[schemars(schema_with = "memory_kind_schema")]
+        kind: Option<MemoryKind>,
+        /// Maximum number of ranked hits to return (default 8, max 25).
+        #[serde(default)]
+        #[schemars(with = "usize")]
+        limit: Option<usize>,
+    },
+
+    /// Safely update dedicated tiered memory with atomic deduplication, slot-key supersession,
+    /// and anti-poisoning checks. Use `project` for repo-wide facts, `role` or `role_global` for
+    /// position checklists, `bot` for personal continuity, and `session` for temporary working
+    /// notes.
     Remember {
-        /// Which shared memory to update: `bot` or `project`.
-        #[schemars(schema_with = "memory_scope_schema")]
-        scope: MemoryScope,
-        /// Optional topic name inside `memory/` (without `.md`). Omit for `MEMORY.md`.
+        /// Which memory scope to update: `bot`, `project`, `role`, `role_global`, or `session`.
+        #[schemars(schema_with = "memory_write_scope_schema")]
+        scope: MemoryWriteScope,
+        /// Optional topic name. Omit for main memory.
         #[serde(default)]
         #[schemars(with = "String")]
         topic: Option<String>,
-        /// How to apply the edit: `append`, `replace`, or `remove`.
+        /// How to apply the edit: `append`, `upsert`, `replace`, or `remove`.
         #[schemars(schema_with = "memory_edit_schema")]
         mode: MemoryEdit,
-        /// The text to append or replace with. Omit when `mode` is `remove`.
+        /// The text to record or replace with. Omit when `mode` is `remove`.
         #[serde(default, deserialize_with = "null_as_empty")]
         text: String,
+        /// Optional temporal tier: `long_term` (default) or `short_term`.
+        #[serde(default)]
+        #[schemars(schema_with = "memory_tier_schema")]
+        tier: Option<MemoryTier>,
+        /// Optional cognitive kind: `semantic` (default), `procedural`, or `episodic`.
+        #[serde(default)]
+        #[schemars(schema_with = "memory_kind_schema")]
+        kind: Option<MemoryKind>,
+        /// Optional stable slot key (e.g. `test_gate`) so updating it atomically supersedes the
+        /// prior record with the same key.
+        #[serde(default)]
+        #[schemars(with = "String")]
+        key: Option<String>,
+        /// Optional short tag (`m:<8hex>`) or UUID of the record to `replace` or `remove`.
+        #[serde(default)]
+        #[schemars(with = "String")]
+        target_id: Option<String>,
         /// Exact text to match when `mode` is `remove` or for a targeted `replace`.
         #[serde(default)]
         #[schemars(with = "String")]
         target: Option<String>,
+        /// Optional expiration in days (1–90) for `short_term` records.
+        #[serde(default)]
+        #[schemars(with = "u32")]
+        ttl_days: Option<u32>,
+        /// Optional code paths or symbols grounding this fact so future turns can verify freshness.
+        #[serde(default, deserialize_with = "null_as_vec")]
+        citations: Vec<String>,
+    },
+
+    /// Atomically promote a memory entry from short-term to long-term and/or across scopes (such
+    /// as `session` -> `project` or `bot` -> `role`).
+    PromoteMemory {
+        /// Record ID or short tag (`m:<8hex>`) to promote.
+        id: String,
+        /// Destination temporal tier: `long_term` (default) or `short_term`.
+        #[serde(default)]
+        #[schemars(schema_with = "memory_tier_schema")]
+        target_tier: Option<MemoryTier>,
+        /// Optional destination scope: `bot`, `project`, `role`, `role_global`, or `session`.
+        #[serde(default)]
+        #[schemars(schema_with = "memory_write_scope_schema")]
+        target_scope: Option<MemoryWriteScope>,
+        /// Optional destination topic name.
+        #[serde(default)]
+        #[schemars(with = "String")]
+        topic: Option<String>,
+        /// Optional destination cognitive kind: `semantic`, `procedural`, or `episodic`.
+        #[serde(default)]
+        #[schemars(schema_with = "memory_kind_schema")]
+        kind: Option<MemoryKind>,
     },
 
     /// One of the tools for the browser.
@@ -711,29 +787,47 @@ fn events(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
-fn memory_scope_schema(_: &mut SchemaGenerator) -> Schema {
+fn memory_write_scope_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({
         "type": "string",
-        "enum": ["bot", "project"],
+        "enum": ["bot", "project", "role", "role_global", "session"],
     })
 }
 
 fn memory_read_scope_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({
         "type": "string",
-        "enum": ["bot", "project", "general", "all"],
+        "enum": ["bot", "project", "general", "role", "global", "session", "all"],
     })
 }
 
 fn memory_edit_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({
         "type": "string",
-        "enum": ["append", "replace", "remove"],
+        "enum": ["append", "replace", "remove", "upsert"],
+    })
+}
+
+fn memory_tier_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": "string",
+        "enum": ["short_term", "long_term"],
+    })
+}
+
+fn memory_kind_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": "string",
+        "enum": ["semantic", "procedural", "episodic"],
     })
 }
 
 fn null_as_empty<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     Option::<String>::deserialize(deserializer).map(Option::unwrap_or_default)
+}
+
+fn null_as_vec<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    Option::<Vec<String>>::deserialize(deserializer).map(Option::unwrap_or_default)
 }
 
 impl TryFrom<NewAutomationArguments> for NewAutomation {
@@ -815,7 +909,9 @@ pub fn names(role: Role, offers: Offers) -> Vec<&'static str> {
             "set_automation",
             "delete_automation",
             "read_memory",
+            "search_memory",
             "remember",
+            "promote_memory",
         ],
         Role::Worker { .. } => &[
             "report",
@@ -824,6 +920,7 @@ pub fn names(role: Role, offers: Offers) -> Vec<&'static str> {
             "read_sender",
             "ask_user",
             "read_memory",
+            "search_memory",
         ],
         Role::Direct => &[],
     };
@@ -839,6 +936,7 @@ pub fn names(role: Role, offers: Offers) -> Vec<&'static str> {
             "add_member",
             "replace_member",
             "hand_over_lead",
+            "remember",
         ],
         (Some(InMission::Leads), _) => &["add_part", "add_member", "replace_member", "end_mission"],
         (Some(InMission::Judges), _) => &["judge"],
@@ -1063,7 +1161,9 @@ mod tests {
 
         let home_tools = names(Role::Home(space), offers);
         assert!(home_tools.contains(&"read_memory"));
+        assert!(home_tools.contains(&"search_memory"));
         assert!(home_tools.contains(&"remember"));
+        assert!(home_tools.contains(&"promote_memory"));
 
         let run_tools = names(
             Role::Run {
@@ -1073,7 +1173,9 @@ mod tests {
             offers,
         );
         assert!(run_tools.contains(&"read_memory"));
+        assert!(run_tools.contains(&"search_memory"));
         assert!(run_tools.contains(&"remember"));
+        assert!(run_tools.contains(&"promote_memory"));
 
         let worker_tools = names(
             Role::Worker {
@@ -1084,31 +1186,55 @@ mod tests {
             offers,
         );
         assert!(worker_tools.contains(&"read_memory"));
+        assert!(worker_tools.contains(&"search_memory"));
         assert!(!worker_tools.contains(&"remember"));
+        assert!(!worker_tools.contains(&"promote_memory"));
 
         let direct_tools = names(Role::Direct, offers);
         assert!(!direct_tools.contains(&"read_memory"));
+        assert!(!direct_tools.contains(&"search_memory"));
         assert!(!direct_tools.contains(&"remember"));
+        assert!(!direct_tools.contains(&"promote_memory"));
 
         let read = parse(
             "read_memory",
-            json!({ "scope": "project", "topic": "architecture" }),
+            json!({ "scope": "project", "tier": "long_term", "topic": "architecture" }),
         )
         .unwrap();
         assert_eq!(
             read,
             Call::ReadMemory {
                 scope: Some(MemoryReadScope::Project),
+                tier: Some(MemoryTier::LongTerm),
                 topic: Some("architecture".into()),
+            }
+        );
+
+        let search = parse(
+            "search_memory",
+            json!({ "query": "记忆分层", "scope": "role", "kind": "procedural", "limit": 5 }),
+        )
+        .unwrap();
+        assert_eq!(
+            search,
+            Call::SearchMemory {
+                query: "记忆分层".into(),
+                scope: Some(MemoryReadScope::Role),
+                tier: None,
+                kind: Some(MemoryKind::Procedural),
+                limit: Some(5),
             }
         );
 
         let append = parse(
             "remember",
             json!({
-                "scope": "project",
-                "mode": "append",
-                "text": "- Run scripts/check before merging.",
+                "scope": "role",
+                "mode": "upsert",
+                "kind": "procedural",
+                "key": "audit_paths",
+                "text": "- Validate single-segment topic paths.",
+                "citations": ["crates/domain/src/memory.rs"],
                 "topic": null,
                 "target": null,
             }),
@@ -1117,11 +1243,17 @@ mod tests {
         assert_eq!(
             append,
             Call::Remember {
-                scope: MemoryScope::Project,
+                scope: MemoryWriteScope::Role,
                 topic: None,
-                mode: MemoryEdit::Append,
-                text: "- Run scripts/check before merging.".into(),
+                mode: MemoryEdit::Upsert,
+                text: "- Validate single-segment topic paths.".into(),
+                tier: None,
+                kind: Some(MemoryKind::Procedural),
+                key: Some("audit_paths".into()),
+                target_id: None,
                 target: None,
+                ttl_days: None,
+                citations: vec!["crates/domain/src/memory.rs".into()],
             }
         );
 
@@ -1137,18 +1269,45 @@ mod tests {
         assert_eq!(
             remove,
             Call::Remember {
-                scope: MemoryScope::Bot,
+                scope: MemoryWriteScope::Bot,
                 topic: None,
                 mode: MemoryEdit::Remove,
                 text: String::new(),
+                tier: None,
+                kind: None,
+                key: None,
+                target_id: None,
                 target: Some("- Stale fact".into()),
+                ttl_days: None,
+                citations: Vec::new(),
+            }
+        );
+
+        let promote = parse(
+            "promote_memory",
+            json!({
+                "id": "m:a1b2c3d4",
+                "target_tier": "long_term",
+                "target_scope": "project",
+                "kind": "semantic",
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            promote,
+            Call::PromoteMemory {
+                id: "m:a1b2c3d4".into(),
+                target_tier: Some(MemoryTier::LongTerm),
+                target_scope: Some(MemoryWriteScope::Project),
+                topic: None,
+                kind: Some(MemoryKind::Semantic),
             }
         );
 
         assert!(
             parse(
                 "remember",
-                json!({ "scope": "general", "mode": "append", "text": "x" }),
+                json!({ "scope": "global", "mode": "append", "text": "x" }),
             )
             .is_err()
         );

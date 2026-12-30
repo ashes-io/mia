@@ -3,7 +3,9 @@
 # The files that the user and the bot both write.
 identity = Identity
 memory = Memory
+short-term-memory = Short-term memory
 project-memory = Project memory
+project-short-term-memory = Project short-term memory
 instructions = Instructions
 what-instructions-are = The full verbatim English text and Mia tools given to the agent when this session starts.
 view-instructions = View instructions

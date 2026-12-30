@@ -25,14 +25,15 @@ impl Core {
                 text,
             } => {
                 self.require_space(space)?;
-                self.write_bot_file(space, &file, seen.as_deref(), &text)?;
                 if file == BotFile::Identity {
+                    self.write_bot_file(space, &file, seen.as_deref(), &text)?;
                     for home in self.homes_of(space.bot) {
                         if let Some(program) = self.programs.get_mut(&home) {
                             program.outdated = true;
                         }
                     }
                 } else {
+                    self.write_memory_file(space, &file, seen.as_deref(), &text)?;
                     self.note_bot_file_written(space, &file);
                 }
                 Ok(())

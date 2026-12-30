@@ -389,6 +389,22 @@ impl Service {
         self.look(Ask::ProjectFiles(project))
     }
 
+    /// Runs offline bilingual hybrid memory search across authorized scopes.
+    pub fn search_memory(
+        &self,
+        query: mia_domain::MemoryQuery,
+    ) -> Answer<Vec<mia_domain::MemoryHit>> {
+        self.look(Ask::SearchMemory(query))
+    }
+
+    /// Lists structured memory records matching `filter` from the dedicated memory store.
+    pub fn list_memory(
+        &self,
+        filter: mia_domain::MemoryFilter,
+    ) -> Answer<Vec<mia_domain::MemoryRecord>> {
+        self.look(Ask::ListMemory(filter))
+    }
+
     /// The exact startup instructions and Mia tools of a session.
     pub fn instructions(&self, session: SessionId) -> Answer<SessionInstructions> {
         self.look(Ask::Instructions(session))

@@ -364,6 +364,7 @@ impl Core {
             paused: false,
             paused_in: Default::default(),
             browser: true,
+            template: Some(tpl.id.clone()),
         };
         let space = Space::in_project(bot_id, project);
         self.write_bot_file(space, &BotFile::Identity, None, &tpl.identity)?;
@@ -393,11 +394,13 @@ impl Core {
             let workbench = self.ledger.workbench();
             let bot = workbench.bot(space.bot).ok_or(Refused::Gone)?;
             let mode = self.mode(&bot.agent.agent, bot.mode)?;
-            let template = workbench
-                .sessions
-                .iter()
-                .find(|s| s.space() == Some(space) && s.template.is_some())
-                .and_then(|s| s.template.clone());
+            let template = bot.template.clone().or_else(|| {
+                workbench
+                    .sessions
+                    .iter()
+                    .find(|s| s.space() == Some(space) && s.template.is_some())
+                    .and_then(|s| s.template.clone())
+            });
             (
                 bot.agent.clone(),
                 mode,
@@ -443,9 +446,15 @@ impl Core {
                 .ok()
                 .and_then(Session::bot)
                 .and_then(|id| self.ledger.workbench().bot(id))
-                .map(|bot| (bot.portrait, bot.position.clone()));
+                .map(|bot| (bot.id, bot.portrait, bot.position.clone()));
+            if let Some((bot_id, _, _)) = &bot_info
+                && let Some(bot) = self.ledger.edit::<Bot>(*bot_id)
+                && bot.template.is_none()
+            {
+                bot.template = Some(tpl.id.clone());
+            }
             if let Ok(home) = self.existing(home_id) {
-                if let Some((portrait, pos)) = bot_info {
+                if let Some((_, portrait, pos)) = bot_info {
                     home.portrait.get_or_insert(portrait);
                     if home.position.is_none() {
                         let label = if pos.trim().is_empty() {

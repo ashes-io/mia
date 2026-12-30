@@ -71,8 +71,8 @@ pub use cancel::Cancel;
 pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal, Word};
 pub use command::{
     AutomationCommand, BotCommand, ChainCommand, Command, Deed, FileNote, ItemCommand,
-    MessageCommand, MissionCommand, NewItem, NewSession, ProjectCommand, ProposalCommand, Refused,
-    SessionCommand,
+    MemoryCommand, MessageCommand, MissionCommand, NewItem, NewSession, ProjectCommand,
+    ProposalCommand, Refused, SessionCommand,
 };
 pub use conversation::{Conversation, Said};
 pub use duty::{CustomDuty, Duty, Manner};
@@ -83,16 +83,22 @@ pub use gate::{
 };
 pub use github::{Checks, Detail, EventKind, GitHubEvent, PullRequest, PullRequestState, Reviewed};
 pub use id::{
-    AutomationId, BotId, ChainId, DeviceId, DutyId, InputId, ItemId, MissionId, PictureId,
-    ProjectId, ProviderId, SessionId, TeamId,
+    AutomationId, BotId, ChainId, DeviceId, DutyId, InputId, ItemId, MemoryId, MissionId,
+    PictureId, ProjectId, ProviderId, SessionId, TeamId,
 };
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decided, Decision, Item, ItemError, ItemState, Past};
 pub use live::{Activity, Context, Live, Retry, Running, Step, StepState, Update};
 pub use mailbox::{Hold, MailStep, Receiver};
 pub use memory::{
-    MAX_MEMORY_BYTES, MemoryBudget, MemoryEdit, MemoryError, MemoryExcerpt, MemoryOutcome,
-    MemoryReadScope, MemoryScope, apply_memory_edit, excerpt_memory,
+    LONG_TERM_SOFT_MAX_BYTES, LONG_TERM_SOFT_MAX_ITEMS, MAX_MEMORY_BYTES, MAX_TTL_DAYS,
+    MemoryActorKind, MemoryActorScope, MemoryBudget, MemoryDraft, MemoryEdit, MemoryError,
+    MemoryExcerpt, MemoryFilter, MemoryHit, MemoryKind, MemoryMutationOutcome, MemoryOutcome,
+    MemoryQuery, MemoryReadScope, MemoryRecord, MemoryScope, MemorySource, MemoryStatus,
+    MemoryTier, MemoryTrust, MemoryWriteGrant, MemoryWriteScope, PROMOTION_MIN_ACCESSES,
+    PROMOTION_MIN_SESSIONS, SHORT_TERM_MAX_BYTES, SHORT_TERM_MAX_ITEMS, apply_memory_edit,
+    canonical_content, default_importance, excerpt_memory, is_valid_topic, normalize_fragment,
+    salience_score, scope_prior,
 };
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
 pub use milestone::{Course, Scope};
