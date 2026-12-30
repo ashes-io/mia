@@ -153,7 +153,7 @@ impl Core {
                     "The mission for #{number} has begun, on the branch `{}`. {then}",
                     worktree.branch
                 );
-                self.add_mission(id, space, terms, worktree);
+                self.add_mission(id, space, session, terms, worktree);
                 return (Act::Began(id), told);
             }
             planned => planned.err(),
@@ -165,7 +165,7 @@ impl Core {
             "The user now sees the mission for #{number} and decides on it.{before} End your turn: \
              you hear how it goes on, or what they want instead."
         );
-        self.forget_proposals(|other| other.space == space);
+        self.forget_proposals(|other| other.session == session);
         self.ledger.add(Proposal {
             id,
             space,
@@ -182,7 +182,7 @@ impl Core {
     fn propose_change(&mut self, session: SessionId, new: &NewMission) -> Option<Told> {
         let workbench = self.ledger.workbench();
         let space = workbench.session(session)?.space()?;
-        let mission = workbench.mission_in(space)?;
+        let mission = workbench.mission_of_session(session)?;
         let goal = workbench.item(mission.terms.goal)?;
         if goal.number != new.item || mission.terms.brief.is_none() {
             return None;
@@ -195,7 +195,7 @@ impl Core {
             return Some(Err(format!("Nothing was proposed. Say {NO_BRIEF}.")));
         }
         let (id, goal) = (mission.id, goal.id);
-        self.forget_proposals(|other| other.space == space);
+        self.forget_proposals(|other| other.session == session);
         self.ledger.add(Proposal {
             id,
             space,
@@ -248,8 +248,8 @@ impl Core {
         let workbench = self.ledger.workbench();
         let known = self.known(session).map_err(|error| error.to_string())?;
         let space = known.space().ok_or("This session has no bot.")?;
-        self.require_no_mission(space)?;
-        let goal = workbench.item(self.open_item(space, new.item)?);
+        self.require_no_mission(session)?;
+        let goal = workbench.item(self.open_item_for(session, new.item)?);
         let goal = goal.ok_or("The item is gone.")?.clone();
         let project = space.project.and_then(|project| workbench.project(project));
         let project = project.ok_or(
@@ -313,18 +313,26 @@ impl Core {
         self.in_background(plan, then);
     }
 
-    fn add_mission(&mut self, id: MissionId, space: Space, terms: Terms, worktree: Worktree) {
+    fn add_mission(
+        &mut self,
+        id: MissionId,
+        space: Space,
+        host: SessionId,
+        terms: Terms,
+        worktree: Worktree,
+    ) {
         let now = self.now();
         let duties = terms.formation.arrangement().goal_gate;
         if let Some(goal) = self.ledger.edit::<Item>(terms.goal) {
+            goal.session = Some(host);
             let _ = goal.proceed(now);
             goal.part = (!duties.is_empty()).then(|| {
                 let gate = Gate::new(duties.iter().cloned());
                 Part::whole(id, Scope::Goal, Vec::new(), gate)
             });
         }
-        self.forget_proposals(|proposal| proposal.space == space);
-        let mission = Mission::new(id, space, terms, worktree, now);
+        self.forget_proposals(|proposal| proposal.session == host || proposal.id == id);
+        let mission = Mission::new(id, space, host, terms, worktree, now);
         self.ledger.add(mission.clone());
         self.renew_lead(&mission);
     }
@@ -353,15 +361,16 @@ impl Core {
             let begun = planned.map_err(Refused::Landing).and_then(|worktree| {
                 // Much can have happened meanwhile.
                 let (proposal, _) = core.may_begin(id, &terms)?;
-                let (space, goal) = (proposal.space, terms.goal);
+                let (space, host, goal) = (proposal.space, proposal.session, terms.goal);
                 if let Some(goal) = core.ledger.edit::<Item>(goal) {
                     goal.title = title.trim().into();
                     goal.done_means = done_means;
+                    goal.session = Some(host);
                 }
                 let lead = terms.formation.arrangement().lead;
-                core.add_mission(id, space, terms, worktree);
+                core.add_mission(id, space, host, terms, worktree);
                 match lead {
-                    Leads::Bot => core.begin_item(goal),
+                    Leads::Bot => core.begin_item_in(goal, host),
                     // Neither the bot nor a script begins the item on its own.
                     Leads::Member | Leads::Script => Ok(()),
                 }
@@ -382,6 +391,13 @@ impl Core {
         if workbench.is_paused(proposal.space) {
             return Err(Refused::BotPaused);
         }
+        if workbench.session(proposal.session).is_none() {
+            return Err(Refused::Gone);
+        }
+        let changing = workbench.mission(id).is_some_and(|m| !m.is_over());
+        if !changing && workbench.mission_of_session(proposal.session).is_some() {
+            return Err(Refused::InMission);
+        }
         let project = proposal.space.project;
         let project = project.and_then(|project| workbench.project(project));
         Ok((proposal, project.ok_or(Refused::Gone)?))
@@ -389,15 +405,25 @@ impl Core {
 
     /// The bot hears that the user does not want it like that, and what they want instead.
     fn dismiss(&mut self, id: MissionId, words: Words) -> Result<(), Refused> {
-        let workbench = self.ledger.workbench();
-        let proposal = workbench.proposal(id).ok_or(Refused::Gone)?;
-        let goal = workbench.item(proposal.terms.goal).ok_or(Refused::Gone)?;
-        let text = format!("~~#{} {}~~\n\n{}", goal.number, goal.title, words.text);
-        let home = self.home(proposal.space)?;
-        self.take_pictures(home, &words)?;
+        let (target, number, title) = {
+            let workbench = self.ledger.workbench();
+            let proposal = workbench.proposal(id).ok_or(Refused::Gone)?;
+            let goal = workbench.item(proposal.terms.goal).ok_or(Refused::Gone)?;
+            let target = workbench
+                .session(proposal.session)
+                .map(|s| s.id)
+                .ok_or(proposal.space);
+            (target, goal.number, goal.title.clone())
+        };
+        let target = match target {
+            Ok(session) => session,
+            Err(space) => self.home(space)?,
+        };
+        let text = format!("~~#{number} {title}~~\n\n{}", words.text);
+        self.take_pictures(target, &words)?;
         self.ledger.delete_proposal(id);
         let text = text.trim_end().into();
-        self.add_prompt(home, Words { text, ..words }, None)?;
+        self.add_prompt(target, Words { text, ..words }, None)?;
         Ok(())
     }
 
@@ -423,14 +449,17 @@ impl Core {
     /// What a bot has to know of how the user wants to have something worked on, if it could begin
     /// a mission.
     pub fn describe_wish(&self, session: &Session, wish: WishedMission) -> Option<String> {
-        session
-            .space()
-            .filter(|space| space.project.is_some() && !session.is_worker())?;
-        Some(format!(
-            "\n\n(Mia: the user wants a mission for this, in the formation `{}`. Create an item for \
-             the goal and call `begin_mission`. It begins once they have agreed to it.)",
-            wish.formation.name()
-        ))
+        self.ledger
+            .workbench()
+            .can_start_mission(session.id)
+            .then(|| {
+                format!(
+                    "\n\n(Mia: the user wants a mission for this, in the formation `{}`. Create \
+                     an item for the goal and call `begin_mission`. It begins once they have \
+                     agreed to it.)",
+                    wish.formation.name()
+                )
+            })
     }
 }
 

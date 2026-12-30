@@ -1894,7 +1894,9 @@ fn agents_that_behave_badly_cannot_bypass_reports_gates_hush_tools_or_the_user()
         let no_pending_mail = wb
             .messages
             .iter()
-            .filter(|m| m.to == Party::Bot(space) && m.kind.wakes())
+            .filter(|m| {
+                wb.home(space).is_some_and(|home| wb.receives(home, m.to)) && m.kind.wakes()
+            })
             .all(|m| m.delivery == Delivery::Delivered);
         let ada_idle = wb
             .home(space)

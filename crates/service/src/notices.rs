@@ -230,6 +230,7 @@ mod tests {
             let role = Role::Worker {
                 space: Space::without_project(bot.id),
                 item: None,
+                parent: None,
             };
             let mut session = Session::new(id(200 + n), role, agent.clone(), Timestamp::UNIX_EPOCH);
             session.title = format!("Job {n}");

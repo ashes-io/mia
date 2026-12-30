@@ -354,6 +354,7 @@ async fn spectator_omits_landed_mission_holders_speaks_step_summaries_and_surfac
         Role::Worker {
             space,
             item: Some(goal),
+            parent: None,
         },
         "Coupons at the checkout",
         SessionState::Idle(Some(Outcome::Completed)),
@@ -663,6 +664,7 @@ async fn archiving_a_project_session_hides_it_under_archived_closes_its_pane_and
     let active_mission = Mission::new(
         id(600),
         lead_space,
+        lead_home_id,
         Terms {
             goal: goal.id,
             formation: Formation::Orchestrator,
@@ -681,6 +683,7 @@ async fn archiving_a_project_session_hides_it_under_archived_closes_its_pane_and
         Role::Worker {
             space: lead_space,
             item: Some(goal.id),
+            parent: None,
         },
         "Bolt",
         SessionState::Idle(Some(Outcome::Completed)),

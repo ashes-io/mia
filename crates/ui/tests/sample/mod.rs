@@ -111,6 +111,7 @@ pub fn worker(bot: u128, item: u128) -> Role {
     Role::Worker {
         space: space(bot),
         item: Some(id(item)),
+        parent: None,
     }
 }
 
@@ -407,7 +408,14 @@ pub fn halted(l: Language) -> Workbench {
             script: None,
             args: Default::default(),
         };
-        Mission::new(id(item), space(bot), terms, worktree, ago(minutes))
+        Mission::new(
+            id(item),
+            space(bot),
+            id(100 + bot),
+            terms,
+            worktree,
+            ago(minutes),
+        )
     };
     let mut errors = mission(CELIA, 15, 90);
     errors.terms.limits.turns = Some(0);

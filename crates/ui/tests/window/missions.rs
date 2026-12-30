@@ -666,6 +666,7 @@ async fn a_mention_on_the_board_leads_to_whoever_joins_or_takes_over_later(
         mia_domain::Role::Worker {
             space,
             item: Some(mission.terms.goal),
+            parent: None,
         },
         "Auditor",
         SessionState::Working,

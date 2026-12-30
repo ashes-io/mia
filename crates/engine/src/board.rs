@@ -4,8 +4,8 @@ use jiff::Timestamp;
 use mia_bridge::Reading;
 use mia_domain::{
     Act, Board, Chain, Delivery, Duty, Hush, ItemState, Kind, Limits, MessageId, Mission,
-    MissionId, Named, NewPost, OnBoard, Party, Refusal, Refused, Session, SessionId, SessionState,
-    Speaker, Words,
+    MissionId, Named, NewPost, OnBoard, Party, Refusal, Refused, Role, Session, SessionId,
+    SessionState, Speaker, Words,
 };
 use uuid::Uuid;
 
@@ -29,7 +29,7 @@ impl Core {
         let names = new.wakes.iter().map(|name| self.named(&board, name));
         let names = names.collect::<Result<_, _>>().map_err(refused)?;
         let item = new.item.map(|number| {
-            let item = self.own_item(board.mission().space, number);
+            let item = self.own_item_for(sender, number);
             item.map_err(|_| refused(format!("there is no item #{number}")))
         });
         let item = item.transpose()?;
@@ -128,7 +128,7 @@ impl Core {
         for party in &post.wakes {
             hear.push(match *party {
                 Party::Bot(space) => self.home(space)?,
-                Party::Worker(worker) => worker,
+                Party::Session(session) | Party::Worker(session) => session,
             });
         }
         // Without its pictures nothing is said.
@@ -234,11 +234,15 @@ impl Core {
     /// Who speaks in a session, and the board on which that is.
     pub fn at_board(&self, session: SessionId) -> Result<(Party, Board<'_>), &'static str> {
         let workbench = self.ledger.workbench();
-        let party = self.known(session).ok().and_then(Session::speaks_for);
-        let party = party.ok_or("This session has no bot.")?;
-        let mission = match party {
-            Party::Bot(space) => workbench.mission_in(space),
-            Party::Worker(worker) => workbench.mission_of(worker),
+        let known = self.known(session).map_err(|_| "This session is over.")?;
+        let (party, mission) = match known.role {
+            Role::Home(_) | Role::Run { .. } => {
+                let mission = workbench.mission_of_session(session);
+                let party = mission.map_or(Party::Session(session), Mission::owner_party);
+                (party, mission)
+            }
+            Role::Worker { .. } => (Party::Worker(session), workbench.mission_of(session)),
+            Role::Direct => return Err("This session has no bot."),
         };
         let mission = mission.filter(|mission| !mission.is_over() && mission.is_at_board(party));
         let board = mission.and_then(|mission| workbench.board(mission.id));
@@ -276,7 +280,7 @@ impl Core {
         let mission = board.mission();
         let members = mission.members.iter().rev();
         let members = members.map(|member| Party::Worker(member.session));
-        let mut parties = members.chain([Party::Bot(mission.space)]);
+        let mut parties = members.chain([mission.owner_party()]);
         let party = parties.find(|party| is_same_name(&self.name_of(*party), name));
         party.map(Speaker::Party)
     }

@@ -54,6 +54,9 @@ impl Core {
             }
             ProjectCommand::Clear { project, leftover } => self.clear_leftover(project, leftover),
             ProjectCommand::Say { project, words } => self.project_say(project, words),
+            ProjectCommand::StartSession { id, project, words } => {
+                self.start_project_session(id, project, words)
+            }
             ProjectCommand::WriteMemory {
                 project,
                 topic,

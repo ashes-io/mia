@@ -475,7 +475,7 @@ impl BoardView {
         let l = cx.language();
         let session = match from {
             Party::Bot(space) => workbench.home(space).map(|it| it.id),
-            Party::Worker(session) => Some(session),
+            Party::Session(session) | Party::Worker(session) => Some(session),
         };
         let album = self.album(session, cx);
         let pictures = shown_pictures(&album, &post.words, cx);
@@ -710,7 +710,7 @@ impl BoardView {
                 .member(session)
                 .map(|member| member.portrait)
                 .or_else(|| workbench.portrait_of(from)),
-            Party::Bot(_) => workbench.portrait_of(from),
+            Party::Bot(_) | Party::Session(_) => workbench.portrait_of(from),
         };
         let picture = match whose {
             Some(whose) => portrait(whose, SPEAKS).into_any_element(),
@@ -722,6 +722,12 @@ impl BoardView {
                 .map(|member| duty_tag(&member.duty, &mission.terms.duties, cx)),
             Party::Bot(space)
                 if space == mission.space
+                    && mission.terms.formation.arrangement().lead == Leads::Bot =>
+            {
+                Some(duty_tag(&Duty::Lead, &mission.terms.duties, cx))
+            }
+            Party::Session(session)
+                if mission.session == Some(session)
                     && mission.terms.formation.arrangement().lead == Leads::Bot =>
             {
                 Some(duty_tag(&Duty::Lead, &mission.terms.duties, cx))
@@ -1048,7 +1054,7 @@ fn match_judgement<'a>(
 ) -> Option<(usize, &'a Judgement)> {
     let from = match message.from {
         Party::Worker(session) => Some(session),
-        Party::Bot(_) => None,
+        Party::Bot(_) | Party::Session(_) => None,
     };
     let mut best: Option<(usize, &'a Judgement, i64)> = None;
     for (idx, round) in gate.rounds().iter().enumerate() {

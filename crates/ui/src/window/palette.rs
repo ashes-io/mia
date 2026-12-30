@@ -1043,7 +1043,9 @@ fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
                 return user_picture(&name, user.picture, PICTURE, cx).into_any_element();
             }
             Speaker::Agent(Party::Bot(space)) => Some(space.bot),
-            Speaker::Agent(Party::Worker(id)) => workbench.session(id).and_then(|it| it.bot()),
+            Speaker::Agent(Party::Session(id) | Party::Worker(id)) => {
+                workbench.session(id).and_then(|it| it.bot())
+            }
         };
         return owner(bot.and_then(|bot| workbench.bot(bot))).into_any_element();
     }

@@ -1,8 +1,8 @@
 //! Bots and the session in which each of them talks to the user.
 
 use mia_domain::{
-    Bot, BotCommand, BotFile, BotId, Item, Mode, Refused, Role, Session, SessionId, SessionState,
-    Space,
+    Bot, BotCommand, BotFile, BotId, Item, Mode, Obstacle, Refused, Role, Session, SessionId,
+    SessionState, Space,
 };
 use mia_store::BotFileError;
 
@@ -74,7 +74,23 @@ impl Core {
                 let home = self.home(space)?;
                 self.say(home, words, false)
             }
+            BotCommand::StartSession { id, space } => self.start_bot_session(id, space),
         }
+    }
+
+    fn start_bot_session(&mut self, id: SessionId, space: Space) -> Result<(), Refused> {
+        {
+            let workbench = self.ledger.workbench();
+            workbench.bot(space.bot).ok_or(Refused::Gone)?;
+            if let Some(project) = space.project {
+                let project = workbench.project(project).ok_or(Refused::Gone)?;
+                if !project.trusted {
+                    return Err(Obstacle::NotTrusted.into());
+                }
+            }
+        }
+        self.open_bot_home_session(id, space, String::new())
+            .map(drop)
     }
 
     fn require_space(&self, space: Space) -> Result<(), Refused> {
@@ -155,7 +171,15 @@ impl Core {
         mode: Mode,
     ) -> Result<(), Refused> {
         let session = self.existing(home)?;
-        session.title = bot.name.clone();
+        if session.title.is_empty() || session.title == before.name {
+            session.title = bot.name.clone();
+        }
+        if session.portrait == Some(before.portrait) {
+            session.portrait = Some(bot.portrait);
+        }
+        if session.position.as_deref() == Some(before.position.as_str()) {
+            session.position = (!bot.position.trim().is_empty()).then(|| bot.position.clone());
+        }
         if before.agent.agent != bot.agent.agent {
             // The new agent knows nothing of the conversation with the old one.
             session.native_id = None;
@@ -219,17 +243,23 @@ impl Core {
         spaces
     }
 
-    /// Forgets all that there is in a space, and with its Home the space itself. The files of the
+    /// Forgets all that there is in a space, and with its Homes the space itself. The files of the
     /// bot stay.
     pub fn clear(&mut self, space: Space) {
-        // What the workers say when they are stopped goes to the Home, so that is the last one.
-        let home = self.ledger.workbench().home(space).map(|home| home.id);
-        let others = self.sessions_in(space).into_iter();
-        for session in others.filter(|session| Some(*session) != home) {
+        // What the workers say when they are stopped goes to their parent Home, so Homes go last.
+        let (homes, others): (Vec<_>, Vec<_>) = self
+            .ledger
+            .workbench()
+            .sessions
+            .iter()
+            .filter(|session| session.space() == Some(space))
+            .map(|session| (session.id, session.is_home()))
+            .partition(|(_, is_home)| *is_home);
+        for (session, _) in others {
             self.delete_session(session);
         }
         self.withdraw_mail_to(space);
-        if let Some(home) = home {
+        for (home, _) in homes {
             self.delete_session(home);
         }
         let now = self.now();
@@ -279,13 +309,15 @@ impl Core {
         self.open_session(Role::Home(space), title)
     }
 
-    /// The Homes of a bot in all its spaces.
+    /// All unarchived Homes of a bot across all of its spaces.
     fn homes_of(&self, bot: BotId) -> Vec<SessionId> {
-        let workbench = self.ledger.workbench();
-        let homes = workbench
-            .spaces_of(bot)
-            .filter_map(|space| workbench.home(space));
-        homes.map(|home| home.id).collect()
+        self.ledger
+            .workbench()
+            .sessions
+            .iter()
+            .filter(|session| !session.archived && session.bot() == Some(bot) && session.is_home())
+            .map(|session| session.id)
+            .collect()
     }
 
     /// Adds a session in which a bot works as the user has set it up.

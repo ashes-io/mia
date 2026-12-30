@@ -207,6 +207,7 @@ pub fn judged(l: Language) -> Workbench {
     let role = Role::Worker {
         space: space(CELIA),
         item: None,
+        parent: None,
     };
     let review = session(40, role, "review", SessionState::Idle(None), 20);
     let (lead, builder, judge) = (bot(CELIA), Party::Worker(id(12)), Party::Worker(review.id));
@@ -305,7 +306,14 @@ pub fn judged(l: Language) -> Workbench {
         script: None,
         args: Default::default(),
     };
-    let mut mission = Mission::new(id(90), space(CELIA), terms, worktree, ago(95));
+    let mut mission = Mission::new(
+        id(90),
+        space(CELIA),
+        id(100 + CELIA),
+        terms,
+        worktree,
+        ago(95),
+    );
     let mut taken: Vec<_> = workbench.bots.iter().map(|bot| bot.portrait).collect();
     for (session, duty) in [(id(12), Duty::Build), (id(40), Duty::Review)] {
         let portrait = Portrait::for_new_bot(None, &taken);

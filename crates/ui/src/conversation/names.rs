@@ -65,17 +65,18 @@ pub fn board_mentions(
         });
     }
 
-    let home = workbench.home(mission.space).map(|it| it.id);
+    let owner = workbench.mission_owner_session(mission).map(|it| it.id);
     if let Some(bot) = workbench.bot(mission.space.bot) {
+        let owner_party = mission.owner_party();
         for name in [
             bot.name.clone(),
             l.bot(bot),
-            l.party(Party::Bot(mission.space), workbench),
+            l.party(owner_party, workbench),
         ] {
             candidates.push(Candidate {
                 name,
-                session: home,
-                named: Named::One(Party::Bot(mission.space)),
+                session: owner,
+                named: Named::One(owner_party),
                 priority: 1,
             });
         }
@@ -98,7 +99,7 @@ pub fn board_mentions(
             None if duty == Duty::Lead
                 && mission.terms.formation.arrangement().lead == Leads::Bot =>
             {
-                home
+                owner
             }
             None => None,
         };
@@ -429,6 +430,23 @@ pub fn general_mention_candidates(
                     });
                 }
             }
+            Party::Session(session_id) => {
+                if let Some(session) = workbench.session(session_id).filter(|s| !s.archived)
+                    && let Some(bot_id) = session.bot()
+                    && is_bot_mentionable(workbench, bot_id)
+                    && let Some(bot) = workbench.bot(bot_id)
+                {
+                    let name = l.bot(bot);
+                    let detail =
+                        (!bot.position.trim().is_empty()).then(|| bot.position.trim().to_owned());
+                    push_unique(MentionCandidate {
+                        handle: name.clone(),
+                        label: name,
+                        detail,
+                        portrait: Some(bot.portrait),
+                    });
+                }
+            }
             Party::Worker(session_id) => {
                 if let Some(session) = workbench.session(session_id).filter(|s| !s.archived) {
                     let title = l.session(session, workbench);
@@ -529,6 +547,11 @@ pub fn composer_targets(
         Named::Duty(duty) => there.iter().any(|party| match *party {
             Party::Bot(space) => {
                 space == mission.space
+                    && mission.terms.formation.arrangement().lead == Leads::Bot
+                    && *duty == Duty::Lead
+            }
+            Party::Session(session) => {
+                mission.session == Some(session)
                     && mission.terms.formation.arrangement().lead == Leads::Bot
                     && *duty == Duty::Lead
             }
@@ -789,7 +812,7 @@ mod tests {
             script: None,
             args: Default::default(),
         };
-        let mut mission = Mission::new(id(10), space, terms, worktree, now);
+        let mut mission = Mission::new(id(10), space, id(100), terms, worktree, now);
         let worker = |n: u128, title: &str, state: SessionState| Session {
             title: title.into(),
             state,
@@ -798,6 +821,7 @@ mod tests {
                 Role::Worker {
                     space,
                     item: Some(id(10)),
+                    parent: None,
                 },
                 agent.clone(),
                 now,
@@ -897,6 +921,7 @@ mod tests {
             Role::Worker {
                 space: in_shop,
                 item: None,
+                parent: None,
             },
             agent,
             now,
@@ -990,6 +1015,7 @@ mod tests {
                 Role::Worker {
                     space: ghost_space,
                     item: None,
+                    parent: None,
                 },
                 agent.clone(),
                 now,
@@ -1006,6 +1032,7 @@ mod tests {
                 Role::Worker {
                     space: Space::in_project(id(1), shop),
                     item: None,
+                    parent: None,
                 },
                 agent,
                 now,

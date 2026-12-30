@@ -10,6 +10,7 @@ mod bots;
 mod browser;
 mod drafts;
 mod github;
+mod isolation;
 mod items;
 mod judging;
 mod landing;

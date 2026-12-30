@@ -194,6 +194,7 @@ fn landed_mission() -> Workbench {
         Role::Worker {
             space,
             item: Some(id(sample::COUPONS)),
+            parent: None,
         },
         "Auditor",
         SessionState::Idle(Some(Outcome::Completed)),
@@ -324,6 +325,7 @@ fn landed_mission() -> Workbench {
         Role::Worker {
             space,
             item: Some(id(sample::COUPONS)),
+            parent: None,
         },
         "Coupons at the checkout",
         SessionState::Stopped { interrupted: false },

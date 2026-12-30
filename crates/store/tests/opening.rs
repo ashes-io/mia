@@ -167,6 +167,7 @@ fn what_bots_did_before_they_had_spaces_in_projects_belongs_to_no_project() {
         Role::Worker {
             space: ada,
             item: Some(item),
+            parent: None,
         },
         Role::Run {
             space: ada,

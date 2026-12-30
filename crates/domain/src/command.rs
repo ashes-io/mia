@@ -179,6 +179,12 @@ pub enum BotCommand {
         space: Space,
         words: Words,
     },
+    /// Opens a new concurrent Home session for an existing bot in `space`, sharing only Identity
+    /// and Memory with any sibling sessions in that space.
+    StartSession {
+        id: SessionId,
+        space: Space,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -334,6 +340,13 @@ pub enum ProjectCommand {
     /// The user speaks directly in a trusted project's unified room; Mia automatically ensures a
     /// coordinator bot and Home session exist for the project and dispatches or routes `words`.
     Say {
+        project: ProjectId,
+        words: Words,
+    },
+    /// Opens a brand-new isolated task session with `id` in a trusted project, auto-generating a
+    /// dedicated bot from templates (or opening a new concurrent line on an `@`-mentioned bot).
+    StartSession {
+        id: SessionId,
         project: ProjectId,
         words: Words,
     },

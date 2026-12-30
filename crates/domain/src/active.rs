@@ -50,7 +50,11 @@ impl Workbench {
                 }
                 Need::Changes { worker, .. } => vec![*worker],
                 Need::Session(session) | Need::Page { session, .. } => vec![*session],
-                Need::Mission { mission, .. } => self.home(mission.space).into_iter().collect(),
+                Need::Mission { mission, .. } => self
+                    .mission_owner_session(mission)
+                    .filter(|session| !session.archived)
+                    .into_iter()
+                    .collect(),
                 Need::Proposal(proposal) => self
                     .session(proposal.session)
                     .filter(|session| !session.archived)
@@ -189,6 +193,7 @@ mod tests {
         let role = Role::Worker {
             space: space(BOT),
             item: item.map(id),
+            parent: None,
         };
         session(n, role, state)
     }

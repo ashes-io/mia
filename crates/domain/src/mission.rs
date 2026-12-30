@@ -19,6 +19,10 @@ pub struct Mission {
     pub id: MissionId,
     /// Where the bot is that the user talks to about it.
     pub space: Space,
+    /// The originating session that started and hosts this mission. `None` only for records stored
+    /// before missions bound to a specific session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionId>,
     pub terms: Terms,
     /// Its branch, where the work of the members comes together. The folder is there only while
     /// somebody looks at it.
@@ -158,6 +162,7 @@ impl Mission {
     pub fn new(
         id: MissionId,
         space: Space,
+        session: SessionId,
         terms: Terms,
         worktree: Worktree,
         now: Timestamp,
@@ -166,6 +171,7 @@ impl Mission {
         Self {
             id,
             space,
+            session: Some(session),
             terms,
             worktree,
             members: Vec::new(),
@@ -180,6 +186,11 @@ impl Mission {
             lost_leads: 0,
             landing: None,
         }
+    }
+
+    /// The party address of the session that started and owns this mission.
+    pub fn owner_party(&self) -> Party {
+        self.session.map_or(Party::Bot(self.space), Party::Session)
     }
 
     pub fn state(&self) -> MissionState {
@@ -436,7 +447,7 @@ impl Workbench {
     pub fn mission_about(&self, message: &Message) -> Option<&Mission> {
         let of = |party| match party {
             Party::Worker(session) => self.mission_of(session),
-            Party::Bot(_) => None,
+            Party::Bot(_) | Party::Session(_) => None,
         };
         let mission = of(message.from).or_else(|| of(message.to));
         mission.filter(|mission| !mission.is_over())
@@ -450,49 +461,66 @@ impl Workbench {
     }
 
     /// Whoever has given a worker its job and hears what comes of it. For a member that is who
-    /// leads the mission, whichever bot the member is, and for a member that leads it the bot that
-    /// the user talks to about it.
+    /// leads the mission, whichever bot the member is, and for a member that leads it the session
+    /// that started the mission.
     pub fn superior(&self, worker: &Session) -> Option<Party> {
-        let Role::Worker { space, .. } = worker.role else {
+        let Role::Worker { space, parent, .. } = worker.role else {
             return None;
         };
-        let Some(mission) = self.mission_of(worker.id) else {
-            return Some(Party::Bot(space));
-        };
-        let leads = |member: &Member| member.duty == Duty::Lead;
-        let lead = mission
-            .lead()
-            .filter(|_| !mission.member(worker.id).is_some_and(leads));
-        Some(lead.map_or(Party::Bot(mission.space), |lead| {
-            Party::Worker(lead.session)
-        }))
+        if let Some(mission) = self.mission_of(worker.id) {
+            let leads = |member: &Member| member.duty == Duty::Lead;
+            let lead = mission
+                .lead()
+                .filter(|_| !mission.member(worker.id).is_some_and(leads));
+            return Some(
+                lead.map_or_else(|| mission.owner_party(), |lead| Party::Worker(lead.session)),
+            );
+        }
+        if let Some(mission) = self.landed_mission(worker.id) {
+            return Some(mission.owner_party());
+        }
+        Some(parent.map_or(Party::Bot(space), Party::Session))
     }
 
     /// The mission that somebody leads from a session, as a bot or as a member.
     pub fn mission_led_from(&self, session: &Session) -> Option<&Mission> {
         match session.role {
-            Role::Home(space) => {
-                let mission = self.mission_in(space);
+            Role::Home(_) | Role::Run { .. } => {
+                let mission = self.mission_of_session(session.id);
                 mission.filter(|it| it.terms.formation.arrangement().lead == Leads::Bot)
             }
             Role::Worker { .. } => {
                 let mission = self.mission_of(session.id).filter(|it| !it.is_over());
                 mission.filter(|it| it.lead().is_some_and(|lead| lead.session == session.id))
             }
-            Role::Run { .. } | Role::Direct => None,
+            Role::Direct => None,
         }
     }
 
-    /// The mission that goes on in a space, if the bot leads it.
-    pub fn mission_led_in(&self, space: Space) -> Option<&Mission> {
-        let mission = self.mission_in(space);
-        mission.filter(|it| it.terms.formation.arrangement().lead == Leads::Bot)
+    /// The session that started and owns `mission`, falling back to the primary Home of its space
+    /// for records stored before missions carried an explicit session.
+    pub fn mission_owner_session(&self, mission: &Mission) -> Option<&Session> {
+        match mission.session {
+            Some(id) => self.session(id),
+            None => self.home(mission.space),
+        }
     }
 
-    /// The mission that goes on in a space. There is never more than one.
-    pub fn mission_in(&self, space: Space) -> Option<&Mission> {
-        let mut missions = self.missions.iter();
-        missions.find(|mission| mission.space == space && !mission.is_over())
+    /// The active mission hosted by `session`, whether led by the bot, a member, or a script.
+    pub fn mission_of_session(&self, session: SessionId) -> Option<&Mission> {
+        self.missions.iter().find(|mission| {
+            !mission.is_over()
+                && self
+                    .mission_owner_session(mission)
+                    .is_some_and(|owner| owner.id == session)
+        })
+    }
+
+    /// All active missions running in `space` across concurrent sessions.
+    pub fn missions_in(&self, space: Space) -> impl Iterator<Item = &Mission> {
+        self.missions
+            .iter()
+            .filter(move |mission| mission.space == space && !mission.is_over())
     }
 }
 
@@ -650,7 +678,7 @@ mod tests {
             script: None,
             args: Map::new(),
         };
-        Mission::new(id(n), space(n), terms, worktree, at(0))
+        Mission::new(id(n), space(n), id(n), terms, worktree, at(0))
     }
 
     fn begun(mission: &mut Mission, minute: i64) -> usize {
@@ -815,6 +843,7 @@ mod tests {
         let role = Role::Worker {
             space: space(1),
             item: None,
+            parent: Some(id(1)),
         };
         let member = |n, duty| Member {
             session: id(n),
@@ -836,11 +865,11 @@ mod tests {
             sessions: [&sessions[..], &[session(1, Role::Home(space(1)))]].concat(),
             ..Workbench::default()
         };
-        let bot = Party::Bot(space(1));
+        let host = Party::Session(id(1));
         let superiors = sessions
             .each_ref()
             .map(|it| workbench.superior(it).unwrap());
-        assert_eq!(superiors, [bot, Party::Worker(id(13)), bot, bot]);
+        assert_eq!(superiors, [host, Party::Worker(id(13)), host, host]);
         let leading = |workbench: &Workbench| -> Vec<SessionId> {
             let sessions = workbench.sessions.iter();
             let leading = sessions.filter(|it| workbench.mission_led_from(it).is_some());
@@ -857,7 +886,11 @@ mod tests {
     }
 
     #[test]
-    fn a_mission_is_found_by_its_members_and_by_its_space_while_it_goes_on() {
+    fn a_mission_is_found_by_its_members_and_by_its_session_while_it_goes_on() {
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
+        };
         let mut first = mission(1);
         let member = |n| Member {
             session: id(n),
@@ -867,18 +900,44 @@ mod tests {
             appointment: Appointment::default(),
         };
         first.members = vec![member(11), member(12)];
+        let second_in_same_space = Mission::new(
+            id(3),
+            space(1),
+            id(30),
+            first.terms.clone(),
+            first.worktree.clone(),
+            at(0),
+        );
         let mut workbench = Workbench {
-            missions: vec![first, mission(2)],
+            sessions: vec![
+                Session::new(id(1), Role::Home(space(1)), agent.clone(), at(0)),
+                Session::new(id(30), Role::Home(space(1)), agent, at(0)),
+            ],
+            missions: vec![first, mission(2), second_in_same_space],
             ..Workbench::default()
         };
         let of = |session| workbench.mission_of(id(session)).map(|it| it.id);
         assert_eq!((of(12), of(13)), (Some(id(1)), None));
-        let within = |workbench: &Workbench| workbench.mission_in(space(1)).map(|it| it.id);
-        assert_eq!(within(&workbench), Some(id(1)));
+        assert_eq!(
+            workbench.mission_of_session(id(1)).map(|it| it.id),
+            Some(id(1))
+        );
+        assert_eq!(
+            workbench.mission_of_session(id(30)).map(|it| it.id),
+            Some(id(3))
+        );
+        assert_eq!(workbench.missions_in(space(1)).count(), 2);
         workbench.missions[0].stop(at(1));
-        assert_eq!(within(&workbench), Some(id(1)));
+        assert_eq!(
+            workbench.mission_of_session(id(1)).map(|it| it.id),
+            Some(id(1))
+        );
         workbench.missions[0].end(Ending::Canceled, at(2));
-        assert_eq!(within(&workbench), None);
+        assert_eq!(workbench.mission_of_session(id(1)), None);
+        assert_eq!(
+            workbench.mission_of_session(id(30)).map(|it| it.id),
+            Some(id(3))
+        );
     }
 
     #[test]
@@ -971,13 +1030,22 @@ mod tests {
 
     #[test]
     fn members_report_to_whoever_leads_whichever_bot_they_are() {
-        let worker = |n, bot| {
+        let worker = |n, bot, parent| {
             let agent = AgentChoice {
                 agent: AgentId("pi".into()),
                 selection: Default::default(),
             };
             let (space, item) = (space(bot), None);
-            Session::new(id(n), Role::Worker { space, item }, agent, at(0))
+            Session::new(
+                id(n),
+                Role::Worker {
+                    space,
+                    item,
+                    parent,
+                },
+                agent,
+                at(0),
+            )
         };
         let mut mission = mission(1);
         mission.members.push(Member {
@@ -992,8 +1060,42 @@ mod tests {
             ..Workbench::default()
         };
         let superior = |worker| workbench.superior(&worker);
-        assert_eq!(superior(worker(11, 2)), Some(Party::Bot(space(1))));
-        assert_eq!(superior(worker(12, 2)), Some(Party::Bot(space(2))));
+        assert_eq!(superior(worker(11, 2, None)), Some(Party::Session(id(1))));
+        assert_eq!(superior(worker(12, 2, None)), Some(Party::Bot(space(2))));
+        assert_eq!(
+            superior(worker(13, 2, Some(id(50)))),
+            Some(Party::Session(id(50)))
+        );
+    }
+
+    #[test]
+    fn legacy_mission_without_session_falls_back_to_primary_home() {
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
+        };
+        let mut legacy = mission(1);
+        let mut json = serde_json::to_value(&legacy).unwrap();
+        json.as_object_mut().unwrap().remove("session");
+        legacy = serde_json::from_value(json).unwrap();
+        assert_eq!(legacy.session, None);
+        assert_eq!(legacy.owner_party(), Party::Bot(space(1)));
+
+        let home1 = Session::new(id(10), Role::Home(space(1)), agent.clone(), at(0));
+        let home2 = Session::new(id(20), Role::Home(space(1)), agent, at(1));
+        let workbench = Workbench {
+            sessions: vec![home1, home2],
+            missions: vec![legacy],
+            ..Workbench::default()
+        };
+        assert_eq!(
+            workbench
+                .mission_owner_session(&workbench.missions[0])
+                .map(|s| s.id),
+            Some(id(10))
+        );
+        assert!(workbench.mission_of_session(id(10)).is_some());
+        assert!(workbench.mission_of_session(id(20)).is_none());
     }
 
     #[test]

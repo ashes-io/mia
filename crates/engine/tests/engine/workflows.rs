@@ -562,8 +562,13 @@ fn an_automation_starts_a_kept_script_and_untrusted_ones_stay_hidden() {
     let told = run.calls("begin_mission", started).unwrap();
     assert!(told.contains("Its script leads it"), "{told}");
     run.ends(Outcome::Completed);
-    let told = home.begins();
+    run.leaves();
+    let run = bench.stage.enter();
+    let told = run.begins();
     assert!(told.contains("Nightly Monday"), "{told}");
+    run.ends(Outcome::Completed);
+    a_while();
+    assert!(home.is_left_alone());
 }
 
 #[test]

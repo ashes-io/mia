@@ -17,7 +17,7 @@ use crate::{
     core::{Core, Receipt, new_id},
     mail::Waiting,
     programs::Program,
-    workers::worker_named,
+    workers::worker_named_for,
     worktrees::{refused, repo_merge_lock},
 };
 
@@ -49,7 +49,11 @@ impl Core {
                 return self.change_worktree(
                     worker,
                     receipt,
-                    move |git, worktree| git.commit_and_merge(worktree, &seen, &message),
+                    move |git, worktree| {
+                        let lock = repo_merge_lock(&worktree.repository);
+                        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        git.commit_and_merge(worktree, &seen, &message)
+                    },
                     move |core, commit| {
                         let text = format!("The user has merged these changes, as {commit}.");
                         core.are_merged(worker, commit, text);
@@ -279,28 +283,30 @@ impl Core {
         superior
             .and_then(|it| workbench.session(self.reader(it)?))
             .is_some_and(|home| {
-                !matches!(
-                    home.state,
-                    SessionState::CannotStart(_)
-                        | SessionState::Unresponsive
-                        | SessionState::Unknown
-                ) && home.state.waits_until(self.now()).is_none()
+                !home.archived
+                    && !matches!(
+                        home.state,
+                        SessionState::CannotStart(_)
+                            | SessionState::Unresponsive
+                            | SessionState::Unknown
+                    )
+                    && home.state.waits_until(self.now()).is_none()
             })
     }
 
     /// Whether the bot of a worker is about to say something about its changes, as far as mia
     /// knows: it is in a turn or will soon be, or another worker of the item is not done.
-    fn has_first_word(&self, worker: &Session, mail: &HashMap<Party, Waiting>) -> bool {
+    fn has_first_word(&self, worker: &Session, mail: &HashMap<SessionId, Waiting>) -> bool {
         let workbench = self.ledger.workbench();
         let superior = workbench.superior(worker).filter(|superior| {
             let space = workbench.space_of(*superior);
             space.is_some_and(|space| !workbench.is_paused(space))
         });
         let home = superior.and_then(|it| workbench.session(self.reader(it)?));
-        let Some(home) = home else {
+        let Some(home) = home.filter(|home| !home.archived) else {
             return false;
         };
-        let mail = superior.and_then(|it| mail.get(&it));
+        let mail = mail.get(&home.id);
         let mut others = worker
             .item()
             .into_iter()
@@ -335,13 +341,11 @@ impl Core {
         answer: Responder<ToolResult>,
     ) {
         let checked = (|| -> Result<(SessionId, String, Worktree), String> {
-            let space = self
-                .known(caller)
-                .ok()
-                .and_then(Session::space)
-                .ok_or("This session has no bot.")?;
+            if self.known(caller).ok().and_then(Session::space).is_none() {
+                return Err("This session has no bot.".into());
+            }
             let workbench = self.ledger.workbench();
-            let worker = worker_named(workbench, space, &name)?;
+            let worker = worker_named_for(workbench, caller, &name)?;
             let (worker_id, title) = (worker.id, worker.title.clone());
             if worker.has_open_job() {
                 return Err(format!(
@@ -471,13 +475,11 @@ impl Core {
         answer: Responder<ToolResult>,
     ) {
         let checked = (|| -> Result<(SessionId, String, Option<Worktree>), String> {
-            let space = self
-                .known(caller)
-                .ok()
-                .and_then(Session::space)
-                .ok_or("This session has no bot.")?;
+            if self.known(caller).ok().and_then(Session::space).is_none() {
+                return Err("This session has no bot.".into());
+            }
             let workbench = self.ledger.workbench();
-            let worker = worker_named(workbench, space, &name)?;
+            let worker = worker_named_for(workbench, caller, &name)?;
             let (worker_id, title) = (worker.id, worker.title.clone());
             if worker.has_open_job() {
                 return Err(format!(
@@ -762,7 +764,14 @@ impl Core {
         let Some(mission) = self.ledger.workbench().landed_mission(worker).cloned() else {
             return Err(Refused::Gone);
         };
-        if !mission.is_over() || self.ledger.workbench().mission_in(mission.space).is_some() {
+        let owner = self
+            .ledger
+            .workbench()
+            .mission_owner_session(&mission)
+            .map(|session| session.id);
+        if !mission.is_over()
+            || owner.is_some_and(|id| self.ledger.workbench().mission_of_session(id).is_some())
+        {
             return Err(Refused::InMission);
         }
 
@@ -889,7 +898,10 @@ impl Core {
             let lead_prompt = lead_notes.join("\n\n");
             match mission.terms.formation.arrangement().lead {
                 Leads::Bot | Leads::Script => {
-                    let home = self.home(mission.space)?;
+                    let home = match owner {
+                        Some(id) => id,
+                        None => self.home(mission.space)?,
+                    };
                     let _ = self.add_prompt(home, lead_prompt.into(), None);
                 }
                 Leads::Member => {
@@ -947,11 +959,12 @@ impl Core {
     fn discuss(&mut self, worker: SessionId, text: String) -> Result<(), Refused> {
         let session = self.known(worker)?;
         let superior = self.ledger.workbench().superior(session);
-        let Some(Party::Bot(superior)) = superior else {
-            return Err(Refused::Gone);
+        let target = match superior {
+            Some(Party::Session(id)) => self.known(id)?.id,
+            Some(Party::Bot(space)) => self.home(space)?,
+            _ => return Err(Refused::Gone),
         };
-        let home = self.home(superior)?;
-        self.say(home, text.into(), false)?;
+        self.say(target, text.into(), false)?;
         self.leave_to_bot(worker);
         Ok(())
     }

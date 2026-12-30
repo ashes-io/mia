@@ -79,7 +79,7 @@ fn begins(mia: &Whole, space: Space, formation: Formation, team: Option<Team>) {
         },
         steer: false,
     });
-    wait_until(|| mia.now().proposal_in(space).is_some());
+    wait_until(|| mia.now().proposals_in(space).next().is_some());
     let mut proposal = mia.now().proposals[0].clone();
     proposal.terms.team = team;
     mia.does(ProposalCommand::Begin {
@@ -130,7 +130,8 @@ pub fn a_goal_is_reached_with_a_member(subject: &'static Subject) {
         let is_idle = home.is_some_and(|home| matches!(home.state, SessionState::Idle(Some(_))));
         is_idle
             && workbench
-                .mission_in(space)
+                .missions_in(space)
+                .next()
                 .is_some_and(|it| !it.members.is_empty())
     });
     mia.mock.release("report");

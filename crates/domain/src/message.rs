@@ -27,6 +27,8 @@ pub struct Message {
 pub enum Party {
     /// A bot in one of its spaces.
     Bot(Space),
+    /// One conversation session of a bot (a Home or an automation Run).
+    Session(SessionId),
     Worker(SessionId),
 }
 
@@ -136,8 +138,18 @@ impl Kind {
                     && !is_about_work
                     && !matches!(self, Job | SentBack | Post(_))
             }
-            (Party::Bot(_), Party::Worker(_)) => !is_about_work && self != Handoff,
-            (Party::Worker(_), Party::Bot(_)) => !matches!(self, Job | Handoff | SentBack),
+            (Party::Session(from), Party::Session(to)) => {
+                from != to && !is_about_work && !matches!(self, Job | SentBack | Post(_))
+            }
+            (Party::Session(_), Party::Bot(_)) | (Party::Bot(_), Party::Session(_)) => {
+                !is_about_work && !matches!(self, Job | SentBack | Post(_))
+            }
+            (Party::Bot(_) | Party::Session(_), Party::Worker(_)) => {
+                !is_about_work && self != Handoff
+            }
+            (Party::Worker(_), Party::Bot(_) | Party::Session(_)) => {
+                !matches!(self, Job | Handoff | SentBack)
+            }
             // One of them leads the other, or they share a board.
             (Party::Worker(from), Party::Worker(to)) => {
                 from != to && !matches!(self, Handoff | Landing(_))
@@ -323,6 +335,10 @@ mod tests {
         Party::Worker(Uuid::from_u128(n).into())
     }
 
+    fn session(n: u128) -> Party {
+        Party::Session(Uuid::from_u128(n).into())
+    }
+
     fn message(kind: Kind, text: &str) -> Message {
         Message {
             id: MessageId(42),
@@ -432,6 +448,20 @@ mod tests {
             ),
             (worker(1), worker(1), [false; 9]),
             (bot(1), bot(1), [false; 9]),
+            (session(1), session(2), among_bots),
+            (session(1), session(1), [false; 9]),
+            (session(1), bot(2), among_bots),
+            (bot(1), session(2), among_bots),
+            (
+                session(1),
+                worker(1),
+                [true, true, true, false, false, false, true, true, true],
+            ),
+            (
+                worker(1),
+                session(1),
+                [false, true, true, false, true, true, false, true, true],
+            ),
         ];
         for (from, to, allowed) in cases {
             for (kind, allowed) in kinds.into_iter().zip(allowed) {
@@ -448,7 +478,14 @@ mod tests {
     fn only_a_member_tells_whoever_leads_how_its_work_stands() {
         for kind in [Kind::HandedIn, JUDGEMENT, Kind::Joined, Kind::Undecided] {
             assert!(kind.is_allowed(worker(1), bot(1)), "{kind:?}");
-            for (from, to) in [(bot(1), worker(1)), (bot(1), bot(2))] {
+            assert!(kind.is_allowed(worker(1), session(1)), "{kind:?}");
+            for (from, to) in [
+                (bot(1), worker(1)),
+                (session(1), worker(1)),
+                (bot(1), bot(2)),
+                (session(1), session(2)),
+                (session(1), bot(2)),
+            ] {
                 assert!(!kind.is_allowed(from, to), "{kind:?} {from:?} -> {to:?}");
             }
         }

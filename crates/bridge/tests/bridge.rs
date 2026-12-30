@@ -81,6 +81,7 @@ fn worker() -> Role {
     Role::Worker {
         space: Space::without_project(Uuid::from_u128(1).into()),
         item: None,
+        parent: None,
     }
 }
 

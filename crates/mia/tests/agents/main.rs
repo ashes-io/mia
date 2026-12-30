@@ -69,6 +69,7 @@ fn worker() -> Role {
     Role::Worker {
         space: space(),
         item: None,
+        parent: None,
     }
 }
 

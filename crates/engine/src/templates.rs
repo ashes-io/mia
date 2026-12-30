@@ -82,14 +82,22 @@ impl Core {
             .find(|tpl| is_same_name(&tpl.id, wanted))
     }
 
-    /// Whether `space` is driven by template auto-generation (`Home` session was generated from or
-    /// attached to a template via `ProjectCommand::Say`).
+    /// Whether `space` is driven by template auto-generation.
     pub fn is_template_space(&self, space: Space) -> bool {
         self.ledger
             .workbench()
-            .home(space)
-            .and_then(|home| home.template.as_ref())
-            .is_some()
+            .homes(space)
+            .any(|home| home.template.is_some())
+    }
+
+    /// Whether `session` (or its space) is driven by template auto-generation.
+    pub fn is_template_session(&self, session: SessionId) -> bool {
+        self.known(session).is_ok_and(|known| {
+            known.template.is_some()
+                || known
+                    .space()
+                    .is_some_and(|space| self.is_template_space(space))
+        })
     }
 
     /// Resolves the best-fitting [`BotTemplate`] by explicit `requested` ID/position, or else by
@@ -308,6 +316,116 @@ impl Core {
         })
     }
 
+    fn find_project_bot_home(&self, project: ProjectId, template_id: &str) -> Option<SessionId> {
+        let workbench = self.ledger.workbench();
+        let by_template = workbench
+            .spaces_in(project)
+            .filter_map(|space| workbench.home(space))
+            .find(|home| {
+                !home.archived
+                    && home
+                        .template
+                        .as_deref()
+                        .is_some_and(|id| is_same_name(id, template_id))
+            })
+            .map(|home| home.id);
+        by_template.or_else(|| {
+            (template_id == "tech-lead")
+                .then(|| {
+                    workbench
+                        .spaces_in(project)
+                        .filter_map(|space| workbench.home(space))
+                        .find(|home| home.template.is_none())
+                        .map(|home| home.id)
+                })
+                .flatten()
+        })
+    }
+
+    fn spawn_template_bot_session(
+        &mut self,
+        project: ProjectId,
+        tpl: BotTemplate,
+        id: SessionId,
+        title: Option<String>,
+    ) -> Result<SessionId, Refused> {
+        let (agent, mode, permission) = self.default_setup_for_template(&tpl)?;
+        let (name, portrait) = self.generate_persona(Some(project), next_seed());
+        let bot_id = new_id();
+        let bot = Bot {
+            id: bot_id,
+            name: name.clone(),
+            position: tpl.position.clone(),
+            job: tpl.job.clone(),
+            portrait,
+            agent: agent.clone(),
+            mode: Some(mode),
+            permission,
+            paused: false,
+            paused_in: Default::default(),
+            browser: true,
+        };
+        let space = Space::in_project(bot_id, project);
+        self.write_bot_file(space, &BotFile::Identity, None, &tpl.identity)?;
+        self.ledger.add(bot);
+        let session = Session {
+            title: title.unwrap_or(name),
+            mode,
+            permission,
+            portrait: Some(portrait),
+            position: (!tpl.position.trim().is_empty()).then(|| tpl.position.clone()),
+            template: Some(tpl.id),
+            ..Session::new(id, Role::Home(space), agent, self.now())
+        };
+        self.ledger.add(session);
+        Ok(id)
+    }
+
+    /// Opens a new concurrent `Role::Home(space)` session on an existing bot, sharing only its
+    /// Identity and Memory.
+    pub(crate) fn open_bot_home_session(
+        &mut self,
+        id: SessionId,
+        space: Space,
+        title: String,
+    ) -> Result<SessionId, Refused> {
+        let (agent, mode, permission, portrait, position, template) = {
+            let workbench = self.ledger.workbench();
+            let bot = workbench.bot(space.bot).ok_or(Refused::Gone)?;
+            let mode = self.mode(&bot.agent.agent, bot.mode)?;
+            let template = workbench
+                .sessions
+                .iter()
+                .find(|s| s.space() == Some(space) && s.template.is_some())
+                .and_then(|s| s.template.clone());
+            (
+                bot.agent.clone(),
+                mode,
+                bot.permission,
+                Some(bot.portrait),
+                (!bot.position.trim().is_empty()).then(|| bot.position.clone()),
+                template,
+            )
+        };
+        let session = Session {
+            title,
+            mode,
+            permission,
+            portrait,
+            position,
+            template,
+            ..Session::new(id, Role::Home(space), agent, self.now())
+        };
+        self.ledger.add(session);
+        Ok(id)
+    }
+
+    fn session_is_in_mission_or_proposal(&self, session: SessionId) -> bool {
+        let workbench = self.ledger.workbench();
+        workbench.mission_of_session(session).is_some()
+            || workbench.proposal_of_session(session).is_some()
+    }
+
     /// Ensures an active `Bot` + `Space::in_project(bot, project)` + `Home` session exists in
     /// `project` for `template_id`, creating one automatically on demand if absent.
     pub fn ensure_project_bot(
@@ -319,32 +437,7 @@ impl Core {
             .template_by_id(template_id)
             .unwrap_or_else(|| self.resolve_template(Some(template_id), Some(&Duty::Lead), "", 1));
 
-        let existing_home = {
-            let workbench = self.ledger.workbench();
-            let by_template = workbench
-                .spaces_in(project)
-                .filter_map(|space| workbench.home(space))
-                .find(|home| {
-                    !home.archived
-                        && home
-                            .template
-                            .as_deref()
-                            .is_some_and(|id| is_same_name(id, &tpl.id))
-                })
-                .map(|home| home.id);
-            by_template.or_else(|| {
-                (tpl.id == "tech-lead")
-                    .then(|| {
-                        workbench
-                            .spaces_in(project)
-                            .find_map(|space| workbench.home(space))
-                            .map(|home| home.id)
-                    })
-                    .flatten()
-            })
-        };
-
-        if let Some(home_id) = existing_home {
+        if let Some(home_id) = self.find_project_bot_home(project, &tpl.id) {
             let bot_info = self
                 .known(home_id)
                 .ok()
@@ -368,42 +461,55 @@ impl Core {
             return Ok(home_id);
         }
 
-        let (agent, mode, permission) = self.default_setup_for_template(&tpl)?;
-        let (name, portrait) = self.generate_persona(Some(project), next_seed());
-        let bot_id = new_id();
-        let bot = Bot {
-            id: bot_id,
-            name: name.clone(),
-            position: tpl.position.clone(),
-            job: tpl.job.clone(),
-            portrait,
-            agent: agent.clone(),
-            mode: Some(mode),
-            permission,
-            paused: false,
-            paused_in: Default::default(),
-            browser: true,
-        };
-        let space = Space::in_project(bot_id, project);
-        self.write_bot_file(space, &BotFile::Identity, None, &tpl.identity)?;
-        self.ledger.add(bot);
-        let session = Session {
-            title: name,
-            mode,
-            permission,
-            portrait: Some(portrait),
-            position: (!tpl.position.trim().is_empty()).then(|| tpl.position.clone()),
-            template: Some(tpl.id),
-            ..Session::new(new_id(), Role::Home(space), agent, self.now())
-        };
-        let home_id = session.id;
-        self.ledger.add(session);
-        Ok(home_id)
+        self.spawn_template_bot_session(project, tpl, new_id(), None)
     }
 
-    /// Handles `ProjectCommand::Say { project, words }`: verifies trust, auto-creates the project
-    /// coordinator Lead bot if absent, resolves optional leading `@<BotOrTemplate>` mentions, and
-    /// dispatches or queues `words`.
+    /// Handles `ProjectCommand::StartSession { id, project, words }`: opens a brand-new isolated
+    /// task session with caller-chosen `id`. An `@<ExistingBot>` prefix opens a new concurrent
+    /// `Role::Home` line on that existing bot (sharing only Identity & Memory); otherwise Mia
+    /// auto-spawns a fresh dedicated Bot from the `@`-mentioned template or `"tech-lead"`.
+    pub fn start_project_session(
+        &mut self,
+        id: SessionId,
+        project: ProjectId,
+        words: Words,
+    ) -> Result<(), Refused> {
+        let known = self
+            .ledger
+            .workbench()
+            .project(project)
+            .ok_or(Refused::Gone)?;
+        if !known.trusted {
+            return Err(Obstacle::NotTrusted.into());
+        }
+        if words.is_empty() {
+            return Err(Refused::Empty);
+        }
+
+        if let Some((_, existing_space)) = self.match_existing_mention(project, &words.text) {
+            if self.ledger.workbench().is_paused(existing_space) {
+                return Err(Refused::BotPaused);
+            }
+            self.take_pictures(id, &words)?;
+            self.open_bot_home_session(id, existing_space, String::new())?;
+            return self.say(id, words, false);
+        }
+
+        let tpl_id = self
+            .match_template_mention(&words.text)
+            .unwrap_or_else(|| "tech-lead".into());
+        let tpl = self
+            .template_by_id(&tpl_id)
+            .unwrap_or_else(|| self.resolve_template(Some(&tpl_id), Some(&Duty::Lead), "", 1));
+        self.take_pictures(id, &words)?;
+        self.spawn_template_bot_session(project, tpl, id, Some(String::new()))?;
+        self.say(id, words, false)
+    }
+
+    /// Handles `ProjectCommand::Say { project, words }`: verifies trust, resolves optional leading
+    /// `@<BotOrTemplate>` mentions (regardless of `words.wish`), and dispatches `words` — opening
+    /// an isolated concurrent line if the target session already hosts an active mission or
+    /// proposal.
     pub fn project_say(&mut self, project: ProjectId, words: Words) -> Result<(), Refused> {
         let known = self
             .ledger
@@ -417,43 +523,81 @@ impl Core {
             return Err(Refused::Empty);
         }
 
-        let coordinator_home = self.ensure_project_bot(project, "tech-lead")?;
-        if words.wish.is_none()
-            && let Some(target_session) = self.resolve_project_mention(project, &words.text)?
+        if let Some((target_session, target_space)) =
+            self.match_existing_mention(project, &words.text)
         {
+            if self.session_is_in_mission_or_proposal(target_session) {
+                if self.ledger.workbench().is_paused(target_space) {
+                    return Err(Refused::BotPaused);
+                }
+                let line = self.open_bot_home_session(new_id(), target_space, String::new())?;
+                return self.say(line, words, false);
+            }
             return self.say(target_session, words, false);
         }
+
+        if let Some(tpl_id) = self.match_template_mention(&words.text) {
+            let target_session = self.ensure_project_bot(project, &tpl_id)?;
+            if self.session_is_in_mission_or_proposal(target_session)
+                && let Some(target_space) = self.known(target_session).ok().and_then(Session::space)
+            {
+                if self.ledger.workbench().is_paused(target_space) {
+                    return Err(Refused::BotPaused);
+                }
+                let line = self.open_bot_home_session(new_id(), target_space, String::new())?;
+                return self.say(line, words, false);
+            }
+            return self.say(target_session, words, false);
+        }
+
+        if let Some(coordinator_home) = self.find_project_bot_home(project, "tech-lead")
+            && self.session_is_in_mission_or_proposal(coordinator_home)
+        {
+            let tpl = self.template_by_id("tech-lead").unwrap_or_else(|| {
+                self.resolve_template(Some("tech-lead"), Some(&Duty::Lead), "", 1)
+            });
+            let fresh =
+                self.spawn_template_bot_session(project, tpl, new_id(), Some(String::new()))?;
+            return self.say(fresh, words, false);
+        }
+
+        let coordinator_home = self.ensure_project_bot(project, "tech-lead")?;
         self.say(coordinator_home, words, false)
     }
 
-    fn resolve_project_mention(
-        &mut self,
-        project: ProjectId,
-        text: &str,
-    ) -> Result<Option<SessionId>, Refused> {
-        let Some(after_at) = text.trim_start().strip_prefix('@') else {
-            return Ok(None);
-        };
+    fn match_existing_mention(&self, project: ProjectId, text: &str) -> Option<(SessionId, Space)> {
+        let after_at = text.trim_start().strip_prefix('@')?;
         if after_at.is_empty() {
-            return Ok(None);
+            return None;
         }
-
-        // 1. Longest prefix match against existing active/resumable sessions in this project.
-        let session_match = {
-            let workbench = self.ledger.workbench();
-            workbench
-                .project_sessions(project)
-                .into_iter()
-                .filter(|s| !s.title.trim().is_empty())
-                .filter(|s| has_mention_prefix(after_at, s.title.trim()))
-                .max_by_key(|s| s.title.trim().len())
-                .map(|s| s.id)
+        let workbench = self.ledger.workbench();
+        let mut best: Option<(usize, SessionId, Space)> = None;
+        let mut consider = |label: &str, session: SessionId, space: Space| {
+            let label = label.trim();
+            if !label.is_empty()
+                && has_mention_prefix(after_at, label)
+                && best.as_ref().is_none_or(|(len, ..)| label.len() > *len)
+            {
+                best = Some((label.len(), session, space));
+            }
         };
-        if let Some(session_id) = session_match {
-            return Ok(Some(session_id));
+        for session in workbench.project_sessions(project) {
+            if let Some(space) = session.space() {
+                consider(&session.title, session.id, space);
+                if let Some(bot) = workbench.bot(space.bot) {
+                    let target = workbench.home(space).map_or(session.id, |home| home.id);
+                    consider(&bot.name, target, space);
+                }
+            }
         }
+        best.map(|(_, session, space)| (session, space))
+    }
 
-        // 2. Longest prefix match against effective templates (by ID or localized/English position).
+    fn match_template_mention(&self, text: &str) -> Option<String> {
+        let after_at = text.trim_start().strip_prefix('@')?;
+        if after_at.is_empty() {
+            return None;
+        }
         let effective = self.effective_templates();
         let mut best_tpl: Option<(usize, String)> = None;
         for tpl in &effective {
@@ -467,11 +611,7 @@ impl Core {
                 }
             }
         }
-        if let Some((_, tpl_id)) = best_tpl {
-            let home_id = self.ensure_project_bot(project, &tpl_id)?;
-            return Ok(Some(home_id));
-        }
-        Ok(None)
+        best_tpl.map(|(_, id)| id)
     }
 
     /// Concise `<templates>` catalogue injected into Home and Mission Lead instructions so Leads
