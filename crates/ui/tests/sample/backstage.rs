@@ -602,7 +602,10 @@ impl Host for Backstage {
         _device_name: &str,
         code: &str,
         _: &mut App,
-    ) -> Task<Result<RemoteLine, String>> {
+    ) -> Task<Result<RemoteLine, ConnectError>> {
+        if !code.starts_with("mia1-") {
+            return Task::ready(Err(ConnectError::InvalidCode));
+        }
         let matched = self.pairing_codes.borrow().get(code).cloned().or_else(|| {
             let expected = self.expected_pairing_code.borrow().clone();
             (expected.as_deref() == Some(code)).then(|| RemoteLine {
@@ -622,9 +625,7 @@ impl Host for Backstage {
                 .push(EnvironmentTarget::Remote(line.device_id));
             Task::ready(Ok(line))
         } else {
-            Task::ready(Err(
-                "the pairing code was rejected, expired, or used already".into(),
-            ))
+            Task::ready(Err(ConnectError::CodeRejected))
         }
     }
 

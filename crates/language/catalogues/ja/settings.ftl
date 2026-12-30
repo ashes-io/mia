@@ -249,6 +249,13 @@ remove-environment = 削除
 remove-environment-question = { $name }を削除しますか？
 remove-environment-loss = 保存済みの接続とキーをこのコンピューターから削除します。再接続するには新しいペアリングコードが必要です。
 work-on-this-computer = このコンピューターで作業する
+connect-error-invalid-code = ペアリングコードが無効です。
+connect-error-code-rejected = ペアリングコードが拒否されたか、期限切れまたは使用済みです。
+connect-error-untrusted-certificate = 別のコンピューターの証明書がペアリングコードと一致しません。
+connect-error-turned-away = このデバイスは拒否されたか、別のコンピューターからのアクセスがオフです。
+connect-error-too-many-attempts = 試行回数が多すぎます。しばらくしてからやり直してください。
+connect-error-version-mismatch = 別のコンピューターはMia { $service }を実行していますが、このコンピューターは{ $window }です。
+connect-error-unencrypted-address = 暗号化されていないアドレスは127.0.0.1または::1でのみ許可されます。
 
 unlimited = 無制限
 unlimited-all = すべて無制限

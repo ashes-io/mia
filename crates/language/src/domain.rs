@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, BotFile, BotTemplate, ChainId, Contents, Dialog, Failure, Fate, Gender, Hurdle, ItemError,
-    Landing, LandingState, Mission, MissionLimit, Mode, NoPicture, NoReport, Obstacle, Outcome,
-    Party, PermissionMode, Permit, Proposal, Refused, Role, ScriptError, ScriptFault, Session,
-    SessionState, Space, Standstill, TemplateSettings, Verdict, Wish, Words, Workbench,
+    Bot, BotFile, BotTemplate, ChainId, ConnectError, Contents, Dialog, Failure, Fate, Gender,
+    Hurdle, ItemError, Landing, LandingState, Mission, MissionLimit, Mode, NoPicture, NoReport,
+    Obstacle, Outcome, Party, PermissionMode, Permit, Proposal, Refused, Role, ScriptError,
+    ScriptFault, Session, SessionState, Space, Standstill, TemplateSettings, Verdict, Wish, Words,
+    Workbench,
 };
 
 use crate::Language;
@@ -433,6 +434,24 @@ impl Language {
             NoPicture::Unreadable(reason) => self.picture_unreadable(reason),
             NoPicture::NoImage => self.picture_unknown().into(),
             NoPicture::TooLarge => self.picture_too_large().into(),
+        }
+    }
+
+    /// Why pairing with or connecting to another computer failed.
+    pub fn connect_error(self, error: &ConnectError) -> String {
+        match error {
+            ConnectError::InvalidCode => self.connect_error_invalid_code().into(),
+            ConnectError::CodeRejected => self.connect_error_code_rejected().into(),
+            ConnectError::UntrustedCertificate => self.connect_error_untrusted_certificate().into(),
+            ConnectError::TurnedAway => self.connect_error_turned_away().into(),
+            ConnectError::TooManyAttempts => self.connect_error_too_many_attempts().into(),
+            ConnectError::VersionMismatch {
+                service_version,
+                window_version,
+            } => self.connect_error_version_mismatch(service_version, window_version),
+            ConnectError::UnencryptedAddress => self.connect_error_unencrypted_address().into(),
+            ConnectError::Keyring(reason) => self.keyring_cannot_be_used(reason),
+            ConnectError::Unreachable(reason) => reason.clone(),
         }
     }
 

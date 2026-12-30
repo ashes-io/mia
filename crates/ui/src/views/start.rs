@@ -13,8 +13,8 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    Animal, BUILTIN_TEMPLATES, Character, Person, Project, ProjectCommand, ProjectId, SessionId,
-    WishedMission, Words,
+    Animal, BUILTIN_TEMPLATES, Character, ConnectError, Person, Project, ProjectCommand, ProjectId,
+    SessionId, WishedMission, Words,
 };
 use uuid::Uuid;
 
@@ -55,7 +55,7 @@ struct Start {
     device_name: Entity<InputState>,
     pairing_code: Entity<InputState>,
     connecting: bool,
-    connect_problem: Option<String>,
+    connect_problem: Option<ConnectError>,
     was_showing: bool,
     seen_revision: u64,
     _connecting_task: Option<Task<()>>,
@@ -295,15 +295,16 @@ impl Start {
             )
             .child(form(lines, cx))
             .children(self.connect_problem.as_ref().map(|problem| {
+                let text = l.connect_error(problem);
                 div()
                     .id("connect-problem")
                     .role(Role::Alert)
-                    .aria_label(problem.clone())
+                    .aria_label(text.clone())
                     .test_support()
                     .list()
                     .font_weight(STRONG)
                     .text_color(p.red.text)
-                    .child(spoken(problem.clone()))
+                    .child(spoken(text))
             }))
             .child(div().h_flex().justify_end().child(connect_btn))
     }

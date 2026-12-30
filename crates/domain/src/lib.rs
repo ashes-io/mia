@@ -118,8 +118,8 @@ pub use presence::Presence;
 pub use proposal::{Proposal, WishedMission};
 pub use queue::{Prompt, PromptState, Queue};
 pub use remote::{
-    ClientEnvironments, EnvironmentTarget, FolderEntry, FolderListing, PairedDevice, PairingOffer,
-    RemoteChange, RemoteLine, RemoteStatus, RemoteTls,
+    ClientEnvironments, ConnectError, EnvironmentTarget, FolderEntry, FolderListing, PairedDevice,
+    PairingOffer, RemoteChange, RemoteLine, RemoteStatus, RemoteTls,
 };
 pub use review::{
     ChangedFile, Changes, Commit, Content, Extent, Fate, FileKind, Hurdle, Landing, LandingState,

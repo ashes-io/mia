@@ -202,7 +202,7 @@ async fn first_start_lets_the_user_connect_to_another_computer_or_work_here(
     user.click("Connect");
     assert_eq!(
         user.names(Role::Alert),
-        ["the pairing code was rejected, expired, or used already"]
+        ["The pairing code was rejected, expired, or used already."]
     );
 
     user.fill("Pairing code", "mia1-valid-code");

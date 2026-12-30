@@ -262,6 +262,13 @@ remove-environment = 移除
 remove-environment-question = 移除{ $name }？
 remove-environment-loss = 這會從此電腦移除已儲存的連線與金鑰。之後需要新的配對碼才能再次連線。
 work-on-this-computer = 改用這台電腦
+connect-error-invalid-code = 配對碼無效。
+connect-error-code-rejected = 配對碼已被拒絕、已過期或已使用。
+connect-error-untrusted-certificate = 另一台電腦的憑證與配對碼不符。
+connect-error-turned-away = 此裝置已被撤回，或另一台電腦已關閉遠端連線。
+connect-error-too-many-attempts = 嘗試次數過多，請稍後再試。
+connect-error-version-mismatch = 另一台電腦執行的是Mia { $service }，本機為{ $window }。
+connect-error-unencrypted-address = 僅127.0.0.1或::1允許使用未加密的位址。
 
 unlimited = 不限制
 unlimited-all = 全部不限制

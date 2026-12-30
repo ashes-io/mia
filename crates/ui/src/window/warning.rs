@@ -7,7 +7,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Command, EnvironmentTarget};
+use mia_domain::{Command, ConnectError, EnvironmentTarget};
 
 use super::desk::Desk;
 use crate::{
@@ -36,6 +36,8 @@ pub enum Away {
     Again,
     /// It could not be started, for this reason.
     Lost(String),
+    /// A remote service refused or could not be verified.
+    RemoteLost(ConnectError),
 }
 
 /// A band above everything else, which covers nothing. It stays until the user has taken notice,
@@ -92,6 +94,21 @@ pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>
                     Some(local),
                 )
             }
+            (Some(line), Some(Away::RemoteLost(error))) => {
+                let local = button("work-here", l.work_on_this_computer())
+                    .flex_none()
+                    .on_click(move |_, _, cx| {
+                        host_for_local
+                            .switch_environment(EnvironmentTarget::Local, cx)
+                            .detach();
+                    });
+                (
+                    l.remote_lost(&line.service_name, &l.connect_error(error))
+                        .into(),
+                    Some(try_again(desk, l)),
+                    Some(local),
+                )
+            }
             (None, Some(Away::Returning)) => (l.service_returns().into(), None, None),
             (None, Some(Away::Again)) => (
                 l.service_stops_again().into(),
@@ -100,6 +117,11 @@ pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>
             ),
             (None, Some(Away::Lost(reason))) => (
                 l.service_lost(reason).into(),
+                Some(try_again(desk, l)),
+                None,
+            ),
+            (None, Some(Away::RemoteLost(error))) => (
+                l.service_lost(&l.connect_error(error)).into(),
                 Some(try_again(desk, l)),
                 None,
             ),

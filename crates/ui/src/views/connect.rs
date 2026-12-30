@@ -8,7 +8,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::DeviceId;
+use mia_domain::{ConnectError, DeviceId};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Measures as _, STRONG, TextSize as _, button, height,
@@ -52,7 +52,7 @@ struct ConnectForm {
     device_name: Entity<InputState>,
     pairing_code: Entity<InputState>,
     connecting: bool,
-    problem: Option<String>,
+    problem: Option<ConnectError>,
     _task: Option<Task<()>>,
 }
 
@@ -153,15 +153,16 @@ impl Render for ConnectForm {
             .child(field(l.name_of_this_device(), &self.device_name))
             .child(field(l.pairing_code(), &self.pairing_code))
             .children(self.problem.as_ref().map(|problem| {
+                let text = l.connect_error(problem);
                 div()
                     .id("connect-problem")
                     .role(Role::Alert)
-                    .aria_label(problem.clone())
+                    .aria_label(text.clone())
                     .test_support()
                     .list()
                     .font_weight(STRONG)
                     .text_color(p.red.text)
-                    .child(spoken(problem.clone()))
+                    .child(spoken(text))
             }))
             .child(
                 div()

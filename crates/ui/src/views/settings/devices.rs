@@ -262,7 +262,9 @@ impl Devices {
             let (status_sign, status_label) = match away {
                 None => (Sign::Done, l.current_environment()),
                 Some(Away::Returning) => (Sign::AtWork, l.current_environment()),
-                Some(Away::Again | Away::Lost(_)) => (Sign::Failed, l.current_environment()),
+                Some(Away::Again | Away::Lost(_) | Away::RemoteLost(_)) => {
+                    (Sign::Failed, l.current_environment())
+                }
             };
             div()
                 .h_flex()

@@ -164,11 +164,40 @@ fn pairing_once_lets_a_device_reconnect_and_send_secrets_until_turned_away() {
     door.change(RemoteChange::TurnAway(target.device_id))
         .unwrap();
     house.closes();
-    presence.until(|p| matches!(p, Presence::Failed(_)));
+    presence.until(|p| *p == Presence::ConnectFailed(ConnectError::TurnedAway));
     assert_eq!(
         call_remote(&target, &*keyring, &build()).err(),
         Some(ConnectError::TurnedAway)
     );
+}
+
+#[test]
+fn graceful_remote_shutdown_transitions_to_reconnecting_not_ended() {
+    let house = House::new();
+    let (_folder, door, port) = setup_door(&house);
+    let offer = door
+        .change(RemoteChange::PairDevice {
+            address: Some(format!("127.0.0.1:{port}")),
+        })
+        .unwrap()
+        .pairing
+        .unwrap();
+
+    let keyring = Arc::new(MemoryKeyring::default());
+    let (target, caller) = pair_device(&offer.code, "Laptop", &*keyring, &build()).unwrap();
+    drop(caller);
+
+    let window = open_remote_window(target, keyring, build(), |_, _| {}).unwrap();
+    house.opens();
+    let presence = Sees::new(window.presence());
+    presence.until(|p| *p == Presence::Here);
+
+    // A remote service shutting down cleanly sends goodbye; the remote link treats that as Gone
+    // rather than Ended so the multi-environment client window stays open to reconnect or switch.
+    house.windows.goodbye();
+    presence.until(|p| *p == Presence::Gone);
+    assert_ne!(window.current_presence(), Presence::Ended);
+    window.close();
 }
 
 #[test]
