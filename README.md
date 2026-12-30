@@ -4,7 +4,7 @@
 
 A desktop workbench in which lasting bots put your coding agents to work, and which shows you what needs your decision.
 
-0.0.7 is an early release, to try out.
+0.0.8 is an early release, to try out.
 
 English · [简体中文](README.zh-CN.md)
 
@@ -26,6 +26,7 @@ Mia is for people who already work with a coding agent in a terminal and want mo
 - **Several agents side by side.** Divide the window into panes as you like. Each shows one session or a page of the browser.
 - **Isolated multi-mode sessions & multi-line bots.** Run parallel task sessions per project in any work mode (direct, orchestrator, swarm, teamwork or workflow), open multiple concurrent lines on the same bot, and filter active threads in the project room while background chatter stays folded until you want to spectate.
 - **Dedicated tiered & vectorized memory.** Facts, procedures and working notes live in an isolated local memory database (`memory/memory.db`) across Global, Role, Project, Bot and Session scopes, with offline bilingual hybrid search (FTS5 + dense vectors), anti-poisoning guards, and non-blocking per-turn recall.
+- **Multiple environments in one window.** Pair remote Mia services right inside the GUI—at Start, in the side-column switcher, or in Settings—and switch live between this computer and saved remotes without interrupting busy local work.
 - **Two ways to see a session.** *Chat* is Mia's own view of the conversation. *Terminal* is the agent's own interface, unchanged. Bots work the same in both.
 - **Worktrees and automatic local merges.** Workers build in git worktrees of their own. Verified changes are merged into your target branch automatically; Mia asks you only when a conflict or uncommitted change stands in the way.
 - **A real browser in the window**, which agents can use through tools and you can take over.
