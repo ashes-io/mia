@@ -900,3 +900,322 @@ async fn files_panel_shows_tiered_memory_searches_promotes_pins_and_refreshes_li
     user.show(Ok(workbench));
     assert!(user.everything().contains("Use UTC everywhere."));
 }
+
+fn memory_record(
+    n: u128,
+    scope: MemoryScope,
+    tier: MemoryTier,
+    content: &str,
+    source_bot: Option<BotId>,
+    source_session: Option<SessionId>,
+) -> MemoryRecord {
+    MemoryRecord {
+        id: id(n),
+        scope,
+        tier,
+        kind: MemoryKind::Semantic,
+        topic: String::new(),
+        slot_key: None,
+        content: content.into(),
+        citations: Vec::new(),
+        importance: 0.7,
+        pinned: false,
+        access_count: 1,
+        distinct_sessions: 1,
+        promotion_candidate: false,
+        status: MemoryStatus::Active,
+        supersedes_id: None,
+        superseded_by: None,
+        promoted_from_id: None,
+        source: MemorySource::Bot,
+        source_bot,
+        source_session,
+        trust: MemoryTrust::AgentVerified,
+        created_at: sample::ago(20),
+        updated_at: sample::ago(5),
+        last_accessed_at: sample::ago(1),
+        expires_at: None,
+    }
+}
+
+#[gpui_kit::test]
+async fn jumping_to_short_term_memory_search_hits_opens_short_term_section(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = sample::workbench(Language::EN);
+    let space = Space::in_project(id(sample::CELIA), id(1));
+    workbench.sessions.clear();
+    workbench.items.clear();
+    let mut home = sample::session(871, Role::Home(space), "", SessionState::Idle(None), 4);
+    home.project = Some(id(1));
+    let home_id = home.id;
+    workbench.sessions.push(home);
+
+    let mut user = User::of(workbench, cx).await;
+    user.resize(1500., 1100.);
+    user.backstage.memories.borrow_mut().extend([
+        memory_record(
+            872,
+            MemoryScope::Project(id(1)),
+            MemoryTier::ShortTerm,
+            "Project sprint note: freeze invoice schema.",
+            Some(space.bot),
+            Some(home_id),
+        ),
+        memory_record(
+            873,
+            MemoryScope::Bot(space),
+            MemoryTier::ShortTerm,
+            "Bot scratch note: check nightly webhook timeout.",
+            Some(space.bot),
+            Some(home_id),
+        ),
+    ]);
+
+    user.click_in("column", "Celia (Engineer), Ready, 4 min");
+    user.click("Files");
+    assert!(user.sees("Short-term & working (2)"));
+    assert!(
+        !user
+            .everything()
+            .contains("Project sprint note: freeze invoice schema.")
+    );
+
+    // Jumping on a Project short-term hit clears search and expands Short-term & working.
+    user.fill("Search memory…", "freeze invoice");
+    user.cx
+        .executor()
+        .advance_clock(std::time::Duration::from_millis(220));
+    user.cx.run_until_parked();
+    assert!(
+        user.everything()
+            .contains("Project sprint note: freeze invoice schema.")
+    );
+    user.click_in("memory-search-results", "Jump");
+    let after_project_jump = user.everything();
+    assert!(
+        user.sees("Memory  ·  shop-web"),
+        "search should clear: {after_project_jump}"
+    );
+    assert!(
+        after_project_jump.contains("Project sprint note: freeze invoice schema."),
+        "project short-term section should open: {after_project_jump}"
+    );
+
+    // Collapse Short-term & working and verify Bot short-term Jump expands it too.
+    user.click("Short-term & working (2)");
+    assert!(
+        !user
+            .everything()
+            .contains("Bot scratch note: check nightly webhook timeout.")
+    );
+    user.fill("Search memory…", "webhook timeout");
+    user.cx
+        .executor()
+        .advance_clock(std::time::Duration::from_millis(220));
+    user.cx.run_until_parked();
+    user.click_in("memory-search-results", "Jump");
+    let after_bot_jump = user.everything();
+    assert!(user.sees("Memory  ·  shop-web"), "{after_bot_jump}");
+    assert!(
+        after_bot_jump.contains("Bot scratch note: check nightly webhook timeout."),
+        "bot short-term section should open: {after_bot_jump}"
+    );
+}
+
+#[gpui_kit::test]
+async fn jumping_to_global_memory_search_hit_opens_you_settings_and_clears_search(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = sample::workbench(Language::EN);
+    let space = Space::in_project(id(sample::CELIA), id(1));
+    workbench.sessions.clear();
+    workbench.items.clear();
+    let mut home = sample::session(881, Role::Home(space), "", SessionState::Idle(None), 4);
+    home.project = Some(id(1));
+    workbench.sessions.push(home);
+
+    let mut user = User::of(workbench, cx).await;
+    user.resize(1500., 1100.);
+    user.backstage.files.borrow_mut().insert(
+        space,
+        [(BotFile::Memory, "- Keep SQL queries indexed.\n".into())].into(),
+    );
+    user.backstage.memories.borrow_mut().push(memory_record(
+        882,
+        MemoryScope::Global,
+        MemoryTier::LongTerm,
+        "Always keep changelog entries concise.",
+        None,
+        None,
+    ));
+
+    user.click_in("column", "Celia (Engineer), Ready, 4 min");
+    user.click("Files");
+    user.fill("Search memory…", "changelog entries");
+    user.cx
+        .executor()
+        .advance_clock(std::time::Duration::from_millis(220));
+    user.cx.run_until_parked();
+    assert!(
+        user.everything()
+            .contains("Always keep changelog entries concise.")
+    );
+
+    user.click_in("memory-search-results", "Jump");
+    let settings_page = user.everything();
+    assert!(
+        user.sees("Name and picture"),
+        "Global jump should open Settings -> You: {settings_page}"
+    );
+    assert!(
+        settings_page.contains("Global memory")
+            && settings_page.contains("Always keep changelog entries concise."),
+        "{settings_page}"
+    );
+
+    // Returning to the session shows Files with the search query cleared.
+    user.open("Celia");
+    assert!(user.sees("Memory  ·  shop-web"));
+    assert!(
+        !user
+            .everything()
+            .contains("Always keep changelog entries concise.")
+    );
+}
+
+#[gpui_kit::test]
+async fn passive_desk_updates_do_not_cancel_in_flight_memory_list_or_search(
+    cx: &mut TestAppContext,
+) {
+    use std::time::Duration;
+
+    let mut workbench = sample::workbench(Language::EN);
+    let space = Space::in_project(id(sample::CELIA), id(1));
+    workbench.sessions.clear();
+    workbench.items.clear();
+    if let Some(bot) = workbench.bots.iter_mut().find(|b| b.id == space.bot) {
+        bot.template = Some("builder".into());
+    }
+    let mut home = sample::session(891, Role::Home(space), "", SessionState::Idle(None), 4);
+    home.project = Some(id(1));
+    home.template = Some("builder".into());
+    let home_id = home.id;
+    workbench.sessions.push(home);
+
+    let mut user = User::of(workbench.clone(), cx).await;
+    user.resize(1500., 1100.);
+    user.backstage.memories.borrow_mut().extend([
+        memory_record(
+            892,
+            MemoryScope::Role {
+                template_id: "builder".into(),
+                project: None,
+            },
+            MemoryTier::LongTerm,
+            "Verify lock ordering before refactoring pools.",
+            Some(space.bot),
+            Some(home_id),
+        ),
+        memory_record(
+            893,
+            MemoryScope::Session(home_id),
+            MemoryTier::ShortTerm,
+            "Working note: audit retry jitter.",
+            Some(space.bot),
+            Some(home_id),
+        ),
+        memory_record(
+            894,
+            MemoryScope::Project(id(1)),
+            MemoryTier::LongTerm,
+            "Prices are stored in integer cents.",
+            Some(space.bot),
+            Some(home_id),
+        ),
+    ]);
+    user.backstage
+        .memory_delay
+        .set(Some(Duration::from_millis(80)));
+
+    user.click_in("column", "Celia (Engineer), Ready, 4 min");
+    user.click("Files");
+    let initial_lists = user.backstage.list_memory_calls.get();
+    assert_eq!(initial_lists, 2, "expected initial role + short-term list");
+
+    // Repeated passive Desk notifies while list_memory is in flight must not cancel or re-fire it.
+    for _ in 0..3 {
+        user.cx.executor().advance_clock(Duration::from_millis(20));
+        user.cx.run_until_parked();
+        user.show(Ok(workbench.clone()));
+    }
+    assert_eq!(
+        user.backstage.list_memory_calls.get(),
+        initial_lists,
+        "in-flight list_memory must not be canceled or restarted on passive Desk notify"
+    );
+
+    // Once the 80 ms RPC finishes, records render and a subsequent Desk notify can refresh again.
+    user.cx.executor().advance_clock(Duration::from_millis(30));
+    user.cx.run_until_parked();
+    assert!(user.sees("Short-term & working (1)"));
+    assert!(user.sees("Role memory  ·  Engineer"));
+
+    user.backstage.memories.borrow_mut().push(memory_record(
+        895,
+        MemoryScope::Session(home_id),
+        MemoryTier::ShortTerm,
+        "Second working note added after initial load.",
+        Some(space.bot),
+        Some(home_id),
+    ));
+    user.show(Ok(workbench.clone()));
+    assert_eq!(user.backstage.list_memory_calls.get(), initial_lists + 2);
+    user.cx.executor().advance_clock(Duration::from_millis(100));
+    user.cx.run_until_parked();
+    assert!(user.sees("Short-term & working (2)"));
+
+    // Passive Desk notifies during debounce or in-flight search_memory must not cancel or spam it.
+    user.fill("Search memory…", "integer cents");
+    user.cx.executor().advance_clock(Duration::from_millis(60));
+    user.cx.run_until_parked();
+    user.show(Ok(workbench.clone()));
+    assert_eq!(
+        user.backstage.search_memory_calls.get(),
+        0,
+        "passive Desk notify must not bypass search debounce"
+    );
+
+    user.cx.executor().advance_clock(Duration::from_millis(130));
+    user.cx.run_until_parked();
+    assert_eq!(user.backstage.search_memory_calls.get(), 1);
+
+    for _ in 0..2 {
+        user.cx.executor().advance_clock(Duration::from_millis(25));
+        user.cx.run_until_parked();
+        user.show(Ok(workbench.clone()));
+    }
+    assert_eq!(
+        user.backstage.search_memory_calls.get(),
+        1,
+        "in-flight search_memory must not be canceled or restarted on passive Desk notify"
+    );
+
+    user.cx.executor().advance_clock(Duration::from_millis(50));
+    user.cx.run_until_parked();
+    assert!(
+        user.everything()
+            .contains("Prices are stored in integer cents.")
+    );
+
+    // Passive Desk notify after search completion does not re-fire search_memory.
+    user.show(Ok(workbench));
+    assert_eq!(user.backstage.search_memory_calls.get(), 1);
+
+    // Explicit mutation (Pin) refreshes the active search results cleanly.
+    user.click_in("memory-search-results", "Pin");
+    user.cx.executor().advance_clock(Duration::from_millis(100));
+    user.cx.run_until_parked();
+    assert_eq!(user.backstage.search_memory_calls.get(), 2);
+    assert!(user.sees("Unpin"));
+}

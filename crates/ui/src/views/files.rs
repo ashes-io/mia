@@ -25,7 +25,7 @@ use crate::{
     bot::{Files, show_instructions},
     button, form_name, height, hint, icon_button, problem_note, pt, radius, small_button, spoken,
     window::{
-        desk::{Desk, Panel as DeskPanel},
+        desk::{Desk, Panel as DeskPanel, Spot},
         pane::Content,
         words::joined,
     },
@@ -157,7 +157,7 @@ pub struct BotFiles {
     short_term_open: bool,
     role_records: Vec<MemoryRecord>,
     short_term_records: Vec<MemoryRecord>,
-    _listing: Option<Task<()>>,
+    listing: Option<Task<()>>,
     search: Entity<InputState>,
     search_hits: Vec<MemoryHit>,
     _search_task: Option<Task<()>>,
@@ -229,7 +229,7 @@ impl BotFiles {
             short_term_open: false,
             role_records: Vec::new(),
             short_term_records: Vec::new(),
-            _listing: None,
+            listing: None,
             search,
             search_hits: Vec::new(),
             _search_task: None,
@@ -259,6 +259,11 @@ impl BotFiles {
             FilesTarget::Project { .. } => self.files.update(cx, Files::look),
         }
         self.refresh_records(cx);
+    }
+
+    fn refresh_after_mutation(&mut self, cx: &mut Context<Self>) {
+        self.listing = None;
+        self.look(cx);
         if !self.search.read(cx).value().trim().is_empty() {
             self.schedule_search(false, cx);
         }
@@ -273,7 +278,11 @@ impl BotFiles {
         };
         self._changes = cx.observe(&files, |_, _, cx| cx.notify());
         self.files = files;
+        self.listing = None;
         self.refresh_records(cx);
+        if !self.search.read(cx).value().trim().is_empty() {
+            self.schedule_search(false, cx);
+        }
         cx.notify();
     }
 
@@ -314,6 +323,9 @@ impl BotFiles {
     }
 
     fn refresh_records(&mut self, cx: &mut Context<Self>) {
+        if self.listing.is_some() {
+            return;
+        }
         let (host, role_scopes, short_term_scopes) = {
             let state = self.desk.read(cx);
             let workbench = state.workbench();
@@ -373,7 +385,7 @@ impl BotFiles {
             )
         });
 
-        self._listing = Some(cx.spawn(async move |this, cx| {
+        self.listing = Some(cx.spawn(async move |this, cx| {
             let roles = match role_task {
                 Some(task) => task.await.unwrap_or_default(),
                 None => Vec::new(),
@@ -383,6 +395,7 @@ impl BotFiles {
                 None => Vec::new(),
             };
             this.update(cx, |this, cx| {
+                this.listing = None;
                 this.role_records = roles;
                 this.short_term_records = short;
                 cx.notify();
@@ -419,6 +432,7 @@ impl BotFiles {
             let task = cx.update(|cx| host.search_memory(req, cx));
             let hits = task.await.unwrap_or_default();
             this.update(cx, |this, cx| {
+                this._search_task = None;
                 this.search_hits = hits;
                 cx.notify();
             })
@@ -441,7 +455,8 @@ impl BotFiles {
         });
         cx.spawn(async move |this, cx| {
             if ordered.await {
-                this.update(cx, |this, cx| this.look(cx)).ok();
+                this.update(cx, |this, cx| this.refresh_after_mutation(cx))
+                    .ok();
             }
         })
         .detach();
@@ -470,7 +485,8 @@ impl BotFiles {
         });
         cx.spawn(async move |this, cx| {
             if ordered.await {
-                this.update(cx, |this, cx| this.look(cx)).ok();
+                this.update(cx, |this, cx| this.refresh_after_mutation(cx))
+                    .ok();
             }
         })
         .detach();
@@ -479,20 +495,25 @@ impl BotFiles {
     fn jump_to_hit(&mut self, hit: &MemoryHit, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_search(window, cx);
         match (&hit.file, &hit.scope, hit.tier) {
+            (_, MemoryScope::Global, _) => {
+                self.desk
+                    .update(cx, |desk, cx| desk.open_settings(Spot::You, cx));
+            }
             (Some(BotFile::Topic(topic)), _, _) => {
                 self.unfolded_topics.insert(topic.clone());
             }
             (Some(BotFile::ProjectTopic(topic)), _, _) => {
                 self.unfolded_project_topics.insert(topic.clone());
             }
-            (Some(file), _, _) => {
-                self.files.update(cx, |files, cx| files.unfold(file, cx));
-            }
             (None, MemoryScope::Role { .. }, _) => {
                 self.role_open = true;
             }
-            (None, _, MemoryTier::ShortTerm) => {
+            (Some(BotFile::ShortTermMemory | BotFile::ProjectShortTermMemory), _, _)
+            | (None, _, MemoryTier::ShortTerm) => {
                 self.short_term_open = true;
+            }
+            (Some(file), _, _) => {
+                self.files.update(cx, |files, cx| files.unfold(file, cx));
             }
             (None, _, MemoryTier::LongTerm) => {}
         }
