@@ -341,6 +341,14 @@ impl Core {
             self.give_up(id, NoReport::StoppedByUser, "The user archived it.");
             self.forget_proposals(|proposal| proposal.session == id);
             self.end_program(id, false);
+            let memory = self.memory.clone();
+            let now = self.now();
+            self.in_background(
+                move || {
+                    let _ = memory.schedule_session_purge(id, now);
+                },
+                |_, ()| {},
+            );
         }
         self.existing(id)?.archived = archived;
         Ok(())
@@ -355,6 +363,16 @@ impl Core {
         let session = self.ledger.workbench().session(id);
         let worktree = session.and_then(|session| self.trusted_worktree(session));
         self.ledger.delete_session(id);
+        {
+            let memory = self.memory.clone();
+            let now = self.now();
+            self.in_background(
+                move || {
+                    let _ = memory.purge_session(id, now);
+                },
+                |_, ()| {},
+            );
+        }
         if let Some(worktree) = worktree {
             self.retire_deleted_worktree(id, worktree);
         }

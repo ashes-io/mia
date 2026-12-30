@@ -853,6 +853,7 @@ mod tests {
                 paused: false,
                 paused_in: Default::default(),
                 browser: false,
+                template: None,
             }],
             sessions: vec![
                 home,
@@ -993,6 +994,7 @@ mod tests {
             paused: false,
             paused_in: Default::default(),
             browser: false,
+            template: None,
         });
         let ghost_space = Space::in_project(ghost_bot_id, shop);
         let mut archived_home = Session {

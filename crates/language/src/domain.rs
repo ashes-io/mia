@@ -57,8 +57,10 @@ impl Language {
         match file {
             BotFile::Identity => self.identity().into(),
             BotFile::Memory => self.memory().into(),
+            BotFile::ShortTermMemory => self.short_term_memory().into(),
             BotFile::Topic(topic) | BotFile::ProjectTopic(topic) => topic.clone(),
             BotFile::ProjectMemory => self.project_memory().into(),
+            BotFile::ProjectShortTermMemory => self.project_short_term_memory().into(),
         }
     }
 

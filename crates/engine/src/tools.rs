@@ -11,7 +11,7 @@ use mia_domain::{Act, Entry, Event, ItemState, Party, SessionId, Space};
 use crate::{
     automations,
     core::Core,
-    memory::MemoryUpdate,
+    memory::{MemoryPromotion, MemorySearchRequest, MemoryUpdate},
     workers::{describe, projects_in},
 };
 
@@ -38,13 +38,38 @@ impl Core {
                 self.discard_worker(session, worker, answer);
             }
             Call::ReadAboutWorkflows {} => self.read_about_workflows(session, answer),
-            Call::ReadMemory { scope, topic } => self.read_memory(session, scope, topic, answer),
+            Call::ReadMemory { scope, tier, topic } => {
+                self.read_memory(session, scope, tier, topic, answer);
+            }
+            Call::SearchMemory {
+                query,
+                scope,
+                tier,
+                kind,
+                limit,
+            } => self.search_memory_call(
+                session,
+                MemorySearchRequest {
+                    query,
+                    scope,
+                    tier,
+                    kind,
+                    limit,
+                },
+                answer,
+            ),
             Call::Remember {
                 scope,
                 topic,
                 mode,
                 text,
+                tier,
+                kind,
+                key,
+                target_id,
                 target,
+                ttl_days,
+                citations,
             } => self.remember(
                 session,
                 MemoryUpdate {
@@ -52,7 +77,30 @@ impl Core {
                     topic,
                     mode,
                     text,
+                    tier,
+                    kind,
+                    key,
+                    target_id,
                     target,
+                    ttl_days,
+                    citations,
+                },
+                answer,
+            ),
+            Call::PromoteMemory {
+                id,
+                target_tier,
+                target_scope,
+                topic,
+                kind,
+            } => self.promote_memory(
+                session,
+                MemoryPromotion {
+                    id,
+                    target_tier,
+                    target_scope,
+                    topic,
+                    kind,
                 },
                 answer,
             ),
@@ -130,7 +178,9 @@ impl Core {
             | Call::DiscardWorker { .. }
             | Call::ReadAboutWorkflows {}
             | Call::ReadMemory { .. }
+            | Call::SearchMemory { .. }
             | Call::Remember { .. }
+            | Call::PromoteMemory { .. }
             | Call::Page(_) => {
                 unreachable!("these are not answered at once")
             }

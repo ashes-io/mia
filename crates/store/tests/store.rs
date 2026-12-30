@@ -69,6 +69,7 @@ fn bot(n: u128, name: &str) -> Bot {
         paused: true,
         paused_in: [None, Some(id(1))].into(),
         browser: false,
+        template: None,
     }
 }
 

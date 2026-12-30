@@ -1017,6 +1017,7 @@ mod tests {
             paused: false,
             paused_in: Default::default(),
             browser: true,
+            template: None,
         });
         let workbench = Workbench {
             bots: bots.into(),

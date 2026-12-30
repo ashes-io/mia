@@ -890,6 +890,7 @@ fn workflow_with_four_agents_in_chat_and_terminal() {
             paused: false,
             paused_in: Default::default(),
             browser: true,
+            template: None,
         },
         identity: "You are thorough.".into(),
     });

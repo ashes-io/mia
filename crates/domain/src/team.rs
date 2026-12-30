@@ -408,6 +408,7 @@ mod tests {
             paused: false,
             paused_in: Default::default(),
             browser: true,
+            template: None,
         }
     }
 

@@ -5439,6 +5439,7 @@ dependencies = [
  "mia-git",
  "mia-keyring",
  "mia-language",
+ "mia-memory",
  "mia-models",
  "mia-program",
  "mia-store",
@@ -5531,6 +5532,21 @@ dependencies = [
  "tungstenite",
  "uuid",
  "webpki-roots",
+]
+
+[[package]]
+name = "mia-memory"
+version = "0.0.6"
+dependencies = [
+ "jiff 1.1.1",
+ "mia-domain",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "uuid",
 ]
 
 [[package]]

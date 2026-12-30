@@ -1771,6 +1771,7 @@ mod tests {
                 paused: false,
                 paused_in: Default::default(),
                 browser: true,
+                template: None,
             }],
             sessions: (1..=7).map(session).collect(),
             items: vec![item],

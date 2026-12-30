@@ -13,11 +13,12 @@ use mia_bridge::Bridge;
 use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, Event, FolderListing,
-    Installation, KeptWorkflow, Live, Loss, ModelSpec, Obstacle, Picture, PictureId, Profile,
-    ProjectId, Refused, Review, Run, Secret, SessionId, SessionInstructions, Space, Workbench,
-    Written,
+    Installation, KeptWorkflow, Live, Loss, MemoryFilter, MemoryHit, MemoryQuery, MemoryRecord,
+    ModelSpec, Obstacle, Picture, PictureId, Profile, ProjectId, Refused, Review, Run, Secret,
+    SessionId, SessionInstructions, Space, Workbench, Written,
 };
 use mia_keyring::Keyring;
+use mia_memory::{MemoryStore, MemoryStoreError};
 use mia_models::{Draft, Helper};
 use mia_store::{Error, Position, SpaceFolder, Store};
 use mia_terminal::Terminal;
@@ -62,6 +63,8 @@ pub enum StartError {
     AlreadyRunning,
     #[error(transparent)]
     Store(Error),
+    #[error(transparent)]
+    Memory(MemoryStoreError),
     #[error("agents cannot reach Mia: {0}")]
     Bridge(io::Error),
     #[error("the system refuses a thread: {0}")]
@@ -140,6 +143,15 @@ impl Engine {
             Error::InUse => StartError::AlreadyRunning,
             error => StartError::Store(error),
         })?;
+        let memory = Arc::new(MemoryStore::open(&world.data).map_err(StartError::Memory)?);
+        let startup_now = (world.clock)();
+        let _ = memory.import_legacy_markdown(&world.data, startup_now);
+        {
+            let memory_bg = memory.clone();
+            thread::spawn(move || {
+                let _ = memory_bg.maintain(startup_now);
+            });
+        }
         let (inbox, tasks) = Inbox::new();
         let bridge = Bridge::open(&world.run, {
             let inbox = inbox.clone();
@@ -170,6 +182,7 @@ impl Engine {
             scripts: Default::default(),
             escalated_landings: Default::default(),
             memory_versions: Default::default(),
+            memory,
             inbox: inbox.clone(),
             clock: world.clock,
             lookers_on: LookersOn::default(),
@@ -328,31 +341,24 @@ impl Engine {
         })
     }
 
+    /// The bot's identity file alongside Markdown projections of its space and project memory.
+    pub fn files(&self, space: Space) -> Answer<BTreeMap<BotFile, Written>> {
+        self.ask_for(move |core, answer| core.files_for_space(space, answer))
+    }
+
     /// What is in a project's shared memory files right now.
     pub fn project_files(&self, project: ProjectId) -> Answer<BTreeMap<BotFile, Written>> {
-        self.ask_for(move |core, answer| {
-            if core.ledger.workbench().project(project).is_none() {
-                let _ = answer.try_send(Err(Refused::Gone));
-                return;
-            }
-            let folder = match core.ledger.project_folder(project) {
-                Ok(folder) => folder,
-                Err(error) => {
-                    let _ = answer.try_send(Err(Refused::Unreadable(error.to_string())));
-                    return;
-                }
-            };
-            core.in_background(
-                move || {
-                    folder
-                        .files()
-                        .map_err(|error| Refused::Unreadable(error.to_string()))
-                },
-                move |_, files| {
-                    let _ = answer.try_send(files);
-                },
-            );
-        })
+        self.ask_for(move |core, answer| core.files_for_project(project, answer))
+    }
+
+    /// Runs offline bilingual hybrid lexical and vector retrieval against the memory store.
+    pub fn search_memory(&self, query: MemoryQuery) -> Answer<Vec<MemoryHit>> {
+        self.ask_for(move |core, answer| core.search_memory(query, answer))
+    }
+
+    /// Lists structured memory records matching `filter` from the dedicated memory store.
+    pub fn list_memory(&self, filter: MemoryFilter) -> Answer<Vec<MemoryRecord>> {
+        self.ask_for(move |core, answer| core.list_memory(filter, answer))
     }
 
     /// The exact startup instructions and Mia tools of a session, as launched if its program runs

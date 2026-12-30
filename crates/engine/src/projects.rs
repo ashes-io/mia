@@ -59,10 +59,11 @@ impl Core {
             }
             ProjectCommand::WriteMemory {
                 project,
+                tier,
                 topic,
                 seen,
                 text,
-            } => self.write_project_memory(project, topic.as_deref(), seen.as_deref(), &text),
+            } => self.write_project_memory(project, tier, topic.as_deref(), seen.as_deref(), &text),
         }
     }
 

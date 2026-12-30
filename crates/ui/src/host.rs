@@ -10,9 +10,9 @@ use gpui_kit::{App, Task, WeakEntity};
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, FolderListing,
-    Installation, KeptWorkflow, Loss, ModelSpec, Obstacle, Picture, PictureId, Profile, ProjectId,
-    Refused, RemoteChange, RemoteLine, RemoteStatus, Review, Run, Secret, SessionId,
-    SessionInstructions, Space, Written,
+    Installation, KeptWorkflow, Loss, MemoryFilter, MemoryHit, MemoryQuery, MemoryRecord,
+    ModelSpec, Obstacle, Picture, PictureId, Profile, ProjectId, Refused, RemoteChange, RemoteLine,
+    RemoteStatus, Review, Run, Secret, SessionId, SessionInstructions, Space, Written,
 };
 use mia_models::{Draft, Helper};
 
@@ -222,6 +222,24 @@ pub trait Host: 'static {
         _cx: &mut App,
     ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
         Task::ready(Ok(BTreeMap::new()))
+    }
+
+    /// Runs offline bilingual hybrid lexical and vector retrieval over authorized memory scopes.
+    fn search_memory(
+        &self,
+        _query: MemoryQuery,
+        _cx: &mut App,
+    ) -> Task<Result<Vec<MemoryHit>, Refused>> {
+        Task::ready(Ok(Vec::new()))
+    }
+
+    /// Lists structured memory records matching `filter` from the dedicated memory store.
+    fn list_memory(
+        &self,
+        _filter: MemoryFilter,
+        _cx: &mut App,
+    ) -> Task<Result<Vec<MemoryRecord>, Refused>> {
+        Task::ready(Ok(Vec::new()))
     }
 
     /// The exact startup instructions and Mia tools of a session.

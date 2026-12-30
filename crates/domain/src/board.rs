@@ -413,6 +413,7 @@ mod tests {
                 paused: false,
                 paused_in: Default::default(),
                 browser: true,
+                template: None,
             };
             let terms = Terms {
                 goal: id(1),

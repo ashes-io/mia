@@ -39,10 +39,18 @@ fn a_bot_knows_who_it_is_and_what_it_has_noted() {
     let mut notes = "- 2026-12-01: The tests need a display.\n".repeat(300);
     notes.insert_str(0, "- The user prefers short answers.\n");
     notes.push_str("- 2026-12-30: Newest note stays visible.\n");
-    folder.write(&BotFile::Memory, None, &notes).unwrap();
-    folder
-        .write(&BotFile::Topic("releases".into()), None, "Later")
-        .unwrap();
+    bench.does(BotCommand::Write {
+        space: space(bot),
+        file: BotFile::Memory,
+        seen: None,
+        text: notes,
+    });
+    bench.does(BotCommand::Write {
+        space: space(bot),
+        file: BotFile::Topic("releases".into()),
+        seen: None,
+        text: "Later".into(),
+    });
 
     bench.tell(bot, "Hello");
     let instructions = bench.stage.enter().setup.instructions;
@@ -62,7 +70,7 @@ fn a_bot_knows_who_it_is_and_what_it_has_noted() {
     // Memory grows without end, and instructions keep both head and tail within budget.
     assert_eq!(
         instructions.matches("The tests need a display.").count(),
-        78
+        18
     );
 }
 
@@ -212,12 +220,11 @@ fn what_a_bot_has_noted_can_be_corrected_without_disturbing_it() {
         seen: None,
         text: "On Fridays.".into(),
     });
-    let folder = bench.engine.space_folder(space(bot)).wait().unwrap();
+    let files = bench.engine.files(space(bot)).wait().unwrap();
     let expected = [
         (BotFile::Identity, "Never push to main.".to_owned()),
-        (topic, "On Fridays.".to_owned()),
+        (topic, "On Fridays.\n".to_owned()),
     ];
-    let files = folder.files().unwrap();
     assert!(files.values().all(|written| written.changed_at.is_some()));
     let texts = files.into_iter().map(|(file, it)| (file, it.text));
     assert_eq!(texts.collect::<Vec<_>>(), expected);

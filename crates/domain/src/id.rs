@@ -40,6 +40,7 @@ ids! {
     /// Something given to an agent to work on.
     InputId,
     ItemId,
+    MemoryId,
     MissionId,
     /// A picture of the user's own that mia keeps. What it shows never changes.
     PictureId,

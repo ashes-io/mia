@@ -5,7 +5,7 @@ use mia_domain::{
     Mission, MissionId, Picture, PictureId, Post, Project, ProjectId, Proposal, Run, Session,
     SessionId, SharedList, Space, Workbench,
 };
-use mia_store::{Change, Error, Page, Position, ProjectFolder, SpaceFolder, Store};
+use mia_store::{Change, Error, Page, Position, SpaceFolder, Store};
 use serde_json::Value;
 
 /// Everything mia knows, in memory and on the disk. A change is made in memory first, and
@@ -281,10 +281,6 @@ impl Ledger {
 
     pub fn space_folder(&self, space: Space) -> std::io::Result<SpaceFolder> {
         self.store.space_folder(space)
-    }
-
-    pub fn project_folder(&self, project: ProjectId) -> std::io::Result<ProjectFolder> {
-        self.store.project_folder(project)
     }
 
     pub fn keep_picture(&self, id: PictureId, picture: &Picture) -> std::io::Result<()> {

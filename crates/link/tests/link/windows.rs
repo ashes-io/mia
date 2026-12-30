@@ -256,6 +256,7 @@ fn what_only_the_engine_knows_can_be_asked_for() {
     let project = house.bench.project("decoder", true);
     house.bench.does(ProjectCommand::WriteMemory {
         project,
+        tier: MemoryTier::LongTerm,
         topic: None,
         seen: None,
         text: "- Build in Docker.\n".into(),
@@ -265,6 +266,29 @@ fn what_only_the_engine_knows_can_be_asked_for() {
     assert_eq!(project_files[0].0, BotFile::ProjectMemory);
     assert_eq!(project_files[0].1.text, "- Build in Docker.\n");
     assert_eq!(window.project_files(new_id()).wait(), Err(Refused::Gone));
+
+    let listed = window
+        .list_memory(MemoryFilter {
+            scopes: vec![MemoryScope::Project(project)],
+            limit: 10,
+            ..Default::default()
+        })
+        .wait()
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].content.contains("Build in Docker"));
+
+    let hits = window
+        .search_memory(MemoryQuery {
+            query: "Docker".into(),
+            scopes: vec![MemoryScope::Project(project)],
+            limit: 5,
+            ..Default::default()
+        })
+        .wait()
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].file, Some(BotFile::ProjectMemory));
     assert_eq!(window.runs(new_id(), 5).wait(), Err(Refused::Gone));
     assert_eq!(window.loss(new_id()).wait(), Err(Refused::Gone));
     let nothing = Sees::new(window.review(new_id()));

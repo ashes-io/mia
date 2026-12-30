@@ -722,14 +722,13 @@ impl Caller {
             }
             Ask::Runs { automation, limit } => self.once(number, engine.runs(automation, limit)),
             Ask::Files(space) => {
-                let (voice, folder) = (self.voice.clone(), engine.space_folder(space));
+                let (voice, files) = (self.voice.clone(), engine.files(space));
                 Box::pin(async move {
-                    let files = folder.get().await.and_then(|folder| {
-                        let files = folder.files();
-                        files.map_err(|error| Refused::Unreadable(error.to_string()))
-                    });
                     // Not every key can be one in JSON.
-                    let files = files.map(|files| files.into_iter().collect::<Vec<_>>());
+                    let files = files
+                        .get()
+                        .await
+                        .map(|files| files.into_iter().collect::<Vec<_>>());
                     voice.send(&answer(number, &files));
                 })
             }
@@ -743,6 +742,8 @@ impl Caller {
                     voice.send(&answer(number, &files));
                 })
             }
+            Ask::SearchMemory(query) => self.once(number, engine.search_memory(query)),
+            Ask::ListMemory(filter) => self.once(number, engine.list_memory(filter)),
             Ask::Instructions(session) => self.once(number, engine.instructions(session)),
             Ask::Workflows(space) => self.once(number, engine.workflows(space)),
             Ask::KeepWorkflow {

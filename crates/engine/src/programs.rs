@@ -1,13 +1,17 @@
 //! The agents' programs: what goes on from their start until they are gone.
 
-use std::{collections::HashMap, fs, mem, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    fs, mem,
+    sync::Arc,
+};
 
 use jiff::{SignedDuration, Timestamp};
 use mia_agents::{Author, Connection, Input, Settings};
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Cancel, Cause, Crash, Delivery, Entry, Event, InputId, MessageId, NoReport, Notice, Nudge,
-    Obstacle, Outcome, Passage, Session, SessionId, SessionState, Signal, ToolEnd, ToolKind,
+    Cancel, Cause, Crash, Delivery, Entry, Event, InputId, MemoryId, MessageId, NoReport, Notice,
+    Nudge, Obstacle, Outcome, Passage, Session, SessionId, SessionState, Signal, ToolEnd, ToolKind,
     Update, Word, Worktree,
 };
 use mia_terminal::{Exit, Terminal, Typed};
@@ -72,6 +76,8 @@ pub struct Program {
     unmarked_acts: Vec<Option<String>>,
     /// Shared memory revisions last seen by this program.
     pub seen_memory: MemorySnapshot,
+    /// Memory record IDs already injected at startup (excluded from per-turn auto-recall).
+    pub injected_memory_ids: HashSet<MemoryId>,
 }
 
 enum ProgramState {
@@ -211,7 +217,8 @@ impl Core {
         launch.leash.tap = self.tap(id);
         let life = Life(new_id());
         let cancel = launch.leash.cancel.clone();
-        let seen_memory = self.memory_versions.snapshot(&session);
+        let seen_memory = self.memory_snapshot_for(id);
+        let injected_memory_ids = launch.injected_memory_ids.iter().copied().collect();
         let program = Program {
             life,
             state: ProgramState::Starting(Vec::new()),
@@ -239,6 +246,7 @@ impl Core {
             cancel,
             unmarked_acts: Vec::new(),
             seen_memory,
+            injected_memory_ids,
         };
         self.programs.insert(id, program);
         if let Some(session) = self.ledger.edit::<Session>(id) {
@@ -673,6 +681,8 @@ impl Core {
                 .ok()
                 .map(|session| self.users_input(session, prompt))
         }) {
+            let recall = self.take_auto_recall(id, &input.text);
+            input.text += &recall;
             input.text += &self.take_memory_freshness_note(id);
             self.send(id, Sent::Prompt, input);
         }

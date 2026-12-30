@@ -19,6 +19,7 @@ use mia_domain::{
 };
 use mia_keyring::Keyring;
 use mia_language::Language;
+use mia_memory::MemoryStore;
 use mia_store::Position;
 use mia_terminal::Terminal;
 use serde::de::DeserializeOwned;
@@ -78,6 +79,8 @@ pub struct Core {
     pub escalated_landings: HashSet<SessionId>,
     /// Monotonic revision numbers for shared bot and project memory buckets.
     pub memory_versions: MemoryVersions,
+    /// Dedicated independent canonical memory database (`<data>/memory/memory.db`).
+    pub memory: Arc<MemoryStore>,
     pub inbox: Inbox,
     pub clock: Clock,
     pub lookers_on: LookersOn,
@@ -290,6 +293,7 @@ impl Core {
                 Command::Message(command) => self.message_command(command),
                 Command::Project(command) => self.project_command(command),
                 Command::Automation(command) => self.automation_command(command),
+                Command::Memory(command) => self.memory_command(command),
                 Command::Set { name, value } => self.set(name, value),
                 Command::KeepPicture { id, picture } => {
                     let kept = self.ledger.keep_picture(id, &picture);

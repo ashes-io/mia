@@ -8,12 +8,13 @@ use mia_agents::{
 };
 use mia_bridge::{Bridge, Offers};
 use mia_domain::{
-    AgentId, AgentPreferences, AgentSettings, Cancel, Installation, Mode, ModelSpec, Obstacle,
-    Refused, Role, Session, SessionId, SessionInstructions, Space, TrustedFolder, Variable,
+    AgentId, AgentPreferences, AgentSettings, Cancel, Installation, MemoryId, Mode, ModelSpec,
+    Obstacle, Refused, Role, Session, SessionId, SessionInstructions, TrustedFolder, Variable,
     Worktree,
 };
 use mia_git::Git;
 use mia_keyring::{Keyring, Place};
+use mia_memory::StartupMemoryContext;
 use mia_terminal::{Palette, Size, Terminal};
 
 use crate::{
@@ -40,6 +41,7 @@ pub struct Launch {
     session: SessionId,
     role: Role,
     pub instructions: String,
+    pub injected_memory_ids: Vec<MemoryId>,
     pub tools: Vec<String>,
     mode: Mode,
     private: PathBuf,
@@ -136,6 +138,10 @@ impl Core {
         let browser = self.has_browser(session);
         let instructions = instructions::of(session.role, who.as_ref(), browser, self.language())
             .map_err(|error| Obstacle::Failed(error.to_string()))?;
+        let injected_memory_ids = who
+            .as_ref()
+            .map(|who| who.injected_memory_ids.clone())
+            .unwrap_or_default();
         let tools = session_tools(session.role, who.as_ref(), browser);
         Ok(Launch {
             git: self.git(leash.cancel.clone()),
@@ -150,6 +156,7 @@ impl Core {
             session: session.id,
             role: session.role,
             instructions,
+            injected_memory_ids,
             tools,
             mode: session.mode,
             private: self.private.join(session.id.to_string()),
@@ -201,16 +208,10 @@ impl Core {
         let own = member.and_then(|member| workbench.bot(member.appointment.bot?));
         let bot = own.unwrap_or(bot);
         let space = space.of(bot.id);
-        let project = space.project.and_then(|project| workbench.project(project));
-        let project = project.map(|project| {
-            let everywhere = self.ledger.space_folder(Space::without_project(bot.id))?;
-            io::Result::Ok((project.clone(), everywhere))
-        });
-        let project_folder = space
+        let project = space
             .project
-            .or(session.project)
-            .map(|id| self.ledger.project_folder(id))
-            .transpose()?;
+            .and_then(|project| workbench.project(project))
+            .cloned();
         let leads = workbench.mission_led_from(session).is_some();
         let template_identity = if session.is_worker() {
             session
@@ -223,11 +224,26 @@ impl Core {
         };
         let templates_catalog = (matches!(session.role, Role::Home(_) | Role::Run { .. }) || leads)
             .then(|| self.describe_templates());
+        let assembled = match self.memory_actor_for(session) {
+            Some(actor) => self
+                .memory
+                .assemble_startup(
+                    &StartupMemoryContext {
+                        actor,
+                        worker_mode: session.is_worker(),
+                        include_working: !session.is_worker() || session.native_id.is_some(),
+                    },
+                    self.now(),
+                )
+                .map_err(|error| io::Error::other(error.to_string()))?,
+            None => Default::default(),
+        };
         Ok(Some(Who {
             bot: bot.clone(),
             folder: self.ledger.space_folder(space)?,
-            project: project.transpose()?,
-            project_folder,
+            project,
+            memory_text: assembled.text,
+            injected_memory_ids: assembled.injected_ids,
             membership: self.membership(session),
             leads,
             has_board: !matches!(session.role, Role::Run { .. })
