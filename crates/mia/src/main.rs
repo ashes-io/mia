@@ -178,6 +178,31 @@ fn attach_console_if_needed() {
 #[cfg(unix)]
 fn attach_console_if_needed() {}
 
+#[cfg(windows)]
+fn disinherit_std_handles() {
+    use windows_sys::Win32::{
+        Foundation::{HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation},
+        System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
+    };
+    #[expect(
+        unsafe_code,
+        reason = "Win32 handle flag update prevents detached service processes from inheriting caller pipes"
+    )]
+    // SAFETY: `GetStdHandle` takes standard handle constants, and `SetHandleInformation` is only
+    // called on non-null, non-invalid handles to clear `HANDLE_FLAG_INHERIT`.
+    unsafe {
+        for std_handle in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            let handle = GetStdHandle(std_handle);
+            if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
+                let _ = SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn disinherit_std_handles() {}
+
 fn main() -> ExitCode {
     let mut arguments: Vec<OsString> = env::args_os().skip(1).collect();
     let Some(options) = Options::take(&mut arguments) else {
@@ -390,7 +415,7 @@ fn reach(mia: &Mia, build: &Build) -> Result<Caller, Complaint> {
     loop {
         match mia_link::call(&mia.run, build)? {
             Called::Service(caller) => return Ok(caller),
-            Called::Nobody => mia_service::start(mia)?,
+            Called::Nobody => start_service(mia)?,
             Called::Other(_) => {
                 match looks {
                     0 => mia_link::end(&mia.run, End::WhenIdle)?,
@@ -404,7 +429,13 @@ fn reach(mia: &Mia, build: &Build) -> Result<Caller, Complaint> {
     }
 }
 
+fn start_service(mia: &Mia) -> io::Result<()> {
+    disinherit_std_handles();
+    mia_service::start(mia)
+}
+
 fn launch(mia: &Mia) -> Result<(), Complaint> {
+    disinherit_std_handles();
     Ok(mia_service::launch(mia, &Build::of_this_program()?)?)
 }
 

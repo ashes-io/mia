@@ -36,7 +36,12 @@ rustix = { workspace = true, features = ["process"] }
 x11rb.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59.0", features = ["Win32_Foundation", "Win32_System_Console"] }
+windows-sys = { version = "0.59.0", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 base64.workspace = true
@@ -49,7 +54,7 @@ uuid.workspace = true
 [target.'cfg(unix)'.dev-dependencies]
 zbus.workspace = true
 
-# As in mia-display: only the Win32 AttachConsole call is marked unsafe.
+# As in mia-display: only Win32 startup interop calls are marked unsafe.
 [lints.rust]
 unsafe_code = "deny"
 

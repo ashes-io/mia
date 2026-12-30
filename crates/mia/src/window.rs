@@ -97,6 +97,7 @@ pub fn open(mia: Mia, call: Call) -> Result<(), Complaint> {
         return Err(itself.command().exec().into());
         #[cfg(windows)]
         {
+            crate::disinherit_std_handles();
             itself.command().spawn()?;
             return Ok(());
         }
@@ -446,7 +447,7 @@ async fn dial_environment(
                 return Err(io::Error::other("it has stopped again"));
             }
             revived.set(Some(Instant::now()));
-            mia_service::start(&itself)
+            crate::start_service(&itself)
         };
         let service = caller.open_window(revive, hear)?;
         Ok(Dialed {

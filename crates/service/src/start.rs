@@ -32,19 +32,24 @@ const DETACHED_PROCESS: u32 = 0x0000_0008;
 ///
 /// A program in between does it with [`launch`] and ends then. So the service is nobody's child,
 /// and whoever wants it need not take note of its end.
+#[cfg(unix)]
 pub fn start(mia: &Mia) -> io::Result<()> {
     let mut launcher = mia.command();
     launcher
         .arg("start")
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit());
-    #[cfg(windows)]
-    launcher.creation_flags(CREATE_NO_WINDOW);
     let launched = launcher.output()?;
     match launched.status.success() {
         true => Ok(()),
         false => Err(io::Error::other(last_line(&launched.stderr))),
     }
+}
+
+/// Starts the service if none runs, and returns when it can be reached.
+#[cfg(windows)]
+pub fn start(mia: &Mia) -> io::Result<()> {
+    launch(mia, &Build::of_this_program()?)
 }
 
 /// What `mia start` does for [`start`].
