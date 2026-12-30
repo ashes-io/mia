@@ -1,5 +1,6 @@
 identity = アイデンティティ
 memory = 記憶
+project-memory = プロジェクト共有メモリ
 instructions = セッション指示
 what-instructions-are = セッション起動時にエージェントへ渡される英語の原文指示とMiaツールです。
 view-instructions = 指示の原文を表示

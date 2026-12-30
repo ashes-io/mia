@@ -8,6 +8,7 @@ use mia_store::BotFileError;
 
 use crate::{
     core::{Core, new_id},
+    memory::map_bot_file_error,
     workers::workers_in,
 };
 
@@ -31,6 +32,8 @@ impl Core {
                             program.outdated = true;
                         }
                     }
+                } else {
+                    self.note_bot_file_written(space, &file);
                 }
                 Ok(())
             }
@@ -98,10 +101,7 @@ impl Core {
     ) -> Result<(), Refused> {
         let folder = self.ledger.space_folder(space).map_err(BotFileError::from);
         let written = folder.and_then(|folder| folder.write(file, seen, text));
-        written.map_err(|error| match error {
-            BotFileError::Changed => Refused::Changed,
-            error => Refused::NotWritten(error.to_string()),
-        })
+        written.map_err(map_bot_file_error)
     }
 
     /// Makes sure that a bot can be told from all others, and run.

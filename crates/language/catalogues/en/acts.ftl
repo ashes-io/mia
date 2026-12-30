@@ -25,6 +25,7 @@ did-finish = Finished { $item }
 did-cancel = Canceled { $item }
 did-set-automation = Set the automation { $name }
 did-delete-automation = Deleted the automation { $name }
+did-note = Updated { $file }
 
 did-open-page = Opened { $address }
 did-read-page = Read the page

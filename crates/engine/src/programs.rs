@@ -16,6 +16,7 @@ use crate::{
     core::{Core, new_id},
     instructions,
     launch::Launch,
+    memory::MemorySnapshot,
     stopwatch::Stopwatch,
 };
 
@@ -69,6 +70,8 @@ pub struct Program {
     cancel: Cancel,
     /// Outputs of mia's own tools in this turn, when the adapter cannot mark those calls itself.
     unmarked_acts: Vec<Option<String>>,
+    /// Shared memory revisions last seen by this program.
+    pub seen_memory: MemorySnapshot,
 }
 
 enum ProgramState {
@@ -208,6 +211,7 @@ impl Core {
         launch.leash.tap = self.tap(id);
         let life = Life(new_id());
         let cancel = launch.leash.cancel.clone();
+        let seen_memory = self.memory_versions.snapshot(&session);
         let program = Program {
             life,
             state: ProgramState::Starting(Vec::new()),
@@ -234,6 +238,7 @@ impl Core {
             said: None,
             cancel,
             unmarked_acts: Vec::new(),
+            seen_memory,
         };
         self.programs.insert(id, program);
         if let Some(session) = self.ledger.edit::<Session>(id) {
@@ -663,8 +668,12 @@ impl Core {
         }
         let session = self.ledger.edit::<Session>(id);
         let prompt = session.and_then(|session| session.queue.send(prompt));
-        if let (Some(prompt), Ok(session)) = (prompt, self.known(id)) {
-            let input = self.users_input(session, prompt);
+        if let Some(mut input) = prompt.and_then(|prompt| {
+            self.known(id)
+                .ok()
+                .map(|session| self.users_input(session, prompt))
+        }) {
+            input.text += &self.take_memory_freshness_note(id);
             self.send(id, Sent::Prompt, input);
         }
     }

@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::{
     pictures::{self, find_picture, keep_picture},
     schema::{STEPS, migrate},
-    space_folder::{SpaceFolder, create_folder},
+    space_folder::{ProjectFolder, SpaceFolder, create_folder},
 };
 
 /// The open database. Only one can exist for a folder at a time.
@@ -207,6 +207,11 @@ impl Store {
     /// The folder of a bot for one of its spaces, which is created if it does not exist.
     pub fn space_folder(&self, space: Space) -> io::Result<SpaceFolder> {
         SpaceFolder::open(&self.folder, space)
+    }
+
+    /// The shared memory folder of a project, which is created if it does not exist.
+    pub fn project_folder(&self, project: ProjectId) -> io::Result<ProjectFolder> {
+        ProjectFolder::open(&self.folder, project)
     }
 
     /// Keeps a picture until mia starts the next time, and for as long as the workbench names it.

@@ -15,6 +15,7 @@ mod judging;
 mod landing;
 mod leading;
 mod leftovers;
+mod memory;
 mod messages;
 mod mission_landing;
 mod missions;

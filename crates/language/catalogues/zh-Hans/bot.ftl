@@ -3,6 +3,7 @@
 # The files that the user and the bot both write.
 identity = 身份
 memory = 记忆
+project-memory = 项目共享记忆
 instructions = 会话指令
 what-instructions-are = 会话启动时发送给agent的完整英文系统提示词原文与Mia工具。
 view-instructions = 查看指令原文

@@ -20,6 +20,7 @@ did-finish = { $item }を完了
 did-cancel = { $item }を取り消し
 did-set-automation = 自動化{ $name }を設定
 did-delete-automation = 自動化{ $name }を削除
+did-note = { $file }を更新した
 did-open-page = { $address }を開いた
 did-read-page = ページを読んだ
 did-use-page = ページを操作

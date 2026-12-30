@@ -253,6 +253,18 @@ fn what_only_the_engine_knows_can_be_asked_for() {
     let (file, written) = &files[0];
     assert_eq!(*file, BotFile::Identity);
     assert_eq!(written.text, "Never push to main.");
+    let project = house.bench.project("decoder", true);
+    house.bench.does(ProjectCommand::WriteMemory {
+        project,
+        topic: None,
+        seen: None,
+        text: "- Build in Docker.\n".into(),
+    });
+    let project_files = window.project_files(project).wait().unwrap();
+    assert_eq!(project_files.len(), 1);
+    assert_eq!(project_files[0].0, BotFile::ProjectMemory);
+    assert_eq!(project_files[0].1.text, "- Build in Docker.\n");
+    assert_eq!(window.project_files(new_id()).wait(), Err(Refused::Gone));
     assert_eq!(window.runs(new_id(), 5).wait(), Err(Refused::Gone));
     assert_eq!(window.loss(new_id()).wait(), Err(Refused::Gone));
     let nothing = Sees::new(window.review(new_id()));

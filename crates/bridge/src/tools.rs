@@ -2,8 +2,8 @@ use std::{collections::BTreeSet, path::PathBuf, sync::LazyLock};
 
 use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
 use mia_domain::{
-    Answer, Cron, Decision, EventKind, Formation, MessageId, Requirement, Role, Schedule,
-    coerce_to_schema,
+    Answer, Cron, Decision, EventKind, Formation, MemoryEdit, MemoryReadScope, MemoryScope,
+    MessageId, Requirement, Role, Schedule, coerce_to_schema,
 };
 use schemars::{
     JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema,
@@ -237,6 +237,43 @@ pub enum Call {
     /// End your job and tell your bot how it went. Do this once, as the last thing, also if you
     /// failed.
     Report(Report),
+
+    /// Read shared memory notes (`MEMORY.md` or a topic file under `memory/`). Bots may read
+    /// `bot` (space memory), `project` (project-wide shared memory), `general` (cross-project
+    /// memory), or `all`. Workers may read `project` only.
+    ReadMemory {
+        /// Which memory scope to read: `bot`, `project`, `general`, or `all`.
+        #[serde(default)]
+        #[schemars(schema_with = "memory_read_scope_schema")]
+        scope: Option<MemoryReadScope>,
+        /// Optional topic name inside `memory/` (without `.md`).
+        #[serde(default)]
+        #[schemars(with = "String")]
+        topic: Option<String>,
+    },
+
+    /// Safely update shared memory (`MEMORY.md` or `memory/<topic>.md`) with concurrency-safe
+    /// locking and line deduplication. Use `project` for facts useful to every bot in this
+    /// project, and `bot` for your own notes.
+    Remember {
+        /// Which shared memory to update: `bot` or `project`.
+        #[schemars(schema_with = "memory_scope_schema")]
+        scope: MemoryScope,
+        /// Optional topic name inside `memory/` (without `.md`). Omit for `MEMORY.md`.
+        #[serde(default)]
+        #[schemars(with = "String")]
+        topic: Option<String>,
+        /// How to apply the edit: `append`, `replace`, or `remove`.
+        #[schemars(schema_with = "memory_edit_schema")]
+        mode: MemoryEdit,
+        /// The text to append or replace with. Omit when `mode` is `remove`.
+        #[serde(default, deserialize_with = "null_as_empty")]
+        text: String,
+        /// Exact text to match when `mode` is `remove` or for a targeted `replace`.
+        #[serde(default)]
+        #[schemars(with = "String")]
+        target: Option<String>,
+    },
 
     /// One of the tools for the browser.
     #[serde(skip)]
@@ -674,6 +711,31 @@ fn events(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
+fn memory_scope_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": "string",
+        "enum": ["bot", "project"],
+    })
+}
+
+fn memory_read_scope_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": "string",
+        "enum": ["bot", "project", "general", "all"],
+    })
+}
+
+fn memory_edit_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": "string",
+        "enum": ["append", "replace", "remove"],
+    })
+}
+
+fn null_as_empty<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Option::unwrap_or_default)
+}
+
 impl TryFrom<NewAutomationArguments> for NewAutomation {
     type Error = String;
 
@@ -752,8 +814,17 @@ pub fn names(role: Role, offers: Offers) -> Vec<&'static str> {
             "ask_user",
             "set_automation",
             "delete_automation",
+            "read_memory",
+            "remember",
         ],
-        Role::Worker { .. } => &["report", "message_bot", "reply", "read_sender", "ask_user"],
+        Role::Worker { .. } => &[
+            "report",
+            "message_bot",
+            "reply",
+            "read_sender",
+            "ask_user",
+            "read_memory",
+        ],
         Role::Direct => &[],
     };
     let mission: &[_] = match (offers.mission, role) {
@@ -876,8 +947,10 @@ pub fn read<T: DeserializeOwned>(
     let blank = arguments.as_object().and_then(|arguments| {
         let is_blank = |value: &Value| value.as_str().is_some_and(|text| text.trim().is_empty());
         let mut blank = arguments.iter().filter(|(_, value)| is_blank(value));
-        // That is how a field is cleared.
-        blank.find(|(argument, _)| name != "browser_fill" || *argument != "text")
+        // That is how a field is cleared, or omitted when removing a memory entry.
+        blank.find(|(argument, _)| {
+            !((name == "browser_fill" || name == "remember") && *argument == "text")
+        })
     });
     let call = match blank {
         Some((argument, _)) => Err(format!("`{argument}` is empty; fill it in or leave it out")),
@@ -974,6 +1047,103 @@ mod tests {
                 after: Vec::new(),
                 judges: Vec::new(),
             })
+        );
+    }
+
+    #[test]
+    fn memory_tools_are_offered_by_role_and_parsed_cleanly() {
+        use mia_domain::{AutomationId, BotId, ProjectId, Space};
+        use uuid::Uuid;
+
+        let space = Space::in_project(
+            BotId::from(Uuid::from_u128(1)),
+            ProjectId::from(Uuid::from_u128(2)),
+        );
+        let offers = Offers::default();
+
+        let home_tools = names(Role::Home(space), offers);
+        assert!(home_tools.contains(&"read_memory"));
+        assert!(home_tools.contains(&"remember"));
+
+        let run_tools = names(
+            Role::Run {
+                space,
+                automation: AutomationId::from(Uuid::from_u128(3)),
+            },
+            offers,
+        );
+        assert!(run_tools.contains(&"read_memory"));
+        assert!(run_tools.contains(&"remember"));
+
+        let worker_tools = names(Role::Worker { space, item: None }, offers);
+        assert!(worker_tools.contains(&"read_memory"));
+        assert!(!worker_tools.contains(&"remember"));
+
+        let direct_tools = names(Role::Direct, offers);
+        assert!(!direct_tools.contains(&"read_memory"));
+        assert!(!direct_tools.contains(&"remember"));
+
+        let read = parse(
+            "read_memory",
+            json!({ "scope": "project", "topic": "architecture" }),
+        )
+        .unwrap();
+        assert_eq!(
+            read,
+            Call::ReadMemory {
+                scope: Some(MemoryReadScope::Project),
+                topic: Some("architecture".into()),
+            }
+        );
+
+        let append = parse(
+            "remember",
+            json!({
+                "scope": "project",
+                "mode": "append",
+                "text": "- Run scripts/check before merging.",
+                "topic": null,
+                "target": null,
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            append,
+            Call::Remember {
+                scope: MemoryScope::Project,
+                topic: None,
+                mode: MemoryEdit::Append,
+                text: "- Run scripts/check before merging.".into(),
+                target: None,
+            }
+        );
+
+        let remove = parse(
+            "remember",
+            json!({
+                "scope": "bot",
+                "mode": "remove",
+                "target": "- Stale fact",
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            remove,
+            Call::Remember {
+                scope: MemoryScope::Bot,
+                topic: None,
+                mode: MemoryEdit::Remove,
+                text: String::new(),
+                target: Some("- Stale fact".into()),
+            }
+        );
+
+        assert!(
+            parse(
+                "remember",
+                json!({ "scope": "general", "mode": "append", "text": "x" }),
+            )
+            .is_err()
         );
     }
 }

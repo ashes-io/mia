@@ -48,6 +48,10 @@ pub enum BotFile {
     Memory,
     /// What it has noted there about one larger subject, by its name.
     Topic(String),
+    /// Shared across every bot and session in this space's project.
+    ProjectMemory,
+    /// Shared across every bot and session in this space's project, for one larger subject.
+    ProjectTopic(String),
 }
 
 /// What one of these files holds.

@@ -3,9 +3,9 @@
 use jiff::Timestamp;
 use mia_bridge::Report;
 use mia_domain::{
-    Act, ChainId, Delivery, Entry, Event, Fate, Item, ItemId, Kind, Landing, LandingState, Mission,
-    NoReport, Outcome, PageAct, Party, Passage, PermissionMode, Project, ProjectId, Role, Session,
-    SessionId, SessionState, Space, Verdict, Workbench,
+    Act, BotFile, ChainId, Delivery, Entry, Event, Fate, Item, ItemId, Kind, Landing, LandingState,
+    Mission, NoReport, Outcome, PageAct, Party, Passage, PermissionMode, Project, ProjectId, Role,
+    Session, SessionId, SessionState, Space, Verdict, Workbench,
 };
 
 use crate::{
@@ -380,6 +380,15 @@ impl Core {
                 workbench.automation(*id)?.plan.name
             ),
             Act::Unplanned(name) => format!("It deleted the automation `{name}`."),
+            Act::Noted(file) => match file {
+                BotFile::Identity => "It updated its identity.".into(),
+                BotFile::Memory => "It updated its memory.".into(),
+                BotFile::Topic(topic) => format!("It updated its memory topic `{topic}`."),
+                BotFile::ProjectMemory => "It updated project memory.".into(),
+                BotFile::ProjectTopic(topic) => {
+                    format!("It updated project memory topic `{topic}`.")
+                }
+            },
         })
     }
 

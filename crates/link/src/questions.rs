@@ -6,8 +6,8 @@ use std::{collections::BTreeMap, path::PathBuf};
 use jiff::Timestamp;
 use mia_browser::{Page, PageId};
 use mia_domain::{
-    AgentId, AutomationId, ChangedFile, Command, Event, Live, Picture, PictureId, Secret,
-    SessionId, Space, Trouble, any_path,
+    AgentId, AutomationId, ChangedFile, Command, Event, Live, Picture, PictureId, ProjectId,
+    Secret, SessionId, Space, Trouble, any_path,
 };
 use mia_engine::Position;
 use mia_models::Helper;
@@ -67,6 +67,7 @@ pub enum Ask {
         limit: u32,
     },
     Files(Space),
+    ProjectFiles(ProjectId),
     Instructions(SessionId),
     Workflows(Space),
     KeepWorkflow {

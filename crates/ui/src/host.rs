@@ -10,9 +10,9 @@ use gpui_kit::{App, Task, WeakEntity};
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, FolderListing,
-    Installation, KeptWorkflow, Loss, ModelSpec, Obstacle, Picture, PictureId, Profile, Refused,
-    RemoteChange, RemoteLine, RemoteStatus, Review, Run, Secret, SessionId, SessionInstructions,
-    Space, Written,
+    Installation, KeptWorkflow, Loss, ModelSpec, Obstacle, Picture, PictureId, Profile, ProjectId,
+    Refused, RemoteChange, RemoteLine, RemoteStatus, Review, Run, Secret, SessionId,
+    SessionInstructions, Space, Written,
 };
 use mia_models::{Draft, Helper};
 
@@ -214,6 +214,15 @@ pub trait Host: 'static {
         space: Space,
         cx: &mut App,
     ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>>;
+
+    /// What is in a project's shared memory files right now.
+    fn project_files(
+        &self,
+        _project: ProjectId,
+        _cx: &mut App,
+    ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
+        Task::ready(Ok(BTreeMap::new()))
+    }
 
     /// The exact startup instructions and Mia tools of a session.
     fn instructions(

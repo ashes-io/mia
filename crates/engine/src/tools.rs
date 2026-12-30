@@ -11,6 +11,7 @@ use mia_domain::{Act, Entry, Event, ItemState, Party, SessionId, Space};
 use crate::{
     automations,
     core::Core,
+    memory::MemoryUpdate,
     workers::{describe, projects_in, workers_in},
 };
 
@@ -37,6 +38,24 @@ impl Core {
                 self.discard_worker(session, worker, answer);
             }
             Call::ReadAboutWorkflows {} => self.read_about_workflows(session, answer),
+            Call::ReadMemory { scope, topic } => self.read_memory(session, scope, topic, answer),
+            Call::Remember {
+                scope,
+                topic,
+                mode,
+                text,
+                target,
+            } => self.remember(
+                session,
+                MemoryUpdate {
+                    scope,
+                    topic,
+                    mode,
+                    text,
+                    target,
+                },
+                answer,
+            ),
             Call::Report(report) if self.works_for_script(session) => {
                 self.report_to_script(session, report, answer);
             }
@@ -108,6 +127,8 @@ impl Core {
             | Call::MergeWorker { .. }
             | Call::DiscardWorker { .. }
             | Call::ReadAboutWorkflows {}
+            | Call::ReadMemory { .. }
+            | Call::Remember { .. }
             | Call::Page(_) => {
                 unreachable!("these are not answered at once")
             }

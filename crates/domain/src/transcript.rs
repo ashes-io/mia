@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
 
 use crate::{
-    AutomationId, ChainId, GitHubEvent, Inquiry, ItemId, ItemState, MessageId, MissionId, Outcome,
-    PageNews, Party, Response, SessionId, Words,
+    AutomationId, BotFile, ChainId, GitHubEvent, Inquiry, ItemId, ItemState, MessageId, MissionId,
+    Outcome, PageNews, Party, Response, SessionId, Words,
 };
 
 /// Something that happened in a session, as its transcript keeps it. A transcript only grows.
@@ -97,6 +97,8 @@ pub enum Act {
     Planned(AutomationId),
     /// Gave up an automation, which had this name.
     Unplanned(String),
+    /// Updated a shared memory file.
+    Noted(BotFile),
     Page(PageAct),
 }
 

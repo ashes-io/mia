@@ -1,6 +1,6 @@
 use std::{fs, thread};
 
-use mia_domain::{BotFile, BotId, Space};
+use mia_domain::{BotFile, BotId, MemoryEdit, ProjectId, Space};
 use mia_store::{BotFileError, Change, SpaceFolder, Store};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -158,6 +158,10 @@ fn a_topic_cannot_reach_outside_the_memory() {
         "../IDENTITY",
         "/etc/passwd",
         "a/b",
+        "a\\b",
+        "a..b",
+        "bad\0name",
+        "bad\nname",
         ".hidden",
     ] {
         let read = folder.read(&BotFile::Topic(name.into()));
@@ -165,6 +169,105 @@ fn a_topic_cannot_reach_outside_the_memory() {
         let write = folder.write(&BotFile::Topic(name.into()), None, "x");
         assert!(matches!(write, Err(BotFileError::TopicName(_))), "{name}");
     }
+}
+
+#[test]
+fn project_memory_is_shared_across_bots_in_the_same_project_and_rejected_when_projectless() {
+    let data = tempfile::tempdir().unwrap();
+    let (store, _) = Store::open(data.path()).unwrap();
+    let project_id: ProjectId = Uuid::from_u128(99).into();
+    let bot_a = Space::in_project(Uuid::from_u128(1).into(), project_id);
+    let bot_b = Space::in_project(Uuid::from_u128(2).into(), project_id);
+    let projectless = Space::without_project(Uuid::from_u128(1).into());
+
+    let folder_a = store.space_folder(bot_a).unwrap();
+    let folder_b = store.space_folder(bot_b).unwrap();
+    let project_folder = store.project_folder(project_id).unwrap();
+    let no_project = store.space_folder(projectless).unwrap();
+
+    assert!(matches!(
+        no_project.read(&BotFile::ProjectMemory),
+        Err(BotFileError::NoProject)
+    ));
+    assert!(matches!(
+        no_project.write(&BotFile::ProjectTopic("arch".into()), None, "x"),
+        Err(BotFileError::NoProject)
+    ));
+
+    folder_a
+        .write(&BotFile::ProjectMemory, None, "- Build with cargo\n")
+        .unwrap();
+    folder_a
+        .write(
+            &BotFile::ProjectTopic("architecture".into()),
+            None,
+            "- Modular crates\n",
+        )
+        .unwrap();
+
+    assert_eq!(
+        folder_b.read(&BotFile::ProjectMemory).unwrap().as_deref(),
+        Some("- Build with cargo\n")
+    );
+    assert_eq!(
+        project_folder.read(None).unwrap().as_deref(),
+        Some("- Build with cargo\n")
+    );
+    assert_eq!(
+        project_folder
+            .read(Some("architecture"))
+            .unwrap()
+            .as_deref(),
+        Some("- Modular crates\n")
+    );
+    assert_eq!(folder_b.project_topics().unwrap(), ["architecture"]);
+    let all = folder_b.files().unwrap();
+    assert!(all.contains_key(&BotFile::ProjectMemory));
+    assert!(all.contains_key(&BotFile::ProjectTopic("architecture".into())));
+}
+
+#[test]
+fn concurrent_atomic_edits_never_lose_updates_and_deduplicate_shared_entries() {
+    let data = tempfile::tempdir().unwrap();
+    let (store, _) = Store::open(data.path()).unwrap();
+    let project_id: ProjectId = Uuid::from_u128(77).into();
+    let space_a = Space::in_project(Uuid::from_u128(1).into(), project_id);
+    let space_b = Space::in_project(Uuid::from_u128(2).into(), project_id);
+
+    let folder_a = store.space_folder(space_a).unwrap();
+    let folder_b = store.space_folder(space_b).unwrap();
+    let project = store.project_folder(project_id).unwrap();
+
+    thread::scope(|scope| {
+        for worker in 0..8_usize {
+            let folder = if worker % 2 == 0 {
+                folder_a.clone()
+            } else {
+                folder_b.clone()
+            };
+            scope.spawn(move || {
+                for step in 0..10_usize {
+                    let entry = format!("- worker-{worker}-fact-{step}\n- shared-invariant");
+                    folder
+                        .edit(&BotFile::ProjectMemory, MemoryEdit::Append, &entry, None)
+                        .unwrap();
+                }
+            });
+        }
+    });
+
+    let text = project.read(None).unwrap().unwrap();
+    for worker in 0..8_usize {
+        for step in 0..10_usize {
+            let needle = format!("- worker-{worker}-fact-{step}");
+            assert!(text.contains(&needle), "lost update `{needle}` in:\n{text}");
+        }
+    }
+    assert_eq!(
+        text.matches("- shared-invariant").count(),
+        1,
+        "duplicate line was not deduplicated:\n{text}"
+    );
 }
 
 #[test]
