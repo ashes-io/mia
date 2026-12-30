@@ -4,7 +4,7 @@
 
 A desktop workbench in which lasting bots put your coding agents to work, and which shows you what needs your decision.
 
-0.0.6 is an early release, to try out.
+0.0.7 is an early release, to try out.
 
 English · [简体中文](README.zh-CN.md)
 
@@ -18,13 +18,14 @@ English · [简体中文](README.zh-CN.md)
 
 You have coding agents such as Claude Code or Codex. Mia runs them, with your sign-in and your configuration, and puts **bots** in charge of them.
 
-Each trusted project opens in a single group-chat **room**. You write your goal there and pick a work mode if you want one—orchestrator, swarm, teamwork or workflow—and Mia spawns specialist bots automatically from fourteen built-in role templates, or from custom templates you add in the settings. Each bot has a name, a position, a portrait, and notes it keeps in that project; it plans, builds and judges work in git worktrees of their own, merges verified changes into your target branch locally, and asks you only what you alone can decide. Bots also write to each other, and wake up on a schedule or when something happens on GitHub.
+Each trusted project has its own group-chat **room** and can run multiple isolated **sessions** in parallel. Write a goal and pick a work mode—direct, orchestrator, swarm, teamwork or workflow—and Mia opens a dedicated task session and spawns specialist bots automatically from fourteen built-in role templates, or from custom templates you add in the settings. Each bot has a name, a position, a portrait, and tiered shared memory; it can work across multiple concurrent sessions, plans, builds and judges work in git worktrees of its own, merges verified changes into your target branch locally, and asks you only what you alone can decide. Bots also write to each other, and wake up on a schedule or when something happens on GitHub.
 
 Mia is for people who already work with a coding agent in a terminal and want more than one of them at a time, without watching each.
 
 - **What needs you comes first.** Decisions, approvals and failures from all bots are on one page.
 - **Several agents side by side.** Divide the window into panes as you like. Each shows one session or a page of the browser.
-- **One room per project, staffed from templates.** Write a goal and pick a work mode in the project's room; Mia brings in specialist bots from built-in or custom templates (with optional agent and model choices in the settings), and folds background chatter away until you want to spectate.
+- **Isolated multi-mode sessions & multi-line bots.** Run parallel task sessions per project in any work mode (direct, orchestrator, swarm, teamwork or workflow), open multiple concurrent lines on the same bot, and filter active threads in the project room while background chatter stays folded until you want to spectate.
+- **Dedicated tiered & vectorized memory.** Facts, procedures and working notes live in an isolated local memory database (`memory/memory.db`) across Global, Role, Project, Bot and Session scopes, with offline bilingual hybrid search (FTS5 + dense vectors), anti-poisoning guards, and non-blocking per-turn recall.
 - **Two ways to see a session.** *Chat* is Mia's own view of the conversation. *Terminal* is the agent's own interface, unchanged. Bots work the same in both.
 - **Worktrees and automatic local merges.** Workers build in git worktrees of their own. Verified changes are merged into your target branch automatically; Mia asks you only when a conflict or uncommitted change stands in the way.
 - **A real browser in the window**, which agents can use through tools and you can take over.
@@ -91,7 +92,7 @@ In the settings you can have Mia start when you log in, so that automations run 
 
 ## Your data, keys and folders
 
-- **What Mia stores** is in `~/.local/share/mia` (or `$XDG_DATA_HOME/mia`): one database with bots, sessions and settings, a folder for each bot with its identity and notes, and the worktrees of the workers. Copy the folder while Mia is not running, and you have a backup.
+- **What Mia stores** is in `~/.local/share/mia` (or `$XDG_DATA_HOME/mia`): one database with bots, sessions and settings, a dedicated memory database (`memory/memory.db`) for tiered searchable memory, a folder for each bot with its identity and notes, and the worktrees of the workers. Copy the folder while Mia is not running, and you have a backup.
 - **Agents keep their own sign-in, and Mia needs no LLM API keys of its own.** Mia never sees or asks for your agents' credentials. They run with your own configuration—including for small helper texts such as commit or pull-request drafts—and what they send to their providers is between you and them. Secrets such as device-pairing keys live in the keyring of your system and never appear in Mia's files or logs.
 - **Mia itself sends nothing home**: no telemetry, no update check, and no direct calls to model providers. It talks to GitHub through `gh`, to another computer of yours only when you pair one, and to Google only if you have it download a browser.
 - **Your projects**: in a repository, Mia runs workers in worktrees and branches of their own, merges verified changes into your target branch locally, and stops to ask you if uncommitted work or a conflict is in the way.
