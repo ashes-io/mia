@@ -35,7 +35,7 @@ What a **Bot** is, in a word or two, such as engineer or reviewer. It stands in 
 _Avoid_: Title, role, job, duty
 
 **Space**:
-What a **Bot** has in one **Project**: its **Home**, its **Memory**, its **Items**, **Missions** and **Automations** there. Nothing in one space is seen from another. One more space belongs to no project. The user mostly reads only the name of the project.
+What a **Bot** has in one **Project**: its shared **Memory**, its **Homes** and other **Sessions**, its **Items**, **Missions** and **Automations** there. Concurrent **Sessions** in the same space share only the **Bot**'s **Identity** and **Memory**, while keeping their work isolated. Nothing in one space is seen from another; one more space belongs to no project, and the user mostly reads only the name of the project.
 _Avoid_: Desk, seat, workspace, instance
 
 **Portrait**:
@@ -55,7 +55,7 @@ The part at the left with the places, the **Bots** with their **Sessions**, and 
 _Avoid_: Sidebar, rail, list
 
 **Side panel**:
-The part at the right that shows what belongs to the active **Session**: the **Items** of its **Bot**, changes, files and the browser.
+The part at the right that shows what belongs to the active **Session**: its **Items**, **Changes**, shared **Identity** and **Memory** files, and the **Browser**.
 _Avoid_: Inspector, drawer, sidebar
 
 **Pane**:
@@ -67,7 +67,7 @@ The text that says who a **Bot** is, how it works and what it must never do.
 _Avoid_: Soul, system prompt
 
 **Memory**:
-The notes a **Bot** keeps between **Sessions**, separately in each **Space**. They inform it and never instruct it.
+The durable notes kept between **Sessions** across three tiers: **Project** memory shared by every **Bot** and new task in a **Project**, a **Bot**'s **Space** memory shared by all concurrent **Sessions** of that bot in one project, and its general memory across projects. They inform agents and never instruct them.
 _Avoid_: Context, history
 
 **Instructions**:
@@ -81,15 +81,15 @@ A folder the user has added to Mia and decided whether to trust. Selecting a tru
 _Avoid_: Repo, workspace
 
 **Room**:
-The unified group-chat view of a trusted **Project**, where the user gives tasks with a chosen work mode, sees key replies and merged deliveries from auto-generated **Bots**, unfolds background collaboration on demand, and answers any decision or merge conflict inline.
+The unified overview conversation of a trusted **Project**, aggregating active **Sessions**, **Missions**, merged deliveries and inline decisions across its **Bots**, with a **Session** filter when several tasks run at once and background collaboration folded on demand.
 _Avoid_: Channel, lobby, thread
 
 **Session**:
-One conversation with an **Agent**, which can be resumed after the program behind it has ended. When archived, it keeps its **Transcript** under the **Project**'s archived list, is left out of active lists, **Room** feeds, `@`-mentions and **Presence**, and returns when unarchived or spoken to again.
+One isolated line of conversation and work with an **Agent**, which can be resumed after the program behind it has ended; its **Workers**, **Mission**, **Proposal** and **Items** stay apart from other sessions even under the same **Bot**. When archived, it keeps its **Transcript** under the **Project**'s archived list, is left out of active lists, **Room** feeds, `@`-mentions and **Presence**, and returns when unarchived or spoken to again.
 _Avoid_: Chat, thread, tab
 
 **Home**:
-The one ongoing **Session** of a **Space** in which the **Bot** and the user talk.
+A top-level **Session** of a **Space** in which a **Bot** and the user talk and may start **Workers** or a **Mission**. A **Bot** may hold several concurrent homes in the same **Space**, sharing only its **Identity** and **Memory** while isolating all work.
 _Avoid_: Main chat
 
 **Worker**:
