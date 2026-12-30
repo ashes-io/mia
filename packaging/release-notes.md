@@ -1,14 +1,13 @@
 供试用的早期版本。 · An early release, to try out.
 
-![多线并发 bot、独立任务会话与分层记忆侧栏 / Multi-line concurrent bots, isolated task sessions, and tiered memory Files panel](https://raw.githubusercontent.com/ashes-io/mia/895d368353a782501a1660386e9d5fc0db614357/multi-mode-memory-344/after-multi-line-bots-1400-dark-zh-Hans.png)
+![多环境管理与实时切换（设置 -> 其他电脑）/ Multi-environment management and live switching (Settings -> Other computers)](https://raw.githubusercontent.com/ashes-io/mia/6e6fb1db289ac1f4c22690620f4ba09d90f46022/multi-environment-1230/settings-environments-1400-dark-zh.webp)
 
 <sub>由 Mia 自身绘制，内容为虚构示例。 · Drawn by Mia itself, with made-up content.</sub>
 
 ## @VERSION@ 更新内容
 
-- **多模式隔离项目会话与多线并发 Bot（`PR #346`、`#352`、`#354`）**：项目下支持并行开启多条彼此隔离的任务会话并自动生成专属职责 bot，同一 bot 可通过五处入口（窗格菜单、侧栏右键菜单、侧栏 bot 横幅、bot 档案页与 `Ctrl+K`）发起「与 `<bot>` 新建会话」的多线并发工作；输入区（Composer）支持按会话选择工作模式并显示阵型徽章，任务（Missions）、待办项（Items）、改动视图（Changes）、内部邮件与仓库合并锁全面按会话隔离；项目空间（Project Room）在存在多条活跃会话或任务时提供「活跃线程」筛选条（支持聚焦、分屏打开与按线程发言/停止）及旁观者去重。
-- **独立分层与向量化记忆系统（`PR #347`、`#353`、`#354`）**：记忆子系统独立为 `crates/memory` 与独立 SQLite WAL 数据库（`memory/memory.db`），完整建模五层作用域（全局 / 岗位角色 / 项目 / Bot / 会话）× 短期/长期 × 语义/规程/情景记忆；内置离线 384 维双语混合检索（SQLite FTS5 BM25 + 稠密余弦 RRF 融合）、5 层防污染守卫、SHA-256 去重与槽位原子覆盖，提供非阻塞每轮 `<recalled-memory>` 自动召回与 4 个 MCP 记忆工具；侧栏 `Files` 面板支持实时混合搜索、短期记忆晋升与置顶、定位跳转及跨窗格同步，`Settings` 支持管理全局与通用岗位记忆。
-- **实机 GUI 打磨与非遮挡拒绝提示（`PR #355`、`#356`）**：完善记忆搜索命中短期/全局条目时的自动展开与跳转、合并并发列表刷新并保护进行中的搜索、提升纯向量中文召回门槛、去重项目空间中同一 bot 的多线旁观者条目（`PR #355`），并将拒绝提示条固定在底部非遮挡区域（`PR #356`）。
+- **界面内远程绑定与多环境实时切换（`PR #364`、`#365`）**：支持随时在界面内绑定、重命名和移除多台远程 Mia 服务（覆盖起始页、侧栏环境切换器、`设置 -> 其他电脑` 与 `Ctrl K` 命令面板），并配套 `mia env [use|rename|remove]` 和 `mia disconnect [--all | <name>]` 命令行操作；客户端支持在同一窗口中于本机（`此电脑`）与多台已配对远程环境间实时切换（切换前自动保存窗口记忆与草稿、干净关闭旧连接且不中断本机正在运行的后台任务）；远程服务优雅关闭或连接断开时保留客户端窗口并通过「在此电脑上工作」一键切回本机而不丢失已保存配对，空闲本地服务在切回远程后立即退出；全部连接诊断与断开提示均已完成四语本地化（`en`、`zh-Hans`、`zh-Hant`、`ja`）。
+- **统一默认数据与缓存目录为 `~/.mia`（`PR #363`）**：未指定 `--data` 时，所有持久化数据与缓存（`mia.db`、`memory/memory.db`、浏览器数据与缓存、会话、worktree、远程设备注册表与崩溃报告）统一存放于 `~/.mia`（Windows 上为 `%USERPROFILE%\.mia`）；该变更采用全新目录路径，不自动迁移旧目录（`~/.local/share/mia` / `%LOCALAPPDATA%\mia`），`--data` 自定义路径覆盖与卸载保留数据行为保持不变。
 
 ## 安装
 
@@ -46,9 +45,8 @@ Arch 上还需要适合你显卡的 Vulkan 驱动：`vulkan-radeon`、`vulkan-in
 
 ## What's new in @VERSION@
 
-- **Isolated multi-mode project sessions & multi-line concurrent bots (`PR #346`, `#352`, `#354`)**: projects now launch isolated parallel task sessions with auto-spawned specialist bots and five `New session with <bot>` entry points (pane menu, column context menu, side bot banner, bot profile, and `Ctrl+K`); Composer exposes per-session work-mode selection with user-bubble formation pills; missions, items, changes, mail, and the repository merge lock are scoped per session; and Project Room adds an Active threads strip (filter, split beside, and thread-scoped Say/Stop) with spectator deduplication.
-- **Dedicated tiered & vectorized memory system (`PR #347`, `#353`, `#354`)**: extracted memory into `crates/memory` backed by an isolated SQLite WAL database (`memory/memory.db`) across five scopes (Global, Role/Position, Project, Bot, and Session) × Short-term/Long-term × Semantic/Procedural/Episodic tiers, with offline 384-d bilingual hybrid FTS5 + dense cosine RRF search, 5-layer anti-poisoning guards, SHA-256 deduplication, atomic slot supersession, non-blocking per-turn `<recalled-memory>` recall, and four MCP memory tools; the `Files` panel adds live hybrid search, promotion, pinning, jump navigation, and cross-pane sync alongside Global and Role memory editors in `Settings`.
-- **Live GUI polish & non-overlapping refusal notice (`PR #355`, `#356`)**: refined memory search jumps into short-term and Global views, coalesced in-flight memory list refreshes without canceling searches, tightened the vector-only CJK cosine floor, deduplicated multi-line bot spectators in Project Room (`PR #355`), and docked the refusal notice in a non-overlapping lower-edge slot (`PR #356`).
+- **In-GUI remote binding & live multi-environment switching (`PR #364`, `#365`)**: bind, rename, and remove multiple remote Mia services anytime inside the GUI (Start, the side-column environment switcher, `Settings -> Other computers`, and `Ctrl K`), alongside `mia env [use|rename|remove]` and `mia disconnect [--all | <name>]` in the CLI; switch live in the same window between `This computer` and paired remotes (flushing window memory/drafts and closing old connections cleanly without interrupting busy local background work); recover from graceful remote shutdown or lost connections via `Work on this computer` without losing saved pairings while letting idle local services exit promptly; and view localized connection diagnostics across all four locales (`en`, `zh-Hans`, `zh-Hant`, `ja`).
+- **Unified default data & cache directory `~/.mia` (`PR #363`)**: when `--data` is omitted, all persistent data and caches (`mia.db`, `memory/memory.db`, browser profile/downloads/caches, sessions, worktrees, remote registry, and crash reports) now live under a single root `~/.mia` (`%USERPROFILE%\.mia` on Windows); this is a clean break with no automatic migration from `~/.local/share/mia` or `%LOCALAPPDATA%\mia`, while `--data` overrides and uninstall data preservation remain unchanged.
 
 ## Install
 
