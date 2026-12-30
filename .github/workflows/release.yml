@@ -80,7 +80,7 @@ jobs:
         shell: bash
         run: |
           cargo test --locked --no-fail-fast \
-            -p mia-domain -p mia-store -p mia-program -p mia-workflow \
+            -p mia-domain -p mia-store -p mia-memory -p mia-program -p mia-workflow \
             -p mia-keyring -p mia-bridge -p mia-link -p mia-language -p mia-models
           cargo test --locked --no-fail-fast -p mia-agents -p mia-browser --lib
           cargo test --locked --no-fail-fast -p mia --bin mia

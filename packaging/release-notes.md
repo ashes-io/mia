@@ -1,14 +1,14 @@
 供试用的早期版本。 · An early release, to try out.
 
-![项目群聊旁观时间线与改动侧栏 / Project Room spectator timeline and Changes Side panel](https://raw.githubusercontent.com/ashes-io/mia/pictures/deepen-room-desk-328/room-1400-dark-zh-Hans.png)
+![多线并发 bot、独立任务会话与分层记忆侧栏 / Multi-line concurrent bots, isolated task sessions, and tiered memory Files panel](https://raw.githubusercontent.com/ashes-io/mia/895d368353a782501a1660386e9d5fc0db614357/multi-mode-memory-344/after-multi-line-bots-1400-dark-zh-Hans.png)
 
 <sub>由 Mia 自身绘制，内容为虚构示例。 · Drawn by Mia itself, with made-up content.</sub>
 
 ## @VERSION@ 更新内容
 
-- **原生 Windows x86-64 支持与 GitHub Actions 多平台发布流水线（`#335`）**：Mia 现已支持 64 位 Windows（`x86_64-pc-windows-msvc`），具备原生 GPUI Direct3D 11 渲染窗口、基于 Win32 ConPTY 的嵌入式终端、Windows 凭据管理器（Credential Manager）密钥存储、认证本地回环 IPC、Chromium CDP 浏览器桥接与登录自启；推送 `v*` 标签时由 GitHub Actions 并行构建并自动发布 Linux 便携包（`.tar.gz`）、Debian/Ubuntu 安装包（`.deb`）、Arch Linux 安装包（`.pkg.tar.zst`）、Windows 64 位压缩包（`.zip`）与 `SHA256SUMS`。
-- **项目点击直达预选「起始页」与项目会话归档 / 删除（`PR #321`）**：点击左侧项目或项目行内新建会话按钮会直接打开已预选该项目的起始页（`Start`）；项目下的会话支持归档、取消归档（收纳于默认折叠的 `已归档 (N)` 分组，保留完整对话记录并移出活跃列表、群聊流与 `@` 提及）以及永久删除。
-- **核心工作台与界面架构深化（`PR #329`–`#334`）**：深化 `Workbench` 项目会话、`TemplateSettings` 职责编配与自动生成 `Bot` 回收，移除遗留直连 `Provider` 栈，统一 `Agents` 模型目录规范化与自定义网关上下文窗口回退，共享 `Workflow` 脚本类型与进程内 JSON Schema 兼容转换，并将 `ProjectRoom` 纯内存投影与 `Desk`（`PlaceState`、`SideCustody`）状态边界独立成型。
+- **多模式隔离项目会话与多线并发 Bot（`PR #346`、`#352`、`#354`）**：项目下支持并行开启多条彼此隔离的任务会话并自动生成专属职责 bot，同一 bot 可通过五处入口（窗格菜单、侧栏右键菜单、侧栏 bot 横幅、bot 档案页与 `Ctrl+K`）发起「与 `<bot>` 新建会话」的多线并发工作；输入区（Composer）支持按会话选择工作模式并显示阵型徽章，任务（Missions）、待办项（Items）、改动视图（Changes）、内部邮件与仓库合并锁全面按会话隔离；项目空间（Project Room）在存在多条活跃会话或任务时提供「活跃线程」筛选条（支持聚焦、分屏打开与按线程发言/停止）及旁观者去重。
+- **独立分层与向量化记忆系统（`PR #347`、`#353`、`#354`）**：记忆子系统独立为 `crates/memory` 与独立 SQLite WAL 数据库（`memory/memory.db`），完整建模五层作用域（全局 / 岗位角色 / 项目 / Bot / 会话）× 短期/长期 × 语义/规程/情景记忆；内置离线 384 维双语混合检索（SQLite FTS5 BM25 + 稠密余弦 RRF 融合）、5 层防污染守卫、SHA-256 去重与槽位原子覆盖，提供非阻塞每轮 `<recalled-memory>` 自动召回与 4 个 MCP 记忆工具；侧栏 `Files` 面板支持实时混合搜索、短期记忆晋升与置顶、定位跳转及跨窗格同步，`Settings` 支持管理全局与通用岗位记忆。
+- **实机 GUI 打磨与非遮挡拒绝提示（`PR #355`、`#356`）**：完善记忆搜索命中短期/全局条目时的自动展开与跳转、合并并发列表刷新并保护进行中的搜索、提升纯向量中文召回门槛、去重项目空间中同一 bot 的多线旁观者条目（`PR #355`），并将拒绝提示条固定在底部非遮挡区域（`PR #356`）。
 
 ## 安装
 
@@ -46,9 +46,9 @@ Arch 上还需要适合你显卡的 Vulkan 驱动：`vulkan-radeon`、`vulkan-in
 
 ## What's new in @VERSION@
 
-- **Native Windows x86-64 support and GitHub Actions multi-platform release pipeline (`#335`)**: Mia now runs natively on 64-bit Windows (`x86_64-pc-windows-msvc`) with Direct3D 11 GPUI rendering, Win32 ConPTY embedded terminals, Windows Credential Manager secret storage, authenticated loopback local IPC, Chromium CDP browser bridging, and Startup login autostart. Pushing `v*` tags builds and publishes the Linux self-installing archive (`.tar.gz`), Debian/Ubuntu package (`.deb`), Arch Linux package (`.pkg.tar.zst`), Windows 64-bit archive (`.zip`), and `SHA256SUMS` automatically on GitHub Actions.
-- **Preselected Start page on project click and project session archive / delete (`PR #321`)**: clicking a trusted project or its inline new-session button in the Side column opens `Start` preselected to that project, and project sessions can now be archived into a collapsed `Archived (N)` group (keeping their transcript while leaving active lists, Room feeds, `@`-mentions, and Presence), unarchived, or permanently deleted.
-- **Post-`0.0.5` architecture deepening (`PR #329`–`#334`)**: deepened `Workbench` project sessions, `TemplateSettings` duty staffing, and automatic `Bot` reclamation; retired the vestigial direct-`Provider` stack; unified `Agents` model catalog normalization and gateway context-window fallback; shared `Workflow` script types and in-process JSON Schema coercion; and extracted pure in-process `ProjectRoom` projection alongside `Desk` `PlaceState` and `SideCustody` seams.
+- **Isolated multi-mode project sessions & multi-line concurrent bots (`PR #346`, `#352`, `#354`)**: projects now launch isolated parallel task sessions with auto-spawned specialist bots and five `New session with <bot>` entry points (pane menu, column context menu, side bot banner, bot profile, and `Ctrl+K`); Composer exposes per-session work-mode selection with user-bubble formation pills; missions, items, changes, mail, and the repository merge lock are scoped per session; and Project Room adds an Active threads strip (filter, split beside, and thread-scoped Say/Stop) with spectator deduplication.
+- **Dedicated tiered & vectorized memory system (`PR #347`, `#353`, `#354`)**: extracted memory into `crates/memory` backed by an isolated SQLite WAL database (`memory/memory.db`) across five scopes (Global, Role/Position, Project, Bot, and Session) × Short-term/Long-term × Semantic/Procedural/Episodic tiers, with offline 384-d bilingual hybrid FTS5 + dense cosine RRF search, 5-layer anti-poisoning guards, SHA-256 deduplication, atomic slot supersession, non-blocking per-turn `<recalled-memory>` recall, and four MCP memory tools; the `Files` panel adds live hybrid search, promotion, pinning, jump navigation, and cross-pane sync alongside Global and Role memory editors in `Settings`.
+- **Live GUI polish & non-overlapping refusal notice (`PR #355`, `#356`)**: refined memory search jumps into short-term and Global views, coalesced in-flight memory list refreshes without canceling searches, tightened the vector-only CJK cosine floor, deduplicated multi-line bot spectators in Project Room (`PR #355`), and docked the refusal notice in a non-overlapping lower-edge slot (`PR #356`).
 
 ## Install
 
