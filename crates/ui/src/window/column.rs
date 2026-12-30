@@ -89,12 +89,14 @@ impl Column {
             state,
             cx,
         )
+        .occlude()
         .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_column));
         let desk = self.desk.clone();
         let name = base::Button::new("back-to-sessions")
             .accessibility_label(l.back_to_sessions())
             .on_click(move |_, _, cx| desk.update(cx, Desk::show_panes))
             .keyboard_ring(cx)
+            .occlude()
             .gap(pt(9.))
             .child(mark(pt(20.)))
             .child(spoken("Mia").title());
@@ -114,9 +116,11 @@ impl Column {
     fn back(&self, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
         let desk = self.desk.clone();
-        let back = icon_button("back", Icon::Back, l.leave_settings()).on_click(move |_, _, cx| {
-            desk.update(cx, |desk, cx| desk.go_or_leave(Page::Settings, cx));
-        });
+        let back = icon_button("back", Icon::Back, l.leave_settings())
+            .occlude()
+            .on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.go_or_leave(Page::Settings, cx));
+            });
         let head = div()
             .h_flex()
             .size_full()

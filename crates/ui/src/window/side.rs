@@ -49,7 +49,9 @@ impl Side {
                     state,
                     cx,
                 );
-                let close = close.on_click(move |_, _, cx| desk.update(cx, Desk::toggle_side));
+                let close = close
+                    .occlude()
+                    .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_side));
                 div().pr(pt(8.)).child(close).into_any_element()
             }
             false => window_buttons(&self.desk).into_any_element(),

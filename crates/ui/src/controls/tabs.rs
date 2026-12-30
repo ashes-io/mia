@@ -47,7 +47,9 @@ pub fn panel_tabs(
     let p = cx.palette();
     let names = names.into_iter().map(|name| {
         let look = move |tab: base::Tab, selected| {
-            let tab = (tab.min_w_0().h(height::SMALL).px(pt(5.))).rounded(radius::CONTROL);
+            let tab = (tab.min_w_0().h(height::SMALL).px(pt(5.)))
+                .rounded(radius::CONTROL)
+                .occlude();
             match selected {
                 true => tab.bg(p.quiet),
                 false => tab.hover(|tab| tab.bg(p.hover)),

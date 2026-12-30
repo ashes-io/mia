@@ -279,3 +279,58 @@ async fn connect_errors_and_remote_lost_warning_localize_across_languages(cx: &m
     assert!(ja.contains("別のコンピューターは"), "{ja}");
     assert!(!ja.contains("runs Mia"), "{ja}");
 }
+
+#[gpui_kit::test]
+async fn fresh_empty_remote_leaves_settings_and_pages_via_back_and_escape(cx: &mut TestAppContext) {
+    let studio = remote(601, "studio.example", "198.51.100.10:7443");
+    let backstage = Backstage::default();
+    backstage.saved_remotes.borrow_mut().push(studio.clone());
+    backstage.remote_line.replace(Some(studio));
+    let mut workbench = Workbench::default();
+    workbench.projects.push(mia_domain::Project {
+        id: sample::id(1),
+        name: "fresh-repo".into(),
+        path: "/srv/fresh-repo".into(),
+        trusted: true,
+        lasting_logins: false,
+        leftovers: Vec::new(),
+    });
+    let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+    assert!(user.sees("What is to be done"));
+
+    // Leaving Settings by clicking Back returns to Start on an empty remote.
+    user.press("ctrl-,");
+    assert!(user.sees("Leave the settings"));
+    user.click("Leave the settings");
+    assert!(user.sees("What is to be done"));
+    assert!(!user.sees("Leave the settings"));
+
+    // Leaving Settings with Escape also returns to Start on an empty remote.
+    user.press("ctrl-,");
+    assert!(user.sees("Leave the settings"));
+    user.press("escape");
+    assert!(user.sees("What is to be done"));
+    assert!(!user.sees("Leave the settings"));
+
+    // With the side column folded on an empty remote, non-Start pages offer Back to the sessions
+    // and accept Escape to return to Start.
+    user.press("ctrl-b");
+    user.open("Overview");
+    assert!(user.sees("Back to the sessions"));
+    user.click("Back to the sessions");
+    assert!(user.sees("What is to be done"));
+
+    user.open("Projects");
+    assert!(user.sees("Back to the sessions"));
+    user.press("escape");
+    assert!(user.sees("What is to be done"));
+
+    // On Start itself when there are no bots or sessions yet, Back to the sessions stays hidden
+    // and Escape keeps Start open.
+    user.press("ctrl-b");
+    user.click_in("column", "fresh-repo");
+    user.press("ctrl-b");
+    assert!(!user.sees("Back to the sessions"));
+    user.press("escape");
+    assert!(user.sees("What is to be done"));
+}

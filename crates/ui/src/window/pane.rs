@@ -335,7 +335,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
                 )
         });
     let has_panels = !state.offered_panels().is_empty();
-    let buttons = div().h_flex().flex_none().gap(pt(2.));
+    let buttons = div().h_flex().flex_none().gap(pt(2.)).occlude();
     let buttons = if panes.is_alone() {
         let side = has_panels.then(side);
         buttons
@@ -463,6 +463,7 @@ fn room_actions(
             .h_flex()
             .flex_none()
             .gap(pt(4.))
+            .occlude()
             .children(changes)
             .child(templates),
     )
@@ -716,7 +717,7 @@ fn modes(
                 .into_any_element()
         }
     };
-    let modes = div().id("switch").flex_none().child(control);
+    let modes = div().id("switch").flex_none().occlude().child(control);
     let state = desk.read(cx);
     let agents = state.agents().read(cx);
     match l.cannot_switch(session, agents.profile(&session.agent.agent)) {

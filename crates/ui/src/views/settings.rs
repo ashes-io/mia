@@ -204,7 +204,11 @@ impl Settings {
         let search = text_field(&self.search, name, cx)
             .prefix(icon)
             .cleanable(true);
-        div().flex_none().w(pt(SEARCH_WIDTH)).child(search)
+        div()
+            .flex_none()
+            .w(pt(SEARCH_WIDTH))
+            .occlude()
+            .child(search)
     }
 }
 
@@ -297,11 +301,14 @@ fn parts_in_a_row(desk: &Entity<Desk>, scroll: &ScrollHandle, cx: &App) -> impl 
     }
     let parts = base::Tabs::new("settings")
         .h_flex()
+        .min_w_0()
+        .max_w_full()
         .gap(pt(4.))
         .track_scroll(scroll)
         .overflow_x_scroll()
+        .occlude()
         .children(all().map(|part| part.tab(desk, cx).h(height::CONTROL)));
-    div().flex_1().min_w_0().px(pt(12.)).child(parts)
+    div().h_flex().flex_1().min_w_0().px(pt(12.)).child(parts)
 }
 
 /// Nobody reads on after so many. Another letter helps more.
