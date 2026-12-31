@@ -8,7 +8,8 @@ use std::{
 };
 
 use mia_domain::{
-    ChangeKind, ChangedFile, Changes, CommitId, Content, FileKind, Snapshot, Worktree,
+    ChangeKind, ChangedFile, Changes, CommitId, Content, FileKind, Snapshot, TrustedFolder,
+    Worktree,
 };
 use tempfile::TempDir;
 
@@ -22,7 +23,11 @@ use crate::{
 /// The largest file whose lines are compared, in bytes.
 const LARGE: u64 = 8 * 1024 * 1024;
 
-/// One look at a worktree. It keeps what is needed to compare the files, and does not change when
+/// How much of the new files in the user's own folder is copied to be compared, in bytes. There
+/// can be anything, for example a dump or what a package manager has fetched.
+const ROOM: u64 = 8 * LARGE;
+
+/// One look at a checkout. It keeps what is needed to compare the files, and does not change when
 /// the worker goes on.
 #[derive(Clone, Debug)]
 pub struct Look {
@@ -30,7 +35,7 @@ pub struct Look {
     pub(crate) contents: Contents,
 }
 
-/// Where the content of a worktree's files can be read.
+/// Where the content of a checkout's files can be read.
 #[derive(Clone, Debug)]
 pub(crate) struct Contents {
     pub repository: PathBuf,
@@ -46,7 +51,7 @@ impl Deref for Look {
     }
 }
 
-/// A copy of a worktree's index, with room for the content of files that are not committed. So
+/// A copy of a checkout's index, with room for the content of files that are not committed. So
 /// nothing is written to the user's repository only because someone looks.
 #[derive(Debug)]
 struct Aside(TempDir);
@@ -57,20 +62,69 @@ impl Git {
     /// Runs the filters that the user's or the project's configuration sets up for files, such
     /// as Git LFS, but no hooks and no other programs that a repository can name.
     pub fn changes(&self, worktree: &Worktree) -> Result<Look, Error> {
-        let status = self.status(Place::Worktree(worktree))?;
+        let place = Place::Worktree(worktree);
+        let status = self.status(place)?;
         let (snapshot, contents) = self.snapshot(worktree, &status)?;
         let base = match &status.head {
             Some(head) => self.shared_commit(worktree, head)?,
             None => worktree.start.clone(),
         };
         let changes = Arc::new(Changes {
-            files: self.changed_files(worktree, &base, &snapshot, &contents)?,
+            files: self.changed_files(place, &base.0, &snapshot, &contents)?,
             snapshot,
-            base,
+            base: Some(base),
             uncommitted: status.uncommitted,
             repositories: status.repositories,
         });
         Ok(Look { changes, contents })
+    }
+
+    /// Finds out what is not committed in the checkout that a project's own folder is in, no
+    /// matter who has changed it, and which branch that is. Runs the same as
+    /// [`changes`](Self::changes).
+    pub fn uncommitted(&self, project: &TrustedFolder) -> Result<(Look, Option<String>), Error> {
+        let repository = self.repository(project.path())?;
+        let ask = |what: &str| {
+            let call = self.call(Place::Folder(project.path()), "rev-parse");
+            let path = call.args(["--path-format=absolute", what]).output()?;
+            Ok::<_, Error>(path_from(line(&path)))
+        };
+        let (folder, private) = (ask("--show-toplevel")?, ask("--git-dir")?);
+        let place = Place::Folder(&folder);
+        let mut status = self.status(place)?;
+        let large = status.leave_large(&folder, LARGE, ROOM);
+        let (snapshot, contents) = self.record(place, &repository.path, &status, || {
+            Aside::new(tempfile::tempdir()?, &private, &repository.path)
+        })?;
+        let base = match &status.head {
+            Some(head) => head.0.clone(),
+            None => {
+                let nothing = contents.see(self.call(place, "mktree")).input("");
+                commit_id(&nothing.output()?).0
+            }
+        };
+        let mut files = self.changed_files(place, &base, &snapshot, &contents)?;
+        files.extend(large.into_iter().map(|(path, size)| ChangedFile {
+            path,
+            kind: ChangeKind::Created,
+            file: FileKind::File,
+            was: None,
+            content: Content::TooLarge {
+                before: 0,
+                after: size,
+            },
+            before: None,
+            after: None,
+        }));
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        let changes = Arc::new(Changes {
+            files,
+            snapshot,
+            base: status.head,
+            uncommitted: status.uncommitted,
+            repositories: status.repositories,
+        });
+        Ok((Look { changes, contents }, repository.branch))
     }
 
     /// The last commit that `head` has in common with its target or with where it started.
@@ -91,16 +145,33 @@ impl Git {
         worktree: &Worktree,
         status: &Status,
     ) -> Result<(Snapshot, Contents), Error> {
-        let mut contents = Contents::of(&worktree.repository);
+        let repository = &worktree.repository;
+        self.record(Place::Worktree(worktree), repository, status, || {
+            // Here it goes away with the worktree, even if mia crashes.
+            let private = private_dir(worktree);
+            let mut folder = tempfile::Builder::new();
+            let folder = folder.prefix("mia-").tempdir_in(&private)?;
+            Aside::new(folder, &private, repository)
+        })
+    }
+
+    fn record(
+        &self,
+        place: Place,
+        repository: &Path,
+        status: &Status,
+        aside: impl FnOnce() -> io::Result<Aside>,
+    ) -> Result<(Snapshot, Contents), Error> {
+        let mut contents = Contents::of(repository);
         let tree = match &status.head {
             Some(head) if status.uncommitted.is_empty() => {
-                let call = self.call(Place::Repository(&worktree.repository), "rev-parse");
+                let call = self.call(Place::Repository(repository), "rev-parse");
                 call.arg("--verify").arg(format!("{head}^{{tree}}"))
             }
             _ => {
-                contents.aside = Some(Arc::new(Aside::new(worktree)?));
-                self.stage(worktree, status, |call| contents.see(call))?;
-                contents.see(self.call(Place::Worktree(worktree), "write-tree"))
+                contents.aside = Some(Arc::new(aside()?));
+                self.stage(place, status, |call| contents.see(call))?;
+                contents.see(self.call(place, "write-tree"))
             }
         };
         let snapshot = Snapshot {
@@ -112,12 +183,12 @@ impl Git {
 
     fn changed_files(
         &self,
-        worktree: &Worktree,
-        base: &CommitId,
+        place: Place,
+        base: &str,
         snapshot: &Snapshot,
         contents: &Contents,
     ) -> Result<Vec<ChangedFile>, Error> {
-        let call = self.call(Place::Worktree(worktree), "diff-tree").args([
+        let call = self.call(place, "diff-tree").args([
             "-r",
             "-z",
             "--raw",
@@ -131,7 +202,7 @@ impl Git {
         ]);
         let output = contents
             .see(without_large_files(call))
-            .args([&base.0, &snapshot.tree])
+            .args([base, &snapshot.tree])
             .output()?;
         let mut files = parse(&output).ok_or_else(unreadable)?;
         self.measure(contents, &mut files)?;
@@ -210,16 +281,12 @@ pub(crate) fn without_large_files(call: Call) -> Call {
 impl Aside {
     // shortcut: holds a copy of every uncommitted file, however large. If that hurts, have git
     // only name the largest instead of storing them.
-    fn new(worktree: &Worktree) -> io::Result<Self> {
-        // Here it goes away with the worktree, even if mia crashes.
-        let private = private_dir(worktree);
-        let folder = tempfile::Builder::new()
-            .prefix("mia-")
-            .tempdir_in(&private)?;
+    /// `private` is where git keeps what belongs to the checkout alone.
+    fn new(folder: TempDir, private: &Path, repository: &Path) -> io::Result<Self> {
         copy_index(&private.join("index"), &folder.path().join("index"))?;
         let info = folder.path().join("objects/info");
         fs::create_dir_all(&info)?;
-        let objects = worktree.repository.join("objects");
+        let objects = repository.join("objects");
         let objects = [objects.as_os_str().as_encoded_bytes(), b"\n"].concat();
         fs::write(info.join("alternates"), objects)?;
         Ok(Self(folder))

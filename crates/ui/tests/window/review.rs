@@ -2,7 +2,10 @@
 
 use std::{collections::HashMap, fs, path::PathBuf, sync::Arc};
 
-use gpui_kit::{Role as Part, TestAppContext, test::TestQueryExt as _};
+use gpui_kit::{
+    Role as Part, TestAppContext,
+    test::{TestQueryExt as _, TestWindowExt as _},
+};
 use mia_domain::*;
 use mia_git::Git;
 use mia_ui::*;
@@ -36,7 +39,7 @@ pub async fn open(cx: &mut TestAppContext) -> Open<'_> {
     }
 }
 
-/// The window with this session on the stage. If it has a worktree, it has changed this in it.
+/// The window with this session on the stage, and with what it and the worker have changed.
 pub async fn opened<'a>(
     session: u128,
     notes: Value,
@@ -44,7 +47,18 @@ pub async fn opened<'a>(
     compare: impl Fn(&ChangedFile) -> std::result::Result<String, Refused> + 'static,
     cx: &'a mut TestAppContext,
 ) -> User<'a> {
-    let mut workbench = sample::workbench(Language::EN);
+    let workbench = sample::workbench(Language::EN);
+    opened_in(workbench, session, notes, review, compare, cx).await
+}
+
+async fn opened_in<'a>(
+    mut workbench: Workbench,
+    session: u128,
+    notes: Value,
+    review: Review,
+    compare: impl Fn(&ChangedFile) -> std::result::Result<String, Refused> + 'static,
+    cx: &'a mut TestAppContext,
+) -> User<'a> {
     let mut sessions = workbench.sessions.iter_mut();
     let worker = sessions.find(|it| it.id == id(WORKER)).unwrap();
     sample::changes::leave(worker, review.changes.extent());
@@ -56,7 +70,9 @@ pub async fn opened<'a>(
     workbench.settings.insert("reviews".into(), notes);
     let backstage = Backstage::default();
     backstage.compares(compare);
-    backstage.has_changed(id(WORKER), Ok(review));
+    for session in [WORKER, session] {
+        backstage.has_changed(id(session), Ok(review.clone()));
+    }
     let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
     user.resize(1400., 1200.);
     user
@@ -261,6 +277,9 @@ async fn what_mia_cannot_tell_is_said(cx: &mut TestAppContext) {
     assert!(user.sees("You have not trusted the project"));
     say(&mut user, Hurdle::Gone);
     assert!(user.sees("No changes"));
+    say(&mut user, Hurdle::NoRepository);
+    assert!(user.sees("Changes need Git"));
+    assert!(!user.sees("The changes cannot be shown"));
 }
 
 #[gpui_kit::test]
@@ -272,6 +291,67 @@ async fn the_home_of_a_bot_leads_to_the_changes_of_its_workers(cx: &mut TestAppC
     assert!(user.sees("Changes of workers"));
     let worker = "Fix the stream decoder, shop-web  ·  Done  ·  Changes wait for you, 12 min";
     user.click_in("workers", worker);
+    assert_eq!(user.selected(), "lib.rs, 14 added, 5 removed");
+}
+
+/// What is not committed in the project's own folder, and its lines.
+fn in_place() -> (
+    Review,
+    impl Fn(&ChangedFile) -> std::result::Result<String, Refused>,
+) {
+    let (review, lines) = sample::changes::review(Language::EN);
+    let review = Review {
+        standing: Standing::InPlace {
+            branch: Some("main".into()),
+        },
+        ..review
+    };
+    (review, move |file: &ChangedFile| {
+        Ok(lines[&file.path].clone())
+    })
+}
+
+#[gpui_kit::test]
+async fn a_session_in_the_project_gets_comments_on_what_is_not_committed(cx: &mut TestAppContext) {
+    let direct = 20;
+    let (review, compare) = in_place();
+    let mut user = opened(direct, json!({}), review, compare, cx).await;
+    assert!(user.sees("7 files  ·  +39 −9"));
+    assert!(user.sees("Everything not committed yet in shop-web  ·  main"));
+    // It is the user's folder: nobody merges or discards anything there.
+    assert!(user.see(|window| window.try_find("landing")).is_none());
+
+    user.click("README.md, 1 added, 1 removed");
+    user.press("enter f7 c");
+    user.type_in("Not needed.");
+    user.press("enter");
+    user.click("Send 1 comment to Claude Code");
+    let asked = user.asked();
+    let [Command::Session(SessionCommand::Say { session, words, .. })] = &asked[..] else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(*session, id(direct));
+    assert!(words.text.ends_with("\n\nNot needed."), "{words:?}");
+    assert!(!user.sees("Not needed."));
+}
+
+#[gpui_kit::test]
+async fn a_bot_in_a_project_shows_its_workers_and_what_is_not_committed(cx: &mut TestAppContext) {
+    let mut workbench = sample::workbench(Language::EN);
+    sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Idle(None));
+    let home = workbench.sessions.last().unwrap().id;
+    let worker = workbench.sessions.iter_mut();
+    let worker = worker.into_iter().find(|it| it.id == id(WORKER)).unwrap();
+    worker.role = Role::Worker {
+        space: Space::in_project(id(sample::CELIA), id(1)),
+        item: None,
+        parent: Some(home),
+    };
+    let (review, compare) = in_place();
+    let home = 1000 + 10 * sample::CELIA + 1;
+    let mut user = opened_in(workbench, home, json!({}), review, compare, cx).await;
+    assert!(user.sees("Changes of workers"));
+    assert!(user.sees("Everything not committed yet in shop-web  ·  main"));
     assert_eq!(user.selected(), "lib.rs, 14 added, 5 removed");
 }
 

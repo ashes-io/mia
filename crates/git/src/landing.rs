@@ -41,7 +41,7 @@ impl Git {
         if status.head != seen.head {
             return Err(Error::Changed);
         }
-        self.stage(worktree, &status, |call| call)?;
+        self.stage(place, &status, |call| call)?;
         let staged = self.call(place, "write-tree").output()?;
         if line(&staged) != seen.tree.as_bytes() {
             return Err(Error::Changed);

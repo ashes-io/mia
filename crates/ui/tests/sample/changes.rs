@@ -199,7 +199,7 @@ pub fn review(l: Language) -> (Review, HashMap<PathBuf, String>) {
             head: Some(CommitId("2".into())),
             tree: "3".into(),
         },
-        base: CommitId("1".into()),
+        base: Some(CommitId("1".into())),
         files: files.collect(),
         uncommitted: Vec::new(),
         repositories: Vec::new(),

@@ -105,7 +105,7 @@ fn a_patch_and_the_messages_say_in_words_what_has_changed() {
     let patch = git.patch(&look, &commit, &paths(["*"])).unwrap();
     assert!(patch.ends_with("@@ -1 +1 @@\n-one\n+two\n"), "{patch}");
     let all = [look.files[0].path.clone(), look.files[1].path.clone()];
-    let patch = git.patch(&look, &look.base, &all).unwrap();
+    let patch = git.patch(&look, &worktree.start, &all).unwrap();
     assert!(
         patch.contains("+two\n") && patch.contains("+new\n"),
         "{patch}"
@@ -115,7 +115,7 @@ fn a_patch_and_the_messages_say_in_words_what_has_changed() {
     let messages = |without| git.messages(&worktree, &commit, without).unwrap();
     assert_eq!(messages(None).trim(), "Add a star\n\nIt shines.\n\nBegin");
     assert_eq!(
-        messages(Some(&look.base)).trim(),
+        messages(Some(&worktree.start)).trim(),
         "Add a star\n\nIt shines."
     );
 }

@@ -7,13 +7,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ChangeKind, CommitId, PullRequest, Worktree, any_path};
 
-/// All that a worker did, committed or not, as it was at one moment.
+/// All that a worker did, committed or not, or what is not committed in the project's own folder, as
+/// it was at one moment.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Changes {
     pub snapshot: Snapshot,
     /// What the files are compared with: the last commit that the work shares with its target,
-    /// so that what others did in the meantime is no part of it.
-    pub base: CommitId,
+    /// so that what others did in the meantime is no part of it. In the project's own folder it is
+    /// the one that is checked out, and `None` before the first.
+    pub base: Option<CommitId>,
     pub files: Vec<ChangedFile>,
     /// Those files, and others, whose last changes are in no commit yet.
     #[serde(with = "any_path::list")]
@@ -88,6 +90,9 @@ pub enum Standing {
     Conflicts(#[serde(with = "any_path::list")] Vec<PathBuf>),
     /// There is no branch to merge into: the project was on none, or it no longer exists.
     NoTarget,
+    /// They are in the project's own folder already and only not committed. What becomes of them is
+    /// up to the user. `None` if no branch is checked out there.
+    InPlace { branch: Option<String> },
 }
 
 /// Changes as they are shown to the user.
@@ -337,7 +342,7 @@ mod tests {
         let (before, after) = (3, 5);
         let changes = Changes {
             snapshot: Snapshot::default(),
-            base: CommitId("1".into()),
+            base: Some(CommitId("1".into())),
             files: vec![
                 text(3, 1),
                 text(2, 0),

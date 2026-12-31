@@ -141,7 +141,10 @@ fn a_key_is_echoed_in_a_window_about_as_fast_as_in_the_service() {
         times.sort();
         times[times.len() / 2]
     };
-    let (there, here) = (median(&over_the_link), median(&here));
+    let there = median(&over_the_link);
+    // The window can have shown the last letter first.
+    ends_with(&here, "readyabcdefghijklmnopqrstu");
+    let here = median(&here);
     println!("{here:?} without the link, {there:?} with it");
     assert!(there < here * 3 + Duration::from_millis(10));
 }
