@@ -244,7 +244,7 @@ fn hand_in(gate: &mut Gate, tree: &str, faults: Option<&[Fault]>, minutes: i64) 
         gate.ask(judge, duty).unwrap();
         if let Some(faults) = faults {
             let judgement = Judgement {
-                checked: "npm test, two coupons in one cart".into(),
+                checked: "`npm test`, two coupons in one cart".into(),
                 faults: faults.to_vec(),
                 requirements: Vec::new(),
                 at: ago(minutes),

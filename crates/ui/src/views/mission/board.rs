@@ -17,7 +17,7 @@ use mia_domain::{
 };
 
 use super::{
-    gate::{FaultTarget, fault_line, fault_line_with_target},
+    gate::{FaultTarget, fault_line},
     members::opens,
 };
 use crate::{
@@ -27,7 +27,7 @@ use crate::{
     choice, circle,
     conversation::{
         Bar, Prose, ProseBook, SPEAKS, board_mention_candidates, board_mentions, bubble,
-        composer_targets, pictured, speaker, with_links_and_mentions,
+        composer_targets, pictured, speaker, with_links_and_mentions, written,
     },
     icon_button, main_icon_button, portrait, pt, radius, sign, small_button, spoken, tag,
     team::duty_tag,
@@ -618,15 +618,20 @@ impl BoardView {
                     mission: mission.clone(),
                     worker_with_worktree,
                 };
-                let faults = said.faults.iter().map(|it| {
-                    let _ = fault_line;
-                    fault_line_with_target(it, with_sign, Some(target.clone()), cx)
+                let id = |part: String| {
+                    ElementId::NamedChild(
+                        ElementId::from(message.id.0 as usize).into(),
+                        part.into(),
+                    )
+                };
+                let faults = said.faults.iter().enumerate().map(|(which, it)| {
+                    fault_line(id(format!("fault-{which}")), it, with_sign, &target, cx)
                 });
                 let checked = (!said.checked.trim().is_empty()).then(|| {
                     div()
                         .detail()
                         .text_color(p.soft)
-                        .child(spoken(said.checked.clone()))
+                        .child(written(id("checked".into()), said.checked.clone()))
                 });
                 div()
                     .v_flex()

@@ -132,7 +132,7 @@ impl Language {
 
     /// How long it takes until something happens. Never less than it really takes.
     pub fn left(self, time: SignedDuration) -> String {
-        let minutes = (time.as_secs() + 59) / 60;
+        let minutes = ((time.as_secs() + 59) / 60).max(1);
         match minutes {
             ..120 => self.minutes(minutes),
             _ => self.hours((minutes + 59) / 60),
@@ -221,6 +221,7 @@ mod tests {
     #[test]
     fn nobody_comes_back_too_early() {
         for (seconds, english, chinese) in [
+            (0, "1 min", "1 分"),
             (1, "1 min", "1 分"),
             (60, "1 min", "1 分"),
             (61, "2 min", "2 分"),

@@ -201,6 +201,17 @@ impl Session {
         }
     }
 
+    /// When something last happened here, in the eyes of the user. A program that comes and goes
+    /// between two turns, such as with mia itself, is nothing of the kind.
+    pub fn stirred(&self) -> Timestamp {
+        match self.state {
+            SessionState::Starting
+            | SessionState::Idle(None)
+            | SessionState::Stopped { interrupted: false } => self.finished.unwrap_or(self.since),
+            _ => self.since,
+        }
+    }
+
     /// Comes into a state that mia knows of by itself, such as starting.
     pub fn enter(&mut self, state: SessionState, now: Timestamp) {
         if self.state != state {
@@ -644,6 +655,29 @@ mod tests {
             session.hear(signal.clone(), at(minute));
             assert_eq!(session.finished, finished, "{signal:?}");
         }
+    }
+
+    #[test]
+    fn a_program_that_comes_and_goes_is_nothing_that_has_happened() {
+        let at = |minute: i64| Timestamp::from_second(60 * minute).unwrap();
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
+        };
+        let mut session = Session::new(Uuid::from_u128(1).into(), Role::Direct, agent, at(0));
+        session.hear(Signal::Working, at(1));
+        assert_eq!(session.stirred(), at(1));
+        session.hear(Signal::Ended(Outcome::Completed), at(2));
+        session.hear(Signal::Exited, at(3));
+        assert_eq!(session.stirred(), at(2));
+        session.enter(SessionState::Starting, at(4));
+        assert_eq!(session.stirred(), at(2));
+        session.hear(Signal::Ready, at(5));
+        assert_eq!(session.stirred(), at(2));
+        session.hear(Signal::Working, at(6));
+        assert_eq!(session.stirred(), at(6));
+        session.hear(Signal::Exited, at(7));
+        assert_eq!(session.stirred(), at(7), "that has cut it off");
     }
 
     #[test]

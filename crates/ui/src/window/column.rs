@@ -317,7 +317,7 @@ impl Column {
         let sign_on_right = (session.portrait.is_some() || session.bot().is_some())
             .then_some(stands)
             .flatten();
-        let time = l.elapsed(now.duration_since(session.since));
+        let time = l.elapsed(now.duration_since(session.stirred()));
         let how = l.progress(session, now);
         let how = match news {
             Some(_) => format!("{how}, {}", l.not_seen_yet()),
@@ -799,7 +799,7 @@ fn should_show_below_project(
         .item()
         .and_then(|item| workbench.item(item))
         .is_some_and(Item::is_closed);
-    !item_closed && now.duration_since(session.since) < STAYS
+    !item_closed && now.duration_since(session.stirred()) < STAYS
 }
 
 /// Of all rows in the column only the one that is open lies on a raised card.

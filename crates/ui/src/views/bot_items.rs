@@ -471,7 +471,7 @@ impl BotItems {
             })
             .filter(|text| !text.trim().is_empty())
             .unwrap_or_else(|| l.progress(session, state.now()));
-        let since = l.elapsed(state.now().duration_since(session.since));
+        let since = l.elapsed(state.now().duration_since(session.stirred()));
         let desk = self.desk.clone();
         Some(
             crate::Row::new(

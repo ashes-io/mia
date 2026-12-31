@@ -97,10 +97,35 @@ pub fn prose(state: &Entity<TextViewState>, flow: Flow, cx: &App) -> impl IntoEl
         .child(view)
 }
 
+/// Text in Markdown that stays as it is, such as what a judge has found.
+#[derive(IntoElement)]
+pub struct Written {
+    id: ElementId,
+    text: SharedString,
+}
+
+/// `id` tells the text from the others beside it.
+pub fn written(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Written {
+    Written {
+        id: id.into(),
+        text: text.into(),
+    }
+}
+
+impl RenderOnce for Written {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { id, text } = self;
+        let state =
+            window.use_keyed_state(id.clone(), cx, |_, cx| TextViewState::markdown(&text, cx));
+        div().id(id).child(prose(&state, Flow::Still, cx))
+    }
+}
+
 static EXTENSIONS: LazyLock<MarkdownExtensions> = LazyLock::new(|| {
     MarkdownExtensions::default()
         .raw_html(false)
         .plugin(ImagesAsLinks)
+        .plugin(NamesInCode)
 });
 
 /// Showing an image of a message would fetch it, and so tell its server that the message has
@@ -150,5 +175,25 @@ impl MarkdownPlugin for ImagesAsLinks {
             .child(div().truncate().child(name))
             .on_click(move |_, _, cx| open_link(&url, cx));
         Some(InlineElement::new(link))
+    }
+}
+
+/// `__init__` is a name and not bold text, although Markdown says so. Without its underscores a
+/// file would have the wrong name.
+struct NamesInCode;
+
+impl MarkdownPlugin for NamesInCode {
+    fn name(&self) -> &str {
+        "name"
+    }
+
+    fn parse(&self, node: &Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
+        let Node::Strong(_) = node else {
+            return None;
+        };
+        let source = cx.node_source(node)?;
+        let name = source.strip_prefix("__")?.strip_suffix("__")?;
+        let is_name = |it: char| it.is_ascii_alphanumeric() || it == '_';
+        (name.chars().all(is_name)).then(|| MarkdownNode::new("name", ()).text(source.to_owned()))
     }
 }

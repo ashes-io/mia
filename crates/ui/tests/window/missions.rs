@@ -562,6 +562,17 @@ async fn teamwork_shows_the_lead_each_milestone_and_how_the_brief_stands(cx: &mu
 }
 
 #[gpui_kit::test]
+async fn whoever_leads_first_stands_among_the_members_alone(cx: &mut TestAppContext) {
+    let mut workbench = sample::teamwork_mission(Language::EN);
+    for member in &mut workbench.missions[0].members {
+        member.takes_over = None;
+    }
+    let mut user = at_the_mission(workbench, cx).await;
+    user.resize(1400., 900.);
+    assert_eq!(beginning(&mut user, "Lead 2").len(), 1);
+}
+
+#[gpui_kit::test]
 async fn a_workflow_shows_its_phases_its_running_script_lines_and_its_log(cx: &mut TestAppContext) {
     let mut user = at_the_mission(sample::workflow_mission(Language::EN), cx).await;
     user.resize(1400., 900.);
@@ -609,7 +620,15 @@ async fn the_panel_of_a_bot_shows_its_mission_as_one_item_and_leads_there(cx: &m
         "panes": sample::panes(&[&[CELIAS_HOME]]),
         "side_open": true,
     });
-    let mut user = User::who_remembers(memory, swarm(), cx).await;
+    let mut workbench = swarm();
+    let mut sessions = workbench.sessions.iter_mut();
+    let field = sessions.find(|it| it.id == id(FIELD)).unwrap();
+    // Its work is done, and so is whoever did it.
+    field.state = SessionState::Idle(Some(Outcome::Completed));
+    if let mia_domain::Role::Worker { item, .. } = &mut field.role {
+        *item = None;
+    }
+    let mut user = User::who_remembers(memory, workbench, cx).await;
     user.resize(1400., 900.);
     let side_rows = user.see(|window| {
         window
@@ -631,6 +650,8 @@ async fn the_panel_of_a_bot_shows_its_mission_as_one_item_and_leads_there(cx: &m
             .any(|it| it.contains("Table of the coupons")),
         "sub-items belong to the mission, not to the bot's list: {side_rows:?}"
     );
+    let others = side_rows.iter().find(|it| it.starts_with("Other sessions"));
+    assert_eq!(others, None, "members belong to the mission as well");
     let goal_row = side_rows
         .into_iter()
         .find(|it| it.starts_with("Coupons at the checkout, "))

@@ -9,7 +9,9 @@ use mia_domain::{
 use super::{Scene, members::opens};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language, STRONG, Sign,
-    TextSize as _, portrait, pt, radius, sign, spoken,
+    TextSize as _,
+    conversation::written,
+    portrait, pt, radius, sign, spoken,
     window::{
         desk::{Desk, Panel},
         words::joined,
@@ -207,22 +209,23 @@ fn judgement(
     };
     let when = l.elapsed(scene.people.now.duration_since(said.at));
     let about = joined([l.round(nth), l.judged(sign_of(said)).into(), when]);
-    let judge_button = base::Button::new(ElementId::NamedChild(
+    let place = ElementId::NamedChild(
         ElementId::Uuid(judge.session.into()).into(),
         format!("judge-round-{nth}").into(),
-    ))
-    .accessibility_label(name.clone())
-    .on_click(opens(desk, judge.session, scene.mission))
-    .keyboard_ring(cx)
-    .h_flex()
-    .flex_none()
-    .gap(pt(6.))
-    .px(pt(4.))
-    .py(pt(1.))
-    .rounded(radius::CONTROL)
-    .hover(|it| it.bg(p.hover))
-    .children(one.map(|one| portrait(one.portrait, pt(16.))))
-    .child(div().flex_none().detail().font_weight(STRONG).child(name));
+    );
+    let judge_button = base::Button::new(place.clone())
+        .accessibility_label(name.clone())
+        .on_click(opens(desk, judge.session, scene.mission))
+        .keyboard_ring(cx)
+        .h_flex()
+        .flex_none()
+        .gap(pt(6.))
+        .px(pt(4.))
+        .py(pt(1.))
+        .rounded(radius::CONTROL)
+        .hover(|it| it.bg(p.hover))
+        .children(one.map(|one| portrait(one.portrait, pt(16.))))
+        .child(div().flex_none().detail().font_weight(STRONG).child(name));
     let head = div().h_flex().gap(pt(6.)).child(judge_button).child(
         div()
             .min_w_0()
@@ -236,10 +239,10 @@ fn judgement(
         mission: scene.mission.clone(),
         worker_with_worktree,
     };
-    let faults = said
-        .faults
-        .iter()
-        .map(|it| fault_line_with_target(it, true, Some(target.clone()), cx));
+    let id = |part: String| ElementId::NamedChild(place.clone().into(), part.into());
+    let faults = said.faults.iter().enumerate();
+    let faults =
+        faults.map(|(which, it)| fault_line(id(format!("fault-{which}")), it, true, &target, cx));
     div()
         .v_flex()
         .gap(pt(4.))
@@ -249,19 +252,16 @@ fn judgement(
             div()
                 .detail()
                 .text_color(p.soft)
-                .child(spoken(said.checked.clone())),
+                .child(written(id("checked".into()), said.checked.clone())),
         )
 }
 
-/// Like [`fault_line_with_target`] when no target worker is associated.
-pub(crate) fn fault_line(fault: &Fault, with_sign: bool, cx: &App) -> Div {
-    fault_line_with_target(fault, with_sign, None, cx)
-}
-
-pub(crate) fn fault_line_with_target(
+/// What is wrong, and where. A press on the place leads to the changes of whoever has written it.
+pub(crate) fn fault_line(
+    id: impl Into<ElementId>,
     fault: &Fault,
     with_sign: bool,
-    target: Option<FaultTarget>,
+    target: &FaultTarget,
     cx: &App,
 ) -> Div {
     let p = cx.palette();
@@ -271,14 +271,12 @@ pub(crate) fn fault_line_with_target(
             Some(line) => format!("{file}:{line}"),
             None => file.to_string(),
         };
-        let copied = place_text.clone();
+        let (copied, target) = (place_text.clone(), target.clone());
         base::Button::new(ElementId::Name(format!("fault-place:{place_text}").into()))
             .accessibility_label(place_text.clone())
             .on_click(move |event, window, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
-                if let Some(target) = &target
-                    && let Some(worker) = target.worker_with_worktree
-                {
+                if let Some(worker) = target.worker_with_worktree {
                     opens(&target.desk, worker, &target.mission)(event, window, cx);
                     target
                         .desk
@@ -306,7 +304,7 @@ pub(crate) fn fault_line_with_target(
         .flex()
         .gap(pt(6.))
         .children(mark)
-        .child(words.child(spoken(fault.text.clone())).children(place))
+        .child(words.child(written(id, fault.text.clone())).children(place))
 }
 
 impl Language {

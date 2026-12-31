@@ -62,19 +62,14 @@ impl Conversation {
         }
     }
 
-    /// The card of a mission that the bot has proposed or begun. Of one that was given up, or that
-    /// is no longer there, a line is left.
+    /// The card of a mission that has begun. Of one that was given up, that is no longer there, or
+    /// that waits [below everything](Self::now), a line is left.
     fn mission(&mut self, place: Place, act: &Act, cx: &mut Context<Self>) -> AnyElement {
         let (Act::Proposed(id, _) | Act::Began(id)) = *act else {
             // The others are steps.
             return div().into_any_element();
         };
-        let waiting = self.proposal.as_ref().filter(|(it, _)| *it == id);
-        let card = match waiting {
-            Some((_, card)) => Some(card.clone().into_any_element()),
-            None => begun(id, &self.desk, cx).map(IntoElement::into_any_element),
-        };
-        if let Some(card) = card {
+        if let Some(card) = begun(id, &self.desk, cx) {
             return div().py(pt(8.)).child(card).into_any_element();
         }
         let line = Acts::new(place, act, cx.language(), self.desk.read(cx).workbench());

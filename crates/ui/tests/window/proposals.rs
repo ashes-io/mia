@@ -235,6 +235,21 @@ async fn nobody_agrees_to_a_brief_that_they_do_not_see(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+async fn what_waits_for_the_user_stands_below_all_that_was_said(cx: &mut TestAppContext) {
+    let mut user = proposed(Formation::Swarm, cx).await;
+    let more = Script::since(0).after(0, says("Tell me if a day is too long."));
+    let (more, live) = (more.over().events, Live::default());
+    (user.cx).update(|cx| user.backstage.tell(id(HOME), more, live, cx));
+    let said = user.find("Tell me if a day is too long.").bounds();
+    let card = user.find("New mission").bounds();
+    assert!(said.bottom() <= card.top(), "{said:?} {card:?}");
+    // Where it was proposed, a line is left.
+    let groups = user.names(Role::Group);
+    let is_left = |it: &String| it.starts_with("Proposed a mission for");
+    assert!(groups.iter().any(is_left), "{groups:?}");
+}
+
+#[gpui_kit::test]
 async fn reading_what_is_proposed_begins_at_its_top(cx: &mut TestAppContext) {
     let mut user = proposed(Formation::Workflow, cx).await;
     user.resize(1240., 480.);

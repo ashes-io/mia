@@ -286,7 +286,7 @@ impl Work<'_> {
     pub fn since(&self) -> Timestamp {
         match self {
             Self::Item { item, .. } => item.since(),
-            Self::Session(session) => session.since,
+            Self::Session(session) => session.stirred(),
         }
     }
 }
@@ -920,7 +920,8 @@ impl Workbench {
                 if !has_its_place {
                     overview.waiting.push(Work::Session(session));
                 }
-            } else if !is_home && session.item().is_none() {
+            } else if !is_home && session.item().is_none() && self.mission_of(session.id).is_none()
+            {
                 overview.quiet.push(session);
             }
         }
@@ -954,7 +955,9 @@ impl Workbench {
         ] {
             list.sort_by_key(|work| Reverse(work.since()));
         }
-        overview.quiet.sort_by_key(|session| Reverse(session.since));
+        overview
+            .quiet
+            .sort_by_key(|session| Reverse(session.stirred()));
         overview.closed.sort_by_key(|item| Reverse(item.since()));
         overview
     }

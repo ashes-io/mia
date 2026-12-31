@@ -31,7 +31,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Act, Entry, MissionId, Passage, Session, SessionId, SessionState};
+use mia_domain::{Entry, MissionId, Passage, Session, SessionId, SessionState};
 
 pub(crate) use self::names::protected_ranges;
 pub use self::{
@@ -42,7 +42,7 @@ pub use self::{
         general_mentions, project_room_mention_candidates, project_room_mentions,
     },
     notes::rounded,
-    prose::{Flow, prose},
+    prose::{Flow, prose, written},
     said::{SPEAKS, bubble, pictured, speaker},
     texts::{Prose, ProseBook},
 };
@@ -276,10 +276,8 @@ impl Conversation {
     /// Brings what was proposed to the top once the user wants to read it.
     fn lead_to_the_proposal(&mut self, cx: &mut Context<Self>) {
         let Some((id, _)) = self.proposal else { return };
-        let is_it = |entry: &Entry| matches!(entry, Entry::Act(Act::Proposed(it, _)) if *it == id);
-        let closeup = self.closeup.read(cx);
-        let place = closeup.events().rev().find(|(_, it)| is_it(&it.entry));
-        let Some(row) = place.and_then(|(place, _)| self.rows.of(place)) else {
+        // It stands with how things stand now.
+        let Some(row) = self.rows.all().len().checked_sub(1) else {
             return;
         };
         if self.desk.update(cx, |desk, _| desk.take_sought(id)) {
@@ -383,8 +381,13 @@ impl Conversation {
         let is_running = self.state(cx).is_some_and(|it| it.state.is_running());
         let steps = &self.closeup.read(cx).live().steps;
         let card = is_running.then(|| steps_card(steps, self.tones(cx), cx));
+        // Whatever is said about it afterwards must not push it out of sight.
+        let proposal = self.proposal.as_ref().map(|(_, card)| card.clone());
         div()
             .when_some(card.flatten(), |row, card| row.py(pt(6.)).child(card))
+            .when_some(proposal, |row, card| {
+                row.child(div().py(pt(8.)).child(card))
+            })
             .into_any_element()
     }
 

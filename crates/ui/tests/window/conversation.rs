@@ -1036,6 +1036,14 @@ async fn an_image_is_a_link_and_nothing_is_fetched_for_it(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+async fn a_name_in_code_keeps_its_underscores(cx: &mut TestAppContext) {
+    let text = "Add tests/__init__.py. It is **bold** and __quite bold__.";
+    let talk = Script::since(9).after(0, says(text));
+    let mut user = looking_at(idle(), talk.over(), cx).await;
+    assert!(user.sees("Add tests/__init__.py. It is bold and quite bold."));
+}
+
+#[gpui_kit::test]
 async fn a_thought_shows_what_it_is_about_while_it_goes_on(cx: &mut TestAppContext) {
     let thinking = |text: &str| Live {
         writing: Some(Passage::Reasoning(text.into())),
