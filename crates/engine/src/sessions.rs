@@ -535,8 +535,8 @@ impl Core {
         let program = self.programs.get(&id);
         let is_free = match (&session.state, program) {
             (SessionState::Stopped { .. }, None) => true,
-            (state @ SessionState::Idle(_), Some(program)) => {
-                can_be_sent_something(program) && state.waits_until(self.now()).is_none()
+            (SessionState::Idle(_), Some(program)) => {
+                can_be_sent_something(program) && !session.is_at_limit(self.now())
             }
             _ => false,
         };
@@ -637,6 +637,19 @@ impl Core {
             at_once(Step::GiveUp)
         } else {
             at_once(Step::Nudge(Nudge::ReportMissing))
+        }
+    }
+
+    /// Whoever has work to finish for others tries again by itself when a turn has failed, so
+    /// that one hiccup does not stop everybody.
+    pub fn let_it_try_again(&mut self, id: SessionId) {
+        let now = self.now();
+        let workbench = self.ledger.workbench();
+        let has_work = workbench
+            .session(id)
+            .is_some_and(|it| it.has_open_job() || workbench.mission_led_from(it).is_some());
+        if has_work && let Some(session) = self.ledger.edit::<Session>(id) {
+            session.try_again(now);
         }
     }
 

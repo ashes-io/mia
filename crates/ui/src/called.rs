@@ -203,6 +203,7 @@ mod tests {
             spent: Default::default(),
             wish: None,
             limited_until: None,
+            setbacks: 0,
             page_requests: Default::default(),
             portrait: Some(lead.portrait),
             position: Some("Tech lead".into()),

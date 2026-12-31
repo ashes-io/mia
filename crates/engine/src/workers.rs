@@ -405,6 +405,14 @@ impl Core {
             Act::Stopped(worker) => {
                 format!("It stopped `{}`.", self.name_of(Party::Worker(*worker)))
             }
+            Act::Settled(worker, fate) => {
+                let what = match fate {
+                    Fate::Merged => "merged",
+                    _ => "discarded",
+                };
+                let worker = self.name_of(Party::Worker(*worker));
+                format!("It {what} the changes of `{worker}`.")
+            }
             Act::Proposed(_, goal) => format!("It proposed a mission for {}.", item(*goal)?),
             Act::Began(id) => format!("It began a mission for {}.", goal(*id)?),
             Act::Ended(id) => format!("It ended the mission for {}.", goal(*id)?),

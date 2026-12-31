@@ -9,6 +9,7 @@ in-seconds = in { NUMBER($seconds) } s
 
 limit-lasts-until = The limit lasts until { $clock }. The agent can go on in { $left }
 turn-has-failed = The last turn failed
+tries-again-soon = The last turn failed. It soon tries again by itself
 cannot-start = The agent cannot start
 was-cut-off = The agent was cut off in the middle of its work
 does-not-run = The agent is not running

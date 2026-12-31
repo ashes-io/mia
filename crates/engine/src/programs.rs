@@ -409,6 +409,7 @@ impl Core {
                 if has_ended {
                     self.look_after_turn(id);
                     self.hand_on(id);
+                    self.let_it_try_again(id);
                 }
             }
             Update::NativeId(name) => {

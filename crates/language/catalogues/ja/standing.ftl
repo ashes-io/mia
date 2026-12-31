@@ -5,6 +5,7 @@ attempt-of = { $last }回中{ $attempt }回目の試行
 in-seconds = { NUMBER($seconds) }秒後
 limit-lasts-until = 使用量の制限は{ $clock }までです。エージェントは{ $left }後に続けられます
 turn-has-failed = 前のターンは失敗しました
+tries-again-soon = 前回のターンは失敗しました。まもなく自動で再試行します
 cannot-start = エージェントを起動できません
 was-cut-off = エージェントの作業が中断されました
 does-not-run = エージェントは動いていません
