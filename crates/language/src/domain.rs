@@ -315,15 +315,20 @@ impl Language {
         }
     }
 
-    /// Whoever sends or gets a message.
+    /// Whoever sends or gets a message. A bot goes by its name, whatever its session is about.
     pub fn party(self, party: Party, workbench: &Workbench) -> String {
-        let name = match party {
-            Party::Bot(space) => workbench.bot(space.bot).map(|bot| self.bot(bot)),
-            Party::Session(session) | Party::Worker(session) => workbench
-                .session(session)
-                .map(|session| self.session(session, workbench)),
+        let session = match party {
+            Party::Bot(_) => None,
+            Party::Session(session) | Party::Worker(session) => workbench.session(session),
         };
-        name.unwrap_or_else(|| self.someone_who_is_gone().into())
+        let space = match (party, session.map(|it| it.role)) {
+            (Party::Bot(space), _) | (_, Some(Role::Home(space))) => Some(space),
+            _ => None,
+        };
+        let bot = space.and_then(|space| workbench.bot(space.bot));
+        bot.map(|bot| self.bot(bot))
+            .or_else(|| Some(self.session(session?, workbench)))
+            .unwrap_or_else(|| self.someone_who_is_gone().into())
     }
 
     /// The bots that take part in a chain.

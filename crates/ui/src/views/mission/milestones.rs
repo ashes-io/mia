@@ -16,8 +16,8 @@ use crate::{
 const RAIL: Rems = pt(32.);
 
 impl MissionView {
-    /// Who leads the mission right now with what the previous lead left behind, and below it the
-    /// milestones one after the other on a vertical line.
+    /// The milestones one after the other on a vertical line. Above them stands who leads now, with
+    /// what whoever led before has left behind. The first one to lead is found among the members.
     pub(super) fn milestones(&self, scene: &Scene, cx: &Context<Self>) -> Div {
         let course = scene.workbench.course(scene.mission);
         let milestones: Vec<_> = scene.workbench.milestones_of(scene.mission).collect();
@@ -36,6 +36,10 @@ impl MissionView {
             .everybody
             .lead
             .as_ref()
+            .filter(|lead| {
+                let member = scene.mission.member(lead.session.id);
+                member.is_some_and(|member| member.takes_over.is_some())
+            })
             .map(|lead| self.lead_card(lead, scene, cx));
         let lead = lead.map(|card| div().pl(RAIL).pb(pt(4.)).child(card));
         let total_nodes = milestones.len() + usize::from(has_goal_step);

@@ -114,6 +114,35 @@ async fn the_user_says_something_to_whoever_still_listens(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+async fn a_bot_goes_by_its_name_whatever_its_session_is_about(cx: &mut TestAppContext) {
+    let mut workbench = exchanges(Language::EN);
+    let iris = sample::space(IRIS);
+    let mut sessions = workbench.sessions.iter_mut();
+    let home = sessions.find(|it| it.role == mia_domain::Role::Home(iris));
+    let home = home.expect("Iris has a Home");
+    home.title = "Ship the release".into();
+    let line = Party::Session(home.id);
+    let in_it = |party| {
+        if party == Party::Bot(iris) {
+            line
+        } else {
+            party
+        }
+    };
+    let messages = workbench.messages.iter().cloned().map(|it| Message {
+        from: in_it(it.from),
+        to: in_it(it.to),
+        ..it
+    });
+    workbench.messages = messages.collect::<Vec<_>>().into();
+    let mut user = User::of(workbench, cx).await;
+    user.resize(1400., 2000.);
+    user.click("Messages");
+    assert!(user.sees("Iris to Celia, asks"));
+    assert!(user.sees("Tell Iris something…"));
+}
+
+#[gpui_kit::test]
 async fn words_that_are_not_sent_wait_in_their_conversation(cx: &mut TestAppContext) {
     let mut user = at_the_page(cx).await;
     user.click("Tell Iris something…");

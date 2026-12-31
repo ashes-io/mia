@@ -66,7 +66,7 @@ impl MissionView {
             .to_string();
         let (_, runs) = l.runs_on(&session.agent, &scene.people);
         let (_, at) = self.at(one, scene, cx);
-        let since = l.elapsed(now.duration_since(session.since));
+        let since = l.elapsed(now.duration_since(session.stirred()));
         let appointment = self.appointment_note(one, scene, cx);
         let mut spoken = vec![name, l.duty(one.duty, own).into(), runs, at.to_string()];
         if let Some(note) = appointment {
@@ -86,7 +86,7 @@ impl MissionView {
             .to_string();
         let (tile, runs) = l.runs_on(&session.agent, &scene.people);
         let (stands, at) = self.at(one, scene, cx);
-        let since = l.elapsed(now.duration_since(session.since));
+        let since = l.elapsed(now.duration_since(session.stirred()));
         let appointment = self.appointment_note(one, scene, cx);
         let mut spoken = vec![
             name.clone(),

@@ -727,7 +727,7 @@ pub fn chooser(
     sessions.sort_by_key(|session| {
         let needs_user = session.state.needs_user(now);
         let is_running = session.state.is_running();
-        (!needs_user, !is_running, Reverse(session.since))
+        (!needs_user, !is_running, Reverse(session.stirred()))
     });
     let missions: Vec<_> = workbench
         .missions

@@ -2881,6 +2881,18 @@ fn proposed(formation: Formation, mut state: State, l: Language) -> State {
         "This falls into five parts that do not wait for each other. Here is what I propose.",
         "可以拆成五个互不依赖的事项，方案如下。",
     );
+    let about_it = l.either(
+        "The five parts:\n\n\
+         - **Reader** and **writer** name their errors in `src/error.rs`.\n\
+         - **Index** and **settings** use the same names.\n\
+         - **Pages** say what went wrong in words.\n\n\
+         `tests/__init__.py` stays as it is. Tell me if anything should be different.",
+        "五个事项：\n\n\
+         - **读取端**和**写入端**在`src/error.rs`里给错误命名。\n\
+         - **索引**和**设置**使用同样的名字。\n\
+         - **页面**用文字说明哪里出错。\n\n\
+         `tests/__init__.py`保持不变。如需调整请告诉我。",
+    );
     let Ok(workbench) = &mut state.workbench else {
         return state;
     };
@@ -2899,6 +2911,7 @@ fn proposed(formation: Formation, mut state: State, l: Language) -> State {
     let talk = sample::Script::since(4)
         .after(0, sample::says(words))
         .after(1, Entry::Act(Act::Proposed(proposal.id, terms.goal)))
+        .after(1, sample::says(about_it))
         .over();
     for session in &mut workbench.sessions {
         if session.id == proposal.session {

@@ -794,7 +794,7 @@ pub fn session_that(
     Some(
         pictured(row, picture, stands, state.is_about_one_bot(), cx)
             .detail(joined(details.into_iter().flatten()))
-            .time(l.elapsed(now.duration_since(session.since)))
+            .time(l.elapsed(now.duration_since(session.stirred())))
             .selected(state.is_current(id)),
     )
 }
