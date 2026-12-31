@@ -11,9 +11,9 @@ use gpui_kit::{
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
 use super::{
-    ClosePane, DivideDown, DivideRight, FillArea, GoTo, Larger, NewSession, NextChange, NextForYou,
-    NextPart, OpenSettings, PaneBefore, PaneLongAgo, PreviousChange, PreviousPart, PushPane, Quit,
-    Search, Smaller, ToPane, ToggleColumn, ToggleSide, UsualSize, panes::Edge,
+    ClosePane, DivideDown, DivideRight, FillArea, GiveAnswer, GoTo, Larger, NewSession, NextChange,
+    NextForYou, NextPart, OpenSettings, PaneBefore, PaneLongAgo, PreviousChange, PreviousPart,
+    PushPane, Quit, Search, Smaller, ToPane, ToggleColumn, ToggleSide, UsualSize, panes::Edge,
 };
 use crate::terminal::FindText;
 
@@ -40,6 +40,12 @@ const PLACES: [&str; 9] = [
 pub fn place_chord(nth: usize) -> Option<Chord> {
     PLACES.get(nth)?.parse().ok()
 }
+
+/// Keys for the answers that a question offers. They stay as they are, because the answers carry
+/// their numbers.
+const ANSWERS: [&str; 9] = [
+    "alt-1", "alt-2", "alt-3", "alt-4", "alt-5", "alt-6", "alt-7", "alt-8", "alt-9",
+];
 
 /// Keys that go to the pane on this side, and keys that move the active pane there. Terminals and
 /// pages want them for themselves, so there each has a longer form. They stay as they are, because
@@ -293,6 +299,9 @@ pub fn init(cx: &mut App) {
     }
     let to_place = |(nth, keys)| KeyBinding::new(keys, GoTo(nth), Some(SHORT_KEYS));
     cx.bind_keys(PLACES.into_iter().enumerate().map(to_place));
+    let to_answer =
+        |(keys, nth)| KeyBinding::new(keys, GiveAnswer(nth), Some(KEYS_OUTSIDE_TERMINALS));
+    cx.bind_keys(ANSWERS.into_iter().zip(1..).map(to_answer));
     for (edge, [go, go_inside], [push, push_inside]) in TO_PANES {
         cx.bind_keys([
             KeyBinding::new(go, ToPane(edge), Some(KEYS_OUTSIDE_TERMINALS)),

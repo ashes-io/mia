@@ -186,6 +186,7 @@ impl Render for Page {
         let fixed = [
             ("Ctrl 1", l.fixed_keys_inbox()),
             (l.fixed_keys_of_bots(), l.fixed_keys_bots()),
+            (l.fixed_keys_of_answers(), l.fixed_keys_answers()),
             ("Alt ← → ↑ ↓", l.fixed_keys_to_pane()),
             ("Alt Shift ← → ↑ ↓", l.fixed_keys_push_pane()),
             ("Enter", l.fixed_keys_send()),
