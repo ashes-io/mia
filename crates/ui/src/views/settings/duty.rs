@@ -257,13 +257,3 @@ impl Render for DutyForm {
         )
     }
 }
-
-impl Language {
-    fn manner(self, manner: Manner) -> (&'static str, &'static str) {
-        match manner {
-            Manner::Changes => (self.it_changes_it(), self.what_changing_means()),
-            Manner::Judges => (self.it_judges(), self.what_judging_means()),
-            Manner::Looks => (self.it_only_looks(), self.what_looking_means()),
-        }
-    }
-}

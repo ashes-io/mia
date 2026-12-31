@@ -19,7 +19,8 @@ use gpui_kit::{
 };
 use mia_domain::{
     AgentChoice, BotTemplate, CustomDuty, Duty, MemoryCommand, MemoryFilter, MemoryId, MemoryKind,
-    MemoryRecord, MemoryScope, MemoryTier, MissionSettings, Profile, Selection, TemplateSettings,
+    MemoryRecord, MemoryScope, MemoryTier, MissionSettings, Profile, ProjectId, Selection,
+    TemplateSettings,
 };
 use uuid::Uuid;
 
@@ -35,7 +36,7 @@ use crate::{
     button, chip, form, hint, icon_button, long_choice, main_button, model_control, pictured_chip,
     pt, radius,
     setup::words_of,
-    small_button, spoken,
+    small_button, spoken, switch,
     team::duty_tag,
     text_field,
     window::{
@@ -54,6 +55,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
         TemplatesPage {
             desk,
             expanded: HashSet::new(),
+            role_scopes: HashMap::new(),
             role_memories: HashMap::new(),
             role_inputs: HashMap::new(),
             role_tasks: HashMap::new(),
@@ -72,6 +74,44 @@ pub fn open_new(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyVi
         agent: None,
         builtin: false,
     };
+    open_draft(draft, desk, window, cx)
+}
+
+pub fn open_duplicate(id: &str, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
+    let l = cx.language();
+    let settings = template_settings(desk, cx);
+    let all = effective_templates(&settings, l);
+    let Some(source) = all.iter().find(|it| it.id == id).cloned() else {
+        return open_new(desk, window, cx);
+    };
+    let base = l.duplicate_template_title(&source.position);
+    let mut position = base.clone();
+    let mut suffix = 2_u32;
+    while all
+        .iter()
+        .any(|it| it.position.eq_ignore_ascii_case(&position))
+    {
+        position = format!("{base} {suffix}");
+        suffix += 1;
+    }
+    let draft = BotTemplate {
+        id: format!("custom-{}", Uuid::now_v7()),
+        position,
+        duty: source.duty,
+        job: source.job,
+        identity: source.identity,
+        agent: source.agent,
+        builtin: false,
+    };
+    open_draft(draft, desk, window, cx)
+}
+
+fn open_draft(
+    draft: BotTemplate,
+    desk: &Entity<Desk>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let form = TemplateForm::new(draft, desk, |_, _| {}, window, cx);
     let desk = desk.clone();
     cx.new(|cx| {
@@ -110,12 +150,38 @@ pub fn open_custom(
 struct TemplatesPage {
     desk: Entity<Desk>,
     expanded: HashSet<String>,
+    role_scopes: HashMap<String, Option<ProjectId>>,
     role_memories: HashMap<String, Vec<MemoryRecord>>,
     role_inputs: HashMap<String, Entity<InputState>>,
     role_tasks: HashMap<String, Task<()>>,
 }
 
 impl TemplatesPage {
+    fn trusted_projects(&self, cx: &App) -> Vec<(ProjectId, String)> {
+        self.desk
+            .read(cx)
+            .workbench()
+            .projects
+            .iter()
+            .filter(|project| project.trusted)
+            .map(|project| (project.id, project.name.clone()))
+            .collect()
+    }
+
+    fn selected_role_project(&self, id: &str, cx: &App) -> Option<ProjectId> {
+        let project = self.role_scopes.get(id).copied().flatten()?;
+        self.trusted_projects(cx)
+            .iter()
+            .any(|(known, _)| *known == project)
+            .then_some(project)
+    }
+
+    fn set_role_scope(&mut self, id: &str, project: Option<ProjectId>, cx: &mut Context<Self>) {
+        self.role_scopes.insert(id.to_owned(), project);
+        self.load_role_memory(id, cx);
+        cx.notify();
+    }
+
     fn toggle_identity(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if !self.expanded.remove(id) {
             self.expanded.insert(id.to_owned());
@@ -143,13 +209,14 @@ impl TemplatesPage {
     }
 
     fn load_role_memory(&mut self, id: &str, cx: &mut Context<Self>) {
+        let project = self.selected_role_project(id, cx);
         let host = self.desk.read(cx).host().clone();
         let template_id = id.to_owned();
         let task = host.list_memory(
             MemoryFilter {
                 scopes: vec![MemoryScope::Role {
                     template_id: template_id.clone(),
-                    project: None,
+                    project,
                 }],
                 tier: None,
                 kind: None,
@@ -181,6 +248,7 @@ impl TemplatesPage {
         if content.is_empty() {
             return;
         }
+        let project = self.selected_role_project(id, cx);
         input.update(cx, |state, cx| state.set_value("", window, cx));
         let template_id = id.to_owned();
         let ordered = self.desk.update(cx, |desk, cx| {
@@ -188,7 +256,7 @@ impl TemplatesPage {
                 MemoryCommand::Upsert {
                     scope: MemoryScope::Role {
                         template_id: template_id.clone(),
-                        project: None,
+                        project,
                     },
                     tier: MemoryTier::LongTerm,
                     kind: MemoryKind::Procedural,
@@ -296,6 +364,106 @@ impl TemplatesPage {
         }
         let can_add = !input.read(cx).value().trim().is_empty();
         let tpl_add = id.to_owned();
+        let trusted = self.trusted_projects(cx);
+        let selected_project = self.selected_role_project(id, cx);
+        let scope_picker = (!trusted.is_empty()).then(|| {
+            let current_label: SharedString = selected_project
+                .and_then(|pid| {
+                    trusted
+                        .iter()
+                        .find(|(known, _)| *known == pid)
+                        .map(|(_, name)| name.clone().into())
+                })
+                .unwrap_or_else(|| l.role_memory_all_projects().into());
+            let trigger = chip(
+                ElementId::Name(format!("role-scope-{id}").into()),
+                current_label.clone(),
+                cx,
+            )
+            .accessibility_label(format!("{}: {current_label}", l.role_memory_scope()))
+            .child(Icon::Down.regular().size(pt(12.)).flex_none());
+            let this_page = cx.weak_entity();
+            let tpl_scope = id.to_owned();
+            let options = trusted.clone();
+            Popover::new(ElementId::Name(format!("popover-role-scope-{id}").into()))
+                .anchor(Anchor::BottomRight)
+                .trigger(trigger)
+                .content(move |_: &mut PopoverState, _, cx| {
+                    let l = cx.language();
+                    let p = cx.palette();
+                    let popover = cx.entity();
+                    let all_selected = selected_project.is_none();
+                    let page_all = this_page.clone();
+                    let tpl_all = tpl_scope.clone();
+                    let pop_all = popover.clone();
+                    let all_row = base::Button::new("role-scope-all")
+                        .accessibility_label(l.role_memory_all_projects())
+                        .aria_selected(all_selected)
+                        .on_click(move |_, window, cx| {
+                            page_all
+                                .update(cx, |page, cx| page.set_role_scope(&tpl_all, None, cx))
+                                .ok();
+                            pop_all.update(cx, |pop, cx| pop.dismiss(window, cx));
+                        })
+                        .keyboard_ring(cx)
+                        .h_flex()
+                        .w_full()
+                        .h(pt(28.))
+                        .px(pt(8.))
+                        .rounded(radius::CONTROL)
+                        .list()
+                        .when(all_selected, |row| row.bg(p.quiet).font_weight(STRONG))
+                        .hover(|row| row.bg(p.hover))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_left()
+                                .child(l.role_memory_all_projects()),
+                        );
+                    let project_rows: Vec<_> = options
+                        .iter()
+                        .enumerate()
+                        .map(|(nth, (proj_id, name))| {
+                            let is_selected = selected_project == Some(*proj_id);
+                            let pid = *proj_id;
+                            let label = name.clone();
+                            let page_p = this_page.clone();
+                            let tpl_p = tpl_scope.clone();
+                            let pop_p = popover.clone();
+                            base::Button::new(ElementId::Name(
+                                format!("role-scope-proj-{nth}").into(),
+                            ))
+                            .accessibility_label(label.clone())
+                            .aria_selected(is_selected)
+                            .on_click(move |_, window, cx| {
+                                page_p
+                                    .update(cx, |page, cx| {
+                                        page.set_role_scope(&tpl_p, Some(pid), cx)
+                                    })
+                                    .ok();
+                                pop_p.update(cx, |pop, cx| pop.dismiss(window, cx));
+                            })
+                            .keyboard_ring(cx)
+                            .h_flex()
+                            .w_full()
+                            .h(pt(28.))
+                            .px(pt(8.))
+                            .rounded(radius::CONTROL)
+                            .list()
+                            .when(is_selected, |row| row.bg(p.quiet).font_weight(STRONG))
+                            .hover(|row| row.bg(p.hover))
+                            .child(div().flex_1().text_left().truncate().child(label))
+                        })
+                        .collect();
+                    div()
+                        .id("role-scope-menu")
+                        .v_flex()
+                        .w(pt(200.))
+                        .gap(pt(2.))
+                        .child(all_row)
+                        .children(project_rows)
+                })
+        });
         Some(
             div()
                 .id(ElementId::Name(format!("role-memory-{id}").into()))
@@ -308,10 +476,21 @@ impl TemplatesPage {
                 .well(cx)
                 .child(
                     div()
-                        .v_flex()
-                        .gap(pt(2.))
-                        .child(spoken(l.role_memory()).label().font_weight(STRONG))
-                        .child(spoken(l.what_role_memory_is()).second().text_color(p.faint)),
+                        .h_flex()
+                        .flex_wrap()
+                        .justify_between()
+                        .items_center()
+                        .gap(pt(6.))
+                        .child(
+                            div()
+                                .v_flex()
+                                .gap(pt(2.))
+                                .child(spoken(l.role_memory()).label().font_weight(STRONG))
+                                .child(
+                                    spoken(l.what_role_memory_is()).second().text_color(p.faint),
+                                ),
+                        )
+                        .children(scope_picker),
                 )
                 .child(rows)
                 .child(
@@ -353,7 +532,40 @@ impl TemplatesPage {
         let p = cx.palette();
         let id = template.id.clone();
         let is_expanded = self.expanded.contains(&id);
-        let has_override = settings.agent_for(&id).is_some();
+        let is_disabled = template.builtin && settings.is_disabled(&id);
+        let is_tech_lead = template.builtin && id.eq_ignore_ascii_case("tech-lead");
+        let has_override = settings.agent_for(&id).is_some() || is_disabled;
+
+        let enable_switch = (template.builtin && !is_tech_lead).then(|| {
+            let desk = self.desk.clone();
+            let id_toggle = id.clone();
+            let label = format!("{}: {}", l.enable_template(), template.position);
+            switch(
+                ElementId::Name(format!("enable-{id}").into()),
+                label,
+                !is_disabled,
+            )
+            .on_change(move |on, _, cx| {
+                change_templates(&desk, |settings| settings.set_enabled(&id_toggle, *on), cx);
+            })
+        });
+
+        let duplicate_builtin = template.builtin.then(|| {
+            let desk = self.desk.clone();
+            let id_dup = id.clone();
+            let label = format!("{}: {}", l.duplicate_template(), template.position);
+            small_button(
+                ElementId::Name(format!("duplicate-{id}").into()),
+                l.duplicate_template(),
+            )
+            .ghost()
+            .accessibility_label(label)
+            .on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| {
+                    desk.open_settings(Spot::DuplicateTemplate(id_dup.clone()), cx)
+                });
+            })
+        });
 
         let desk_pick = self.desk.clone();
         let id_pick = id.clone();
@@ -420,69 +632,97 @@ impl TemplatesPage {
 
         let identity_box = is_expanded.then(|| {
             let text = template.identity.trim().to_owned();
+            let (manner_title, manner_detail) = l.manner(template.duty.manner(own_duties));
+            let manner_note = format!("{manner_title} — {manner_detail}");
             div()
-                .id(ElementId::Name(format!("identity-{id}").into()))
-                .role(Role::Label)
-                .aria_label(text.clone())
-                .test_support()
-                .max_h(pt(240.))
-                .overflow_y_scroll()
+                .v_flex()
+                .gap(pt(4.))
                 .mt(pt(6.))
-                .px(pt(10.))
-                .py(pt(8.))
-                .well(cx)
-                .code()
+                .child(spoken(manner_note).second().text_color(p.soft))
                 .child(
-                    SelectableText::new(
-                        ElementId::Name(format!("identity-text-{id}").into()),
-                        text,
-                    )
-                    .in_paint_order(),
+                    div()
+                        .id(ElementId::Name(format!("identity-{id}").into()))
+                        .role(Role::Label)
+                        .aria_label(text.clone())
+                        .test_support()
+                        .max_h(pt(240.))
+                        .overflow_y_scroll()
+                        .px(pt(10.))
+                        .py(pt(8.))
+                        .well(cx)
+                        .code()
+                        .child(
+                            SelectableText::new(
+                                ElementId::Name(format!("identity-text-{id}").into()),
+                                text,
+                            )
+                            .in_paint_order(),
+                        ),
                 )
         });
 
         let role_memory_box = is_expanded.then(|| self.role_memory_box(&id, cx)).flatten();
+        let disabled_tag = is_disabled.then(|| {
+            spoken(l.template_disabled())
+                .px(pt(6.))
+                .py(pt(1.))
+                .rounded(pt(5.))
+                .bg(p.quiet)
+                .label()
+                .text_color(p.faint)
+        });
 
         div()
             .id(ElementId::Name(format!("template-{id}").into()))
             .test_support()
             .v_flex()
-            .gap(pt(4.))
+            .gap(pt(6.))
             .px(pt(12.))
             .py(pt(10.))
             .when(!is_last, |row| row.border_b_1().border_color(p.line))
             .child(
                 div()
                     .h_flex()
-                    .flex_wrap()
                     .justify_between()
+                    .items_center()
                     .gap(pt(8.))
                     .child(
                         div()
                             .h_flex()
+                            .flex_wrap()
                             .min_w_0()
+                            .items_center()
                             .gap(pt(8.))
                             .child(
                                 div()
                                     .list()
                                     .font_weight(STRONG)
                                     .truncate()
+                                    .when(is_disabled, |el| el.text_color(p.faint))
                                     .child(template.position.clone()),
                             )
-                            .child(duty_tag(&template.duty, own_duties, cx)),
+                            .child(duty_tag(&template.duty, own_duties, cx))
+                            .children(disabled_tag),
                     )
-                    .child(
-                        div()
-                            .h_flex()
-                            .flex_wrap()
-                            .gap(pt(6.))
-                            .child(picker)
-                            .children(reset)
-                            .children(edit_custom)
-                            .child(toggle),
-                    ),
+                    .children(enable_switch),
             )
-            .child(spoken(template.job.clone()).second().text_color(p.soft))
+            .child(
+                spoken(template.job.clone())
+                    .second()
+                    .text_color(if is_disabled { p.faint } else { p.soft }),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(pt(6.))
+                    .child(picker)
+                    .children(reset)
+                    .children(duplicate_builtin)
+                    .children(edit_custom)
+                    .child(toggle),
+            )
             .children(identity_box)
             .children(role_memory_box)
             .into_any_element()
@@ -593,8 +833,8 @@ impl Render for TemplatesPage {
             );
         }
 
-        let left_duties = [Duty::Lead, Duty::Explore, Duty::Build];
-        let right_duties = [Duty::Review, Duty::Challenge, Duty::Audit];
+        let left_duties = [Duty::Lead, Duty::Build];
+        let right_duties = [Duty::Explore, Duty::Review, Duty::Challenge, Duty::Audit];
         let left: Vec<_> = left_duties
             .iter()
             .filter_map(|duty| self.duty_group(duty, &all, &settings, &own_duties, window, cx))

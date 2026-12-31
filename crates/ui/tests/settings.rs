@@ -834,31 +834,54 @@ async fn builtin_templates_group_by_duty_localize_positions_and_preview_english_
         "Tech lead",
         "Architect",
         "Researcher",
+        "Spec analyst",
         "Issue sorter",
         "Engineer",
         "Frontend engineer",
+        "Backend engineer",
         "Systems engineer",
+        "DevOps engineer",
+        "Docs keeper",
+        "Release manager",
         "Reviewer",
         "Design critic",
         "QA engineer",
         "Bug hunter",
+        "Acceptance auditor",
         "Security auditor",
-        "Docs keeper",
-        "Release manager",
     ] {
         assert!(everything.contains(position), "missing built-in {position}");
     }
 
-    // Expand verbatim English instructions preview, then switch UI language to Simplified Chinese.
+    // Expand verbatim English instructions preview (with localized duty manner cue), then switch UI
+    // language to Simplified Chinese.
     user.click("Show instructions: Frontend engineer");
     assert!(user.sees("Hide instructions: Frontend engineer"));
+    assert!(
+        user.everything()
+            .contains(Language::EN.what_changing_means()),
+        "expanded template must explain its duty manner"
+    );
 
     user.cx
         .update(|cx| mia_ui::choose_language(Some(Language::ZH_HANS), cx));
     let zh = user.everything();
-    for zh_position in ["技术领队", "架构师", "前端工程师", "安全审计员"] {
+    for zh_position in [
+        "技术领队",
+        "架构师",
+        "需求分析师",
+        "后端工程师",
+        "运维工程师",
+        "验收审计员",
+        "前端工程师",
+        "安全审计员",
+    ] {
         assert!(zh.contains(zh_position), "missing localized {zh_position}");
     }
+    assert!(
+        zh.contains(Language::ZH_HANS.what_changing_means()),
+        "expanded duty manner cue must localize with UI language"
+    );
     let frontend_identity = builtin_template("frontend-engineer")
         .expect("frontend-engineer exists")
         .identity;
@@ -1092,4 +1115,95 @@ async fn settings_you_manages_global_memory_and_templates_manage_universal_role_
         user.everything()
             .contains("Keep CSS tokens aligned with theme palette.")
     );
+}
+
+#[gpui_kit::test]
+async fn builtin_templates_can_be_disabled_re_enabled_and_duplicated_as_custom(
+    cx: &mut TestAppContext,
+) {
+    let mut user = in_settings("Bot templates", cx).await;
+
+    // Tech lead stays always enabled and never offers a disable switch.
+    assert!(!user.sees("Enabled: Tech lead"));
+    assert!(user.sees("Enabled: Frontend engineer"));
+
+    // Disable Frontend engineer, verify persisted settings and UI badge, then reset it back.
+    user.click("Enabled: Frontend engineer");
+    assert!(kept_templates(&user).is_disabled("frontend-engineer"));
+    assert!(user.everything().contains("Disabled"));
+
+    user.click("Reset to default: Frontend engineer");
+    assert!(!kept_templates(&user).is_disabled("frontend-engineer"));
+
+    // Disable Docs keeper and clear via header "Reset all to default".
+    user.click("Enabled: Docs keeper");
+    assert!(kept_templates(&user).is_disabled("docs-keeper"));
+    user.click("Reset all to default");
+    assert!(!kept_templates(&user).has_overrides());
+
+    // Duplicate Backend engineer into an editable custom template.
+    user.click("Duplicate: Backend engineer");
+    assert!(user.sees("Create template"));
+    user.click("Create template");
+
+    let created = kept_templates(&user);
+    assert_eq!(created.custom().len(), 1);
+    let copy = &created.custom()[0];
+    assert_eq!(copy.position, "Backend engineer copy");
+    assert_eq!(copy.duty, Duty::Build);
+    assert!(!copy.builtin);
+    assert_eq!(
+        copy.identity,
+        builtin_template("backend-engineer").unwrap().identity
+    );
+}
+
+#[gpui_kit::test]
+async fn settings_templates_manage_both_universal_and_project_scoped_role_memory(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let mut user = User::of(sample::workbench(Language::EN), cx).await;
+    user.resize(1400., 4000.);
+    user.press("ctrl-,");
+    user.click("Bot templates");
+
+    user.click("Show instructions: Backend engineer");
+    assert!(user.sees("Memory scope: All projects"));
+
+    user.fill("Add a memory note…", "Use parameterized SQL queries.");
+    user.press("enter");
+    assert!(user.asked().iter().any(|cmd| matches!(
+        cmd,
+        Command::Memory(MemoryCommand::Upsert {
+            scope: MemoryScope::Role {
+                template_id,
+                project: None,
+            },
+            content,
+            ..
+        }) if template_id == "backend-engineer" && content == "Use parameterized SQL queries."
+    )));
+
+    // Switch role memory scope to trusted project `shop-web` and record a project-specific note.
+    user.click("Memory scope: All projects");
+    user.click("shop-web");
+    assert!(user.sees("Memory scope: shop-web"));
+
+    user.fill("Add a memory note…", "Run migrations via sqlx before boot.");
+    user.press("enter");
+    let shop_id = sample::workbench(Language::EN).projects[0].id;
+    assert!(user.asked().iter().any(|cmd| matches!(
+        cmd,
+        Command::Memory(MemoryCommand::Upsert {
+            scope: MemoryScope::Role {
+                template_id,
+                project: Some(project),
+            },
+            content,
+            ..
+        }) if template_id == "backend-engineer"
+            && *project == shop_id
+            && content == "Run migrations via sqlx before boot."
+    )));
 }

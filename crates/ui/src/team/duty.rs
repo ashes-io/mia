@@ -1,5 +1,5 @@
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::{CustomDuty, Duty};
+use mia_domain::{CustomDuty, Duty, Manner};
 
 use crate::{ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, TextSize as _, pt};
 
@@ -72,5 +72,14 @@ impl Language {
             }
         };
         about.into()
+    }
+
+    /// Short title and explanation of how a duty affects the project.
+    pub fn manner(self, manner: Manner) -> (&'static str, &'static str) {
+        match manner {
+            Manner::Changes => (self.it_changes_it(), self.what_changing_means()),
+            Manner::Judges => (self.it_judges(), self.what_judging_means()),
+            Manner::Looks => (self.it_only_looks(), self.what_looking_means()),
+        }
     }
 }

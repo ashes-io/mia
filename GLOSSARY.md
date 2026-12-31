@@ -31,7 +31,7 @@ A teammate with a name, a **Position**, a **Portrait**, an **Identity**, a **Mem
 _Avoid_: Assistant, persona, agent
 
 **Template**:
-A reusable role blueprint—one of Mia's fourteen built-in specialist templates or a custom one added by the user in settings—defining a **Position**, a **Duty**, a one-line job description, an **Identity**, and an optional preferred **Agent** and **Model**. Mia spawns **Bots**, **Workers** and **Members** from templates automatically according to actual work.
+A reusable role blueprint—one of Mia's eighteen built-in specialist templates or a custom one added by the user in settings—defining a **Position**, a **Duty**, a one-line job description, an **Identity**, an optional preferred **Agent** and **Model**, and whether the built-in role is enabled for automatic spawning. Mia spawns **Bots**, **Workers** and **Members** from enabled templates automatically according to actual work.
 _Avoid_: Preset, archetype, persona
 
 **Position**:

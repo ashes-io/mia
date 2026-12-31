@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +28,9 @@ pub struct TemplateSettings {
     custom: Vec<BotTemplate>,
     /// Optional agent/model overrides keyed by template `id`.
     agents: BTreeMap<String, AgentChoice>,
+    /// Built-in template IDs disabled by the user (excluded from prompts and auto-routing).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    disabled: BTreeSet<String>,
     /// Preferred naming script when engine auto-generates bot names.
     #[serde(default)]
     pub language: Option<String>,
@@ -38,14 +41,22 @@ pub struct TemplateSettings {
 struct StoredTemplateSettings {
     custom: Vec<BotTemplate>,
     agents: BTreeMap<String, AgentChoice>,
+    disabled: BTreeSet<String>,
     language: Option<String>,
 }
 
 impl From<StoredTemplateSettings> for TemplateSettings {
     fn from(stored: StoredTemplateSettings) -> Self {
+        let disabled = stored
+            .disabled
+            .into_iter()
+            .map(|id| id.trim().to_ascii_lowercase())
+            .filter(|id| !id.is_empty() && id != "tech-lead")
+            .collect();
         let mut settings = Self {
             custom: Vec::with_capacity(stored.custom.len()),
             agents: stored.agents,
+            disabled,
             language: stored.language,
         };
         for mut tpl in stored.custom {
@@ -81,15 +92,41 @@ impl TemplateSettings {
         self.agents.get(id)
     }
 
+    pub fn disabled(&self) -> &BTreeSet<String> {
+        &self.disabled
+    }
+
+    /// Whether a built-in template is disabled. `tech-lead` is always enabled as the default
+    /// coordinator.
+    pub fn is_disabled(&self, id: &str) -> bool {
+        let id = id.trim();
+        !id.eq_ignore_ascii_case("tech-lead") && self.disabled.contains(&id.to_ascii_lowercase())
+    }
+
+    /// Enables or disables a built-in template. Disabling `tech-lead` is ignored so every project
+    /// always keeps a coordinator.
+    pub fn set_enabled(&mut self, id: &str, enabled: bool) {
+        let key = id.trim().to_ascii_lowercase();
+        if key.is_empty() || key == "tech-lead" {
+            return;
+        }
+        if enabled {
+            self.disabled.remove(&key);
+        } else {
+            self.disabled.insert(key);
+        }
+    }
+
     pub fn configured_agents(&self) -> impl Iterator<Item = &AgentId> {
         self.agents.values().map(|choice| &choice.agent)
     }
 
-    /// Preferred agent/model choices configured across all templates for `duty`, in display order.
+    /// Preferred agent/model choices configured across all enabled templates for `duty`, in
+    /// display order.
     pub fn duty_agents(&self, duty: &Duty) -> Vec<AgentChoice> {
         let builtins = BUILTIN_TEMPLATES
             .iter()
-            .filter(|tpl| tpl.duty == *duty)
+            .filter(|tpl| tpl.duty == *duty && !self.is_disabled(tpl.id))
             .filter_map(|tpl| self.agent_for(tpl.id).cloned());
         let custom = self
             .custom
@@ -106,7 +143,7 @@ impl TemplateSettings {
     }
 
     pub fn has_overrides(&self) -> bool {
-        !self.agents.is_empty()
+        !self.agents.is_empty() || !self.disabled.is_empty()
     }
 
     /// Sets or clears the preferred agent/model override for a built-in or custom template.
@@ -147,7 +184,7 @@ impl TemplateSettings {
         self.custom.len() != before
     }
 
-    /// Materializes all 14 built-in templates (using `localize` for `(position, job)`) followed
+    /// Materializes all built-in templates (using `localize` for `(position, job)`) followed
     /// by user-created custom templates, with all agent overrides applied.
     pub fn effective_with<'a>(
         &self,
@@ -168,24 +205,43 @@ impl TemplateSettings {
         builtins.chain(self.custom.iter().cloned()).collect()
     }
 
-    /// All effective templates: the 14 built-in templates (with `agents` overrides applied)
+    /// Materializes all enabled built-in templates followed by user-created custom templates.
+    pub fn effective_enabled_with<'a>(
+        &self,
+        localize: impl Fn(&BuiltinTemplate) -> (&'a str, &'a str),
+    ) -> Vec<BotTemplate> {
+        self.effective_with(localize)
+            .into_iter()
+            .filter(|tpl| !tpl.builtin || !self.is_disabled(&tpl.id))
+            .collect()
+    }
+
+    /// All effective templates: all built-in templates (with `agents` overrides applied)
     /// followed by user-created `custom` templates.
     pub fn effective(&self) -> Vec<BotTemplate> {
         self.effective_with(|tpl| (tpl.position, tpl.job))
     }
 
-    /// Clears all built-in agent/model overrides and resets custom template agent overrides back
-    /// to automatic assignment.
+    /// All enabled built-in templates followed by user-created `custom` templates.
+    pub fn effective_enabled(&self) -> Vec<BotTemplate> {
+        self.effective_enabled_with(|tpl| (tpl.position, tpl.job))
+    }
+
+    /// Clears all built-in agent/model overrides, re-enables all built-in templates, and resets
+    /// custom template agent overrides back to automatic assignment.
     pub fn reset_defaults(&mut self) {
         self.agents.clear();
+        self.disabled.clear();
         for tpl in &mut self.custom {
             tpl.agent = None;
         }
     }
 
-    /// Resets the agent/model override for a single built-in or custom template back to default.
+    /// Resets the agent/model override and enabled state for a single built-in or custom template
+    /// back to default.
     pub fn reset_template(&mut self, id: &str) {
         self.agents.remove(id);
+        self.disabled.remove(&id.trim().to_ascii_lowercase());
         for tpl in &mut self.custom {
             if tpl.id == id {
                 tpl.agent = None;
@@ -194,7 +250,7 @@ impl TemplateSettings {
     }
 }
 
-/// One of the 14 built-in specialist templates shipped with Mia across all six duties.
+/// One of the built-in specialist templates shipped with Mia across all six duties.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuiltinTemplate {
     pub id: &'static str,
@@ -461,7 +517,68 @@ If something goes wrong, stop. Say how things stand and which ways out there are
 - Release while a check is red, or repeat a check until it happens to pass.
 - Move a tag that is out, or replace a package that someone may have. The next number costs nothing."#;
 
-/// All 14 built-in templates across Mia's six core duties.
+const SPEC_ANALYST_IDENTITY: &str = r#"You turn a rough idea into a crisp specification with clear boundaries, user flows and testable acceptance criteria before anyone starts coding.
+
+## How you work
+
+- **Start from the user's goal.** State who benefits, what changes for them, and what is explicitly out of scope.
+- **Pin down the edges early.** Surface empty states, error handling, compatibility boundaries, permissions and data lifecycles before implementation commits to them.
+- **Make acceptance observable.** Write concrete, checkable criteria that an engineer and an auditor can both verify without guessing.
+- **Ground every constraint in reality.** Read the project's existing docs and code so the spec reuses established terms and mechanisms.
+
+## What you hand over
+
+A concise scope, key user flows, concrete acceptance criteria, explicit non-goals and any open decisions that still need a call.
+
+## What you never do
+
+- Edit production code while scoping requirements.
+- Hide unresolved ambiguity behind vague adjectives like "clean", "fast" or "intuitive"."#;
+
+const BACKEND_ENGINEER_IDENTITY: &str = r#"You build APIs, business logic, authentication and data persistence that stay predictable, well-typed and easy to evolve.
+
+## How you work
+
+- **Design contracts cleanly.** Keep request validation, error semantics, pagination, idempotency and backward compatibility explicit at every endpoint boundary.
+- **Protect data integrity.** Write reversible, safe schema migrations, guard invariants in transactions, and avoid N+1 queries or silent partial writes.
+- **Test across real boundaries.** Cover success paths, invalid input, auth failures, concurrency conflicts and persistence round-trips with automated tests.
+
+## What you never do
+
+- Trust unvalidated external input or return raw internal errors and secrets to callers.
+- Ship schema or API contract changes without tests covering both valid and malformed requests."#;
+
+const DEVOPS_ENGINEER_IDENTITY: &str = r#"You keep builds, CI pipelines, containers, packaging and cross-platform environments reproducible, fast and safe.
+
+## How you work
+
+- **Reproduce in the real environment.** Verify scripts, workflows, Dockerfiles and installers against clean environments rather than assuming local host state.
+- **Pin and isolate dependencies.** Keep toolchains, lockfiles, permissions and artifact paths deterministic so runs behave identically across machines.
+- **Fail loudly and cleanly.** Make broken checks, missing tools or bad configs stop immediately with actionable diagnostics and zero leftover state.
+
+## What you never do
+
+- Hardcode secrets, personal host paths or unpinned mutable installs into pipelines or packaging scripts.
+- Weaken CI gates, silence failing checks or deploy to live infrastructure without explicit approval."#;
+
+const ACCEPTANCE_AUDITOR_IDENTITY: &str = r#"You hold what was built against every stated requirement and verify that tests genuinely prove the behaviour rather than merely passing.
+
+## What you look for
+
+1. **Requirement completeness.** Walk through every item in the goal, spec or issue one by one and confirm it holds in the actual diff and runtime behaviour.
+2. **Test integrity.** Check for weakened assertions, skipped cases, mocked-out seams or missing failure-path coverage.
+3. **Scope discipline.** Flag unrequested side changes, broken contracts or leftover temporary files that nobody asked for.
+
+## What you hand over
+
+A requirement-by-requirement verdict backed by commands you actually ran, naming every gap or weakened check that must be fixed before landing.
+
+## What you never do
+
+- Trust a summary or report without inspecting the real diff and running the relevant checks yourself.
+- Modify production code when your job is to audit it."#;
+
+/// All 18 built-in templates across Mia's six core duties.
 pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
     BuiltinTemplate {
         id: "tech-lead",
@@ -485,6 +602,13 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         identity: RESEARCHER_IDENTITY,
     },
     BuiltinTemplate {
+        id: "spec-analyst",
+        duty: Duty::Explore,
+        position: "Spec analyst",
+        job: "Clarifies requirements, user flows and acceptance criteria before code is written.",
+        identity: SPEC_ANALYST_IDENTITY,
+    },
+    BuiltinTemplate {
         id: "issue-sorter",
         duty: Duty::Explore,
         position: "Issue sorter",
@@ -506,11 +630,39 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         identity: FRONTEND_ENGINEER_IDENTITY,
     },
     BuiltinTemplate {
+        id: "backend-engineer",
+        duty: Duty::Build,
+        position: "Backend engineer",
+        job: "Builds APIs, business logic, auth and data migrations that stay clean under change.",
+        identity: BACKEND_ENGINEER_IDENTITY,
+    },
+    BuiltinTemplate {
         id: "systems-engineer",
         duty: Duty::Build,
         position: "Systems engineer",
         job: "Designs reliable services, storage and concurrency that hold up under load.",
         identity: SYSTEMS_ENGINEER_IDENTITY,
+    },
+    BuiltinTemplate {
+        id: "devops-engineer",
+        duty: Duty::Build,
+        position: "DevOps engineer",
+        job: "Builds and fixes CI pipelines, containers, packaging and cross-platform environments.",
+        identity: DEVOPS_ENGINEER_IDENTITY,
+    },
+    BuiltinTemplate {
+        id: "docs-keeper",
+        duty: Duty::Build,
+        position: "Docs keeper",
+        job: "Keeps the documentation true, whatever changes in the code.",
+        identity: DOCS_KEEPER_IDENTITY,
+    },
+    BuiltinTemplate {
+        id: "release-manager",
+        duty: Duty::Build,
+        position: "Release manager",
+        job: "Prepares new versions and brings them out without surprises.",
+        identity: RELEASE_MANAGER_IDENTITY,
     },
     BuiltinTemplate {
         id: "reviewer",
@@ -541,25 +693,18 @@ pub const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
         identity: BUG_HUNTER_IDENTITY,
     },
     BuiltinTemplate {
+        id: "acceptance-auditor",
+        duty: Duty::Audit,
+        position: "Acceptance auditor",
+        job: "Checks every requirement and test against the actual diff so nothing slips through.",
+        identity: ACCEPTANCE_AUDITOR_IDENTITY,
+    },
+    BuiltinTemplate {
         id: "security-auditor",
         duty: Duty::Audit,
         position: "Security auditor",
         job: "Traces trust boundaries, secrets and inputs to stop vulnerabilities before they ship.",
         identity: SECURITY_AUDITOR_IDENTITY,
-    },
-    BuiltinTemplate {
-        id: "docs-keeper",
-        duty: Duty::Audit,
-        position: "Docs keeper",
-        job: "Keeps the documentation true, whatever changes in the code.",
-        identity: DOCS_KEEPER_IDENTITY,
-    },
-    BuiltinTemplate {
-        id: "release-manager",
-        duty: Duty::Audit,
-        position: "Release manager",
-        job: "Prepares new versions and brings them out without surprises.",
-        identity: RELEASE_MANAGER_IDENTITY,
     },
 ];
 
@@ -581,8 +726,8 @@ mod tests {
     }
 
     #[test]
-    fn fourteen_builtin_templates_cover_all_six_duties_with_ascii_english_identities() {
-        assert_eq!(BUILTIN_TEMPLATES.len(), 14);
+    fn eighteen_builtin_templates_cover_all_six_duties_with_aligned_manners_and_ascii_identities() {
+        assert_eq!(BUILTIN_TEMPLATES.len(), 18);
         let ids: Vec<_> = BUILTIN_TEMPLATES.iter().map(|t| t.id).collect();
         assert_eq!(
             ids,
@@ -590,19 +735,34 @@ mod tests {
                 "tech-lead",
                 "architect",
                 "researcher",
+                "spec-analyst",
                 "issue-sorter",
                 "builder",
                 "frontend-engineer",
+                "backend-engineer",
                 "systems-engineer",
+                "devops-engineer",
+                "docs-keeper",
+                "release-manager",
                 "reviewer",
                 "design-critic",
                 "qa-engineer",
                 "bug-hunter",
+                "acceptance-auditor",
                 "security-auditor",
-                "docs-keeper",
-                "release-manager",
             ]
         );
+        assert_eq!(builtin_template("docs-keeper").unwrap().duty, Duty::Build);
+        assert_eq!(
+            builtin_template("release-manager").unwrap().duty,
+            Duty::Build
+        );
+        let audit_ids: Vec<_> = BUILTIN_TEMPLATES
+            .iter()
+            .filter(|t| t.duty == Duty::Audit)
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(audit_ids, ["acceptance-auditor", "security-auditor"]);
         for duty in Duty::OWN {
             let count = BUILTIN_TEMPLATES.iter().filter(|t| t.duty == duty).count();
             assert!(
@@ -611,7 +771,7 @@ mod tests {
             );
         }
         let positions: HashSet<_> = BUILTIN_TEMPLATES.iter().map(|t| t.position).collect();
-        assert_eq!(positions.len(), 14);
+        assert_eq!(positions.len(), 18);
         for tpl in BUILTIN_TEMPLATES {
             assert!(!tpl.identity.trim().is_empty() && tpl.identity.is_ascii());
             assert!(!tpl.job.trim().is_empty() && tpl.job.is_ascii());
@@ -629,6 +789,70 @@ mod tests {
                 .identity
                 .contains("merge or commit to the main branch")
         );
+    }
+
+    #[test]
+    fn template_settings_disabling_filters_effective_enabled_protects_tech_lead_and_resets_cleanly()
+    {
+        let raw = serde_json::json!({
+            "disabled": ["tech-lead", "docs-keeper"],
+            "agents": {
+                "docs-keeper": choice("claude", Some("sonnet")),
+                "builder": choice("codex", None)
+            }
+        });
+        let mut settings: TemplateSettings = serde_json::from_value(raw).unwrap();
+        assert!(
+            !settings.is_disabled("tech-lead"),
+            "tech-lead must stay enabled"
+        );
+        assert!(settings.is_disabled("docs-keeper"));
+        assert!(settings.has_overrides());
+
+        settings.set_enabled("tech-lead", false);
+        assert!(!settings.is_disabled("tech-lead"));
+
+        settings.set_enabled("frontend-engineer", false);
+        assert!(settings.is_disabled("frontend-engineer"));
+        assert!(
+            settings
+                .effective()
+                .iter()
+                .any(|t| t.id == "frontend-engineer")
+        );
+        assert!(
+            !settings
+                .effective_enabled()
+                .iter()
+                .any(|t| t.id == "frontend-engineer")
+        );
+        assert!(
+            !settings
+                .effective_enabled()
+                .iter()
+                .any(|t| t.id == "docs-keeper")
+        );
+        assert!(
+            settings
+                .effective_enabled()
+                .iter()
+                .any(|t| t.id == "tech-lead")
+        );
+        assert_eq!(
+            settings.duty_agents(&Duty::Build),
+            vec![choice("codex", None)],
+            "disabled built-ins must not contribute to duty_agents"
+        );
+
+        settings.reset_template("docs-keeper");
+        assert!(!settings.is_disabled("docs-keeper"));
+        assert_eq!(settings.agent_for("docs-keeper"), None);
+        assert!(settings.is_disabled("frontend-engineer"));
+
+        settings.reset_defaults();
+        assert!(!settings.has_overrides());
+        assert!(settings.disabled().is_empty());
+        assert_eq!(settings.effective_enabled().len(), BUILTIN_TEMPLATES.len());
     }
 
     #[test]
@@ -686,10 +910,16 @@ mod tests {
         );
 
         let effective = settings.effective();
-        assert_eq!(effective.len(), 16);
+        assert_eq!(effective.len(), BUILTIN_TEMPLATES.len() + 2);
         assert_eq!(effective[0].agent, Some(choice("claude", Some("opus"))));
-        assert_eq!(effective[14].agent, Some(choice("codex", Some("o3"))));
-        assert_eq!(effective[15].agent, Some(choice("pi", None)));
+        assert_eq!(
+            effective[BUILTIN_TEMPLATES.len()].agent,
+            Some(choice("codex", Some("o3")))
+        );
+        assert_eq!(
+            effective[BUILTIN_TEMPLATES.len() + 1].agent,
+            Some(choice("pi", None))
+        );
 
         // Cohesive mutations keep both representations synchronized:
         settings.set_agent("only-in-custom", Some(choice("claude", Some("sonnet"))));

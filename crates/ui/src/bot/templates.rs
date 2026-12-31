@@ -22,6 +22,11 @@ pub fn effective_templates(settings: &TemplateSettings, l: Language) -> Vec<BotT
     l.effective_templates(settings)
 }
 
+/// All enabled built-in and custom role templates localized for `l`.
+pub fn effective_enabled_templates(settings: &TemplateSettings, l: Language) -> Vec<BotTemplate> {
+    l.effective_enabled_templates(settings)
+}
+
 pub fn change_templates(
     desk: &Entity<Desk>,
     change: impl FnOnce(&mut TemplateSettings),

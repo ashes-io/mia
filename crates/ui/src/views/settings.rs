@@ -155,6 +155,7 @@ impl Settings {
                 }
             }
             Spot::NewTemplate => templates::open_new(desk, window, cx),
+            Spot::DuplicateTemplate(id) => templates::open_duplicate(id, desk, window, cx),
             Spot::Template(id) => {
                 let found = template_settings(desk, cx).custom_template(id).cloned();
                 match found {
@@ -418,6 +419,7 @@ impl Spot {
             Self::Agents | Self::Agent(_) | Self::NewAgent => Part::Agents,
             Self::Templates
             | Spot::NewTemplate
+            | Spot::DuplicateTemplate(_)
             | Spot::Template(_)
             | Self::NewDuty
             | Self::Duty(_) => Part::Templates,

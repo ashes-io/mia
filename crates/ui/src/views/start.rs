@@ -13,8 +13,8 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    Animal, BUILTIN_TEMPLATES, Character, ConnectError, Person, Project, ProjectCommand, ProjectId,
-    SessionId, WishedMission, Words,
+    Animal, Character, ConnectError, Person, Project, ProjectCommand, ProjectId, SessionId,
+    WishedMission, Words,
 };
 use uuid::Uuid;
 
@@ -23,6 +23,7 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Measures as _, Named, STRONG,
     Surfaces as _, TextSize as _,
     album::Thing,
+    bot::{effective_enabled_templates, template_settings},
     bust, choice, circle,
     conversation::project_room_mention_candidates,
     form, heading, icon_button, main_button, main_icon_button,
@@ -35,8 +36,15 @@ use crate::{
 /// How many lines the field shows before it scrolls.
 const LINES: usize = 8;
 
-/// Built-in specialist chips previewed quietly below the start field.
-const PREVIEW_ROLES: usize = 6;
+/// Built-in specialist chips previewed quietly below the start field, in representative order.
+const PREVIEW_ROLES: &[&str] = &[
+    "tech-lead",
+    "architect",
+    "researcher",
+    "frontend-engineer",
+    "backend-engineer",
+    "reviewer",
+];
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
     cx.new(|cx| Start::new(desk, window, cx)).into()
@@ -420,22 +428,36 @@ impl Start {
             .children(hurdle)
     }
 
-    /// Quiet strip below the field showing built-in role pills and the link to Bot templates.
+    /// Quiet strip below the field showing enabled built-in role pills and the link to Bot
+    /// templates.
     fn roles_strip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let p = cx.palette();
-        let pills = BUILTIN_TEMPLATES[..PREVIEW_ROLES]
+        let settings = template_settings(&self.desk, cx);
+        let enabled = effective_enabled_templates(&settings, l);
+        let enabled_count = enabled.len();
+        let builtins: Vec<_> = enabled.into_iter().filter(|tpl| tpl.builtin).collect();
+        let mut preview: Vec<_> = PREVIEW_ROLES
             .iter()
-            .filter_map(|tpl| l.builtin_position(tpl.id))
-            .map(|position| {
-                spoken(position)
-                    .px(pt(8.))
-                    .py(pt(2.))
-                    .rounded(radius::CONTROL)
-                    .bg(p.quiet)
-                    .label()
-                    .text_color(p.soft)
-            });
+            .filter_map(|id| builtins.iter().find(|tpl| tpl.id == *id))
+            .collect();
+        for tpl in &builtins {
+            if preview.len() >= PREVIEW_ROLES.len() {
+                break;
+            }
+            if !preview.iter().any(|picked| picked.id == tpl.id) {
+                preview.push(tpl);
+            }
+        }
+        let pills = preview.into_iter().map(|tpl| {
+            spoken(tpl.position.clone())
+                .px(pt(8.))
+                .py(pt(2.))
+                .rounded(radius::CONTROL)
+                .bg(p.quiet)
+                .label()
+                .text_color(p.soft)
+        });
         let desk = self.desk.clone();
         let manage = small_button("manage-templates", l.manage_templates())
             .ghost()
@@ -463,7 +485,7 @@ impl Start {
                     .flex_wrap()
                     .gap(pt(6.))
                     .child(
-                        spoken(l.roles_ready_on_demand())
+                        spoken(l.roles_ready_on_demand(enabled_count))
                             .second()
                             .text_color(p.faint),
                     )
