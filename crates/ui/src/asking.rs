@@ -113,7 +113,10 @@ pub fn card(
                 });
             };
             let card = DecisionCard::choice(id, question(inquiry, &who, l), answers, on_answer);
-            let card = card.command(call.title.clone());
+            let card = match names_only_what_changes(call) {
+                true => card,
+                false => card.command(call.title.clone()),
+            };
             let card = match reason {
                 Some(reason) => card.detail(reason.clone()),
                 None => card,
@@ -418,6 +421,12 @@ pub fn question(inquiry: &Inquiry, who: &str, l: Language) -> SharedString {
         }
         Subject::Elsewhere { .. } => l.asks_elsewhere(who).into(),
     }
+}
+
+/// Whether the title says no more than the changes, which are shown below it.
+fn names_only_what_changes(call: &ToolCall) -> bool {
+    let changes = |file: &str| call.changes.iter().any(|change| change.path == file);
+    call.title.split(", ").all(changes)
 }
 
 /// What the tool is about to do, as far as its title does not say it.

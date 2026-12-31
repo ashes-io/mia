@@ -165,12 +165,16 @@ impl Language {
 
 /// A count as exactly as it matters.
 pub fn rounded(count: u64) -> String {
-    match count {
-        ..1_000 => count.to_string(),
-        1_000..10_000 => format!("{:.1}k", count as f64 / 1_000.),
-        10_000..1_000_000 => format!("{}k", count / 1_000),
-        _ => format!("{:.1}M", count as f64 / 1_000_000.),
+    let (unit, sign) = match count {
+        ..1_000 => return count.to_string(),
+        1_000..1_000_000 => (1_000, "k"),
+        _ => (1_000_000, "M"),
+    };
+    if count >= 10 * unit {
+        return format!("{}{sign}", count / unit);
     }
+    let few = format!("{:.1}", count as f64 / unit as f64);
+    format!("{}{sign}", few.trim_end_matches(".0"))
 }
 
 #[cfg(test)]
@@ -200,9 +204,12 @@ mod tests {
         for (count, expected) in [
             (0, "0 tokens"),
             (999, "999 tokens"),
+            (1_000, "1k tokens"),
             (1_240, "1.2k tokens"),
             (48_900, "48k tokens"),
             (1_260_000, "1.3M tokens"),
+            (2_000_000, "2M tokens"),
+            (100_000_000, "100M tokens"),
         ] {
             assert_eq!(Language::EN.tokens(count), expected);
         }

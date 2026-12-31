@@ -10,7 +10,10 @@ use mia_domain::{
 use super::{Conversation, find::Part, steps::in_card};
 use crate::{
     ActivePalette as _, Icon, KeyboardRing as _, Language, Sign, TextSize as _, Work,
-    closeup::Place, height, pill, pt, radius, sign, window::desk::Desk, work_icon,
+    closeup::Place,
+    height, pill, pt, radius, sign,
+    window::{desk::Desk, entries::picture},
+    work_icon,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -200,7 +203,10 @@ impl Goal {
                 let state = item.map_or(Sign::Unknown, |item| item.state().into());
                 return sign(state, pt(13.), cx);
             }
-            Self::Session(_) => Icon::Agent,
+            Self::Session(session) => match desk.workbench().session(session) {
+                Some(session) => return picture(session, desk.workbench(), pt(16.), cx),
+                None => Icon::Agent,
+            },
             Self::Chain(_) => Icon::Messages,
             Self::Automation(_) => Icon::Automations,
             Self::Mission(_) => Icon::Team,

@@ -1,15 +1,16 @@
 use std::{
     collections::HashSet,
     mem,
+    path::{MAIN_SEPARATOR, Path},
     sync::{LazyLock, Mutex, MutexGuard, PoisonError},
 };
 
 use mia_domain::{
-    AgentId, Crash, Entry, InquiryId, Live, Mode, Notice, Outcome, Passage, Response, Retry,
-    Running, Signal, Subject, ToolCall, ToolEnd, ToolKind, Update, Usage,
+    AgentId, ChangeKind, Crash, Entry, Inquiry, InquiryId, Live, Mode, Notice, Outcome, Passage,
+    Response, Retry, Running, Signal, Subject, ToolCall, ToolEnd, ToolKind, Update, Usage,
 };
 
-use crate::{OpenError, Updates, catalog::ContextWindows, complaint::in_words};
+use crate::{OpenError, Setup, Updates, catalog::ContextWindows, complaint::in_words};
 
 /// Passes on what an adapter has to say, and puts it into the form that all agents share. An
 /// adapter tells what its agent said, as far as the agent said it; whatever follows from that is
@@ -26,6 +27,8 @@ use crate::{OpenError, Updates, catalog::ContextWindows, complaint::in_words};
 /// - A conversation is open only once at any time.
 /// - The use of mia's own tools is left out, because mia records what was done. Only a call that
 ///   failed is told.
+/// - A file is named as seen from the folder the agent works in, and one of its project by the
+///   project's name. Commands stay as they are, letter by letter.
 /// - What a tool printed has plain line endings, and is left out where the call was denied or its
 ///   file changes say it all.
 /// - Why a turn failed is told in words, also if the agent passes on the JSON of a service.
@@ -38,6 +41,8 @@ struct State {
     mode: Mode,
     conversation: Option<Conversation>,
     updates: Updates,
+    /// How the paths of files near to the agent begin, and what stands for that.
+    near: Vec<(String, String)>,
     live: Live,
     windows: ContextWindows,
     /// The last one passed on.
@@ -49,14 +54,15 @@ struct State {
 }
 
 impl Reporter {
-    /// `resume` is the conversation the agent is about to go on with.
     pub fn new(
         agent: &AgentId,
         mode: Mode,
-        resume: Option<&str>,
+        setup: &Setup,
         updates: Updates,
     ) -> Result<Self, OpenError> {
-        let conversation = resume
+        let conversation = setup
+            .resume
+            .as_deref()
             .map(|id| Conversation::claim(agent, id))
             .transpose()?;
         Ok(Self(Mutex::new(State {
@@ -64,6 +70,7 @@ impl Reporter {
             mode,
             conversation,
             updates,
+            near: near(setup),
             live: Live::default(),
             windows: ContextWindows::default(),
             signal: None,
@@ -176,6 +183,9 @@ impl State {
         if let Some(reason) = failure(&mut update) {
             *reason = in_words(mem::take(reason));
         }
+        if let Some(call) = call(&mut update) {
+            self.name_files(call);
+        }
         match update {
             Update::Signal(signal) => self.signal(signal),
             Update::NativeId(id) => {
@@ -264,6 +274,26 @@ impl State {
                 if self.live.context.as_ref() != Some(&context) {
                     self.pass_on(Update::Context(context));
                 }
+            }
+        }
+    }
+
+    fn name_files(&self, call: &mut ToolCall) {
+        let names_files = !matches!(call.kind, ToolKind::Run | ToolKind::Fetch);
+        let title = names_files.then_some(&mut call.title);
+        let changed = call.changes.iter_mut().flat_map(|change| {
+            let from = match &mut change.kind {
+                ChangeKind::Moved { from } => Some(from),
+                _ => None,
+            };
+            std::iter::once(&mut change.path).chain(from)
+        });
+        for text in title.into_iter().chain(changed) {
+            for (path, name) in &self.near {
+                if let Some(rest) = text.strip_prefix(path) {
+                    *text = format!("{name}{rest}");
+                }
+                *text = text.replace(&format!(" {path}"), &format!(" {name}"));
             }
         }
     }
@@ -386,6 +416,29 @@ fn takes_response(subject: &Subject, response: &Response) -> bool {
     }
 }
 
+fn near(setup: &Setup) -> Vec<(String, String)> {
+    let folder = Some((setup.folder.path(), String::new()));
+    let project = setup.project.as_ref().and_then(|project| {
+        let name = project.path().file_name()?.to_string_lossy();
+        Some((project.path(), format!("{name}{MAIN_SEPARATOR}")))
+    });
+    let begins = |(path, name): (&Path, _)| (format!("{}{MAIN_SEPARATOR}", path.display()), name);
+    folder.into_iter().chain(project).map(begins).collect()
+}
+
+/// The call of a tool that is told of or asked about.
+fn call(update: &mut Update) -> Option<&mut ToolCall> {
+    match update {
+        Update::Running(Running { call, .. })
+        | Update::Entry(Entry::Tool { call, .. })
+        | Update::Asking(Inquiry {
+            subject: Subject::Tool { call, .. },
+            ..
+        }) => Some(call),
+        _ => None,
+    }
+}
+
 /// Why something went wrong, if that is what an agent tells.
 fn failure(update: &mut Update) -> Option<&mut String> {
     match update {
@@ -454,10 +507,11 @@ impl Drop for Conversation {
 mod tests {
     use std::sync::Arc;
 
-    use mia_domain::{Dialog, InputId, Inquiry, Subject};
+    use mia_domain::{Dialog, FileChange, InputId, TrustedFolder};
     use uuid::Uuid;
 
     use super::*;
+    use crate::{Leash, Mia, Settings};
 
     struct Heard(Arc<Mutex<Vec<Update>>>);
 
@@ -483,7 +537,20 @@ mod tests {
             move |update| heard.lock().unwrap().push(update)
         };
         let agent = AgentId(agent.into());
-        let reporter = Reporter::new(&agent, mode, resume, Box::new(hear))?;
+        let setup = Setup {
+            folder: TrustedFolder::made_by_mia("/work/places/shop-1"),
+            project: Some(TrustedFolder::made_by_mia("/work/shop")),
+            private: "/work/private".into(),
+            resume: resume.map(Into::into),
+            settings: Settings::default(),
+            instructions: String::new(),
+            mia: Mia {
+                program: "mia".into(),
+                access: [("A", String::new()), ("B", String::new())],
+            },
+            leash: Leash::default(),
+        };
+        let reporter = Reporter::new(&agent, mode, &setup, Box::new(hear))?;
         Ok((reporter, Heard(heard)))
     }
 
@@ -554,6 +621,43 @@ mod tests {
         reporter.tell(ended(Outcome::Completed));
         let expected = [Update::Writing(text(" ")), ended(Outcome::Completed)];
         assert_eq!(heard.take(), expected);
+    }
+
+    #[test]
+    fn a_file_is_named_as_seen_from_where_the_agent_works() {
+        let change = |path: &str, from: &str| FileChange {
+            path: path.into(),
+            kind: ChangeKind::Moved { from: from.into() },
+            hunks: Vec::new(),
+        };
+        let named = |kind, title: &str| {
+            let (reporter, heard) = new();
+            let mut told = running("a");
+            told.call.kind = kind;
+            told.call.title = title.into();
+            told.call.changes = vec![change("/work/places/shop-1/b.rs", "/work/shop/a.rs")];
+            reporter.tell(Update::Running(told));
+            let [Update::Running(told)] = &heard.take()[..] else {
+                panic!("one call");
+            };
+            assert_eq!(told.call.changes, [change("b.rs", "shop/a.rs")]);
+            told.call.title.clone()
+        };
+        for (title, expected) in [
+            ("/work/places/shop-1/src/a.rs", "src/a.rs"),
+            ("Write /work/places/shop-1/a.rs", "Write a.rs"),
+            (
+                "/work/places/shop-1/a.rs, /work/shop/b.rs",
+                "a.rs, shop/b.rs",
+            ),
+            ("/work/places/shop-10/a.rs", "/work/places/shop-10/a.rs"),
+            ("/etc/work/shop/a.rs", "/etc/work/shop/a.rs"),
+        ] {
+            assert_eq!(named(ToolKind::Edit, title), expected);
+        }
+        // A command is told letter by letter.
+        let command = "cat /work/places/shop-1/a.rs";
+        assert_eq!(named(ToolKind::Run, command), command);
     }
 
     #[test]

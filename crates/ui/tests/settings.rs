@@ -330,11 +330,12 @@ async fn what_is_usual_for_an_agent_is_kept_at_once(cx: &mut TestAppContext) {
     assert_eq!(agent_settings(&user), expected);
 
     user.click(CLAUDE);
+    assert!(!user.sees("Default (Terminal)"));
     user.click_in("Shown as", "Chat");
     user.click("Model");
     user.click("Sonnet");
     user.click("Edits files freely, Asks only before it runs a command");
-    let preferences = AgentPreferences {
+    let mut preferences = AgentPreferences {
         mode: Some(Mode::Chat),
         permission: PermissionMode::AcceptEdits,
         selection: Selection {
@@ -343,6 +344,12 @@ async fn what_is_usual_for_an_agent_is_kept_at_once(cx: &mut TestAppContext) {
         },
         ..AgentPreferences::default()
     };
+    expected.agents.insert(claude.clone(), preferences.clone());
+    assert_eq!(agent_settings(&user), expected);
+
+    // As it is usual again, it goes along when that changes.
+    user.click_in("Shown as", "Terminal");
+    preferences.mode = None;
     expected.agents.insert(claude, preferences);
     assert_eq!(agent_settings(&user), expected);
 }

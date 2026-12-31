@@ -97,7 +97,7 @@ impl Agent for Pi {
         let id = self.profile().id;
         let resume = setup.resume.as_deref();
         let reporter = |mode| -> Result<Reporter, OpenError> {
-            let reporter = Reporter::new(&id, mode, resume, updates)?;
+            let reporter = Reporter::new(&id, mode, &setup, updates)?;
             reporter.set_requested_model(setup.settings.selection.model.as_deref());
             Ok(reporter)
         };

@@ -1,6 +1,6 @@
 //! What OpenCode's loopback HTTP endpoints and Server-Sent Events say, as far as Mia uses them.
 
-use std::path::PathBuf;
+use std::{collections::HashSet, path::PathBuf};
 
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -518,13 +518,17 @@ fn parse_event(raw: &Value) -> Option<Event> {
                 .or_else(|| data["toolCallID"].as_str())
                 .unwrap_or(&req_id)
                 .to_owned();
+            // It names a rule once for each command of a line.
+            let mut save = string_list(&data["save"]);
+            let mut named = HashSet::new();
+            save.retain(|rule| named.insert(rule.clone()));
             Event::PermissionAsked(PermissionRequest {
                 session_id: sid()?,
                 req_id,
                 call_id,
                 action: data["action"].as_str().unwrap_or_default().to_owned(),
                 resources: string_list(&data["resources"]),
-                save: string_list(&data["save"]),
+                save,
             })
         }
         "permission.replied" => Event::PermissionReplied {

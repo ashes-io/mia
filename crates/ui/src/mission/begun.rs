@@ -47,12 +47,34 @@ impl Language {
     pub(crate) fn mission_limits(self, limits: &MissionLimits) -> Vec<String> {
         let members = limits.members.map(|m| self.so_many_at_once(m));
         let tokens = limits.tokens.map(|tokens| self.tokens(tokens));
-        let time = limits.time.map(|t| self.hours(t.as_hours()));
+        let time = limits.time.map(|time| match time.as_hours() {
+            hours if hours > 0 && hours % 24 == 0 => self.days(hours / 24),
+            hours => self.hours(hours),
+        });
         let shown: Vec<_> = [members, tokens, time].into_iter().flatten().collect();
         if shown.is_empty() {
             vec![self.unlimited().into()]
         } else {
             shown
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::SignedDuration;
+    use mia_domain::MissionLimits;
+
+    use crate::Language;
+
+    #[test]
+    fn a_limit_of_whole_days_is_told_in_days() {
+        for (hours, expected) in [(8, "8 h"), (36, "36 h"), (168, "7 d")] {
+            let limits = MissionLimits {
+                time: Some(SignedDuration::from_hours(hours)),
+                ..MissionLimits::unlimited()
+            };
+            assert_eq!(Language::EN.mission_limits(&limits), [expected]);
         }
     }
 }

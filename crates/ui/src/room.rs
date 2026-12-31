@@ -25,6 +25,32 @@ static EMPTY_LIVE: Live = Live {
     commands: Vec::new(),
 };
 
+/// What the agent said before it went on working and then said something else in the same turn. It is
+/// no answer to the user, so it does not stand among the replies.
+fn said_on_the_way(look: SessionLook<'_>) -> HashSet<usize> {
+    let is_text =
+        |passage: &Passage| matches!(passage, Passage::Text(text) if !text.trim().is_empty());
+    let mut says_more = look.live.writing.as_ref().is_some_and(is_text);
+    let mut goes_on = false;
+    let mut on_the_way = HashSet::new();
+    for (nth, event) in look.events.iter().enumerate().rev() {
+        match &event.entry {
+            Entry::Passage(passage) if is_text(passage) => {
+                if says_more && goes_on {
+                    on_the_way.insert(nth);
+                }
+                says_more = true;
+            }
+            Entry::Tool { .. } | Entry::Act(_) => goes_on = says_more,
+            Entry::User(_) | Entry::Messages(_) | Entry::Woken { .. } | Entry::Ended { .. } => {
+                (says_more, goes_on) = (false, false);
+            }
+            _ => {}
+        }
+    }
+    on_the_way
+}
+
 /// Tail signature `(item_count, last_key, last_len, has_spectator, spectating)` used to keep the
 /// Room feed scrolled to new activity without jumping a reader who scrolled back.
 pub type FeedTailSignature = (usize, Option<String>, usize, bool, bool);
@@ -291,7 +317,12 @@ impl<'a> ProjectRoom<'a> {
             let duty = member.map(|m| m.duty.clone());
             let pic = role_portrait(session, workbench);
 
+            let on_the_way = match front {
+                true => said_on_the_way(session_look),
+                false => HashSet::new(),
+            };
             for (nth, event) in session_look.events.iter().enumerate() {
+                let front = front && !on_the_way.contains(&nth);
                 let place: Place = session_look.first + nth as Place;
                 match &event.entry {
                     Entry::User(words) if front => {
@@ -917,6 +948,82 @@ mod tests {
             leftovers: Vec::new(),
             lasting_logins: false,
         }
+    }
+
+    #[test]
+    fn what_is_said_on_the_way_to_an_answer_is_no_reply() {
+        let proj = project(1, "shop-web");
+        let mut direct = Session::new(id(100), Role::Direct, agent(), at(0));
+        direct.project = Some(proj.id);
+        let wb = Workbench {
+            projects: vec![proj.clone()],
+            sessions: vec![direct.clone()],
+            ..Workbench::default()
+        };
+        let says = |text: &str| Entry::Passage(Passage::Text(text.into()));
+        let reads = || Entry::Tool {
+            call: ToolCall {
+                id: "c1".into(),
+                title: "Read src/cart.rs".into(),
+                kind: ToolKind::Read,
+                input: String::new(),
+                changes: Vec::new(),
+            },
+            end: ToolEnd::Succeeded,
+            output: String::new(),
+        };
+        let over = || Entry::Ended {
+            outcome: Outcome::Completed,
+            usage: None,
+        };
+        let entries = [
+            Entry::User("Round the bill".into()),
+            says("Let me read."),
+            reads(),
+            says("It is rounded."),
+            says("Shall I add a test?"),
+            over(),
+            Entry::User("Yes".into()),
+            says("Here it comes."),
+            reads(),
+            over(),
+            Entry::User("Thanks".into()),
+            says("One more look."),
+            reads(),
+        ];
+        let events = (1..).zip(entries);
+        let events: Vec<_> = events.map(|(n, entry)| Event::new(at(n), entry)).collect();
+        let live = Live {
+            writing: Some(Passage::Text("All is".into())),
+            ..Live::default()
+        };
+        let look = SessionLook::new(&events, &live);
+        let room = ProjectRoom::of(proj.id, &wb, |_| Some(look), at(20), Language::EN);
+        let replies = room.feed.iter().filter_map(|item| match item {
+            FeedItem::Reply(reply) => Some(&*reply.text),
+            _ => None,
+        });
+        assert_eq!(
+            replies.collect::<Vec<_>>(),
+            // The second turn has ended without another word.
+            [
+                "It is rounded.",
+                "Shall I add a test?",
+                "Here it comes.",
+                "All is"
+            ]
+        );
+        let steps = room.spectator_steps.iter().map(|step| &*step.summary);
+        assert_eq!(
+            steps.collect::<Vec<_>>(),
+            [
+                "Let me read.",
+                "Read src/cart.rs",
+                "Read src/cart.rs",
+                "One more look.",
+                "Read src/cart.rs"
+            ]
+        );
     }
 
     #[test]

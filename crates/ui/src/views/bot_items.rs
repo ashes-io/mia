@@ -375,19 +375,14 @@ impl BotItems {
             .second()
             .text_color(soft)
             .child(joined(project.into_iter().chain([bot.job.clone()])));
+        // The buttons have a line of their own, or else nothing is left of the name.
         let words = div()
             .v_flex()
             .flex_1()
             .min_w_0()
-            .child(
-                div()
-                    .h_flex()
-                    .w_full()
-                    .gap(pt(2.))
-                    .child(div().flex_1().min_w_0().child(profile))
-                    .children(actions),
-            )
-            .child(job);
+            .child(profile)
+            .child(job)
+            .child(div().h_flex().gap(pt(2.)).ml(pt(-6.)).children(actions));
         let banner = Banner::new(bot.portrait, pt(82.), Stands::Right).child(words);
         div().pb(pt(6.)).child(banner)
     }

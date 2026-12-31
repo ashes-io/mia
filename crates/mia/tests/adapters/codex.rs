@@ -250,14 +250,13 @@ fn edits_moves_and_deletions_are_shown_as_changes() {
         panic!("{entries:#?}");
     };
     assert_eq!((call.kind, *end), (ToolKind::Edit, ToolEnd::Succeeded));
-    let path = |name: &str| bench.folder.join(name).to_str().unwrap().to_owned();
     let mut changes = call.changes.clone();
     changes.sort_by(|one, other| one.path.cmp(&other.path));
     let [moved, deleted] = &changes[..] else {
         panic!("{changes:#?}");
     };
-    assert_eq!(moved.path, path("counted.txt"));
-    let from = path("numbers.txt");
+    assert_eq!(moved.path, "counted.txt");
+    let from = "numbers.txt".into();
     assert_eq!(moved.kind, ChangeKind::Moved { from });
     let lines = vec![
         Line::Same("four".into()),
@@ -267,7 +266,7 @@ fn edits_moves_and_deletions_are_shown_as_changes() {
     ];
     let start = Some((4, 4));
     assert_eq!(moved.hunks, [Hunk { start, lines }]);
-    assert_eq!(deleted.path, path("old.txt"));
+    assert_eq!(deleted.path, "old.txt");
     assert_eq!(deleted.kind, ChangeKind::Deleted);
     assert_eq!(deleted.hunks[0].lines, [Line::Removed("gone".into())]);
 }

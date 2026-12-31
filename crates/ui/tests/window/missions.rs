@@ -102,7 +102,7 @@ async fn everybody_is_shown_with_their_duty_what_they_run_on_and_what_they_are_a
 async fn its_header_says_what_it_is_and_how_far_it_has_come(cx: &mut TestAppContext) {
     let mut user = at_the_mission(swarm(), cx).await;
     assert!(user.sees("2 of 5 done"));
-    assert!(user.sees("640k of 2.0M tokens"));
+    assert!(user.sees("640k of 2M tokens"));
     assert!(user.sees("38 min"));
     assert!(user.sees("4 at once"));
 }

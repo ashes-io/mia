@@ -145,8 +145,8 @@ fn columns(count: usize, narrow: bool) -> u16 {
     }
 }
 
-/// The lines about the way the agent works: how it is shown, and what it may do. Without a choice,
-/// it is shown in the `usual` mode.
+/// The lines about the way the agent works: how it is shown, and what it may do. Whoever is shown
+/// in the `usual` mode goes along when that changes.
 pub fn way_lines(
     setup: &Setup,
     profile: &Profile,
@@ -163,14 +163,9 @@ pub fn way_lines(
         .filter(|mode| profile.capabilities(*mode).is_some())
         .collect();
     if offered.len() > 1 {
-        let usual_name = l.default_is(l.mode(profile.mode(None, usual).unwrap_or_default()));
-        let names = std::iter::once(usual_name)
-            .chain(offered.iter().map(|mode| l.mode(*mode).into()))
-            .collect::<Vec<String>>();
-        let wanted: Vec<_> = std::iter::once(None)
-            .chain(offered.into_iter().map(Some))
-            .collect();
-        let chosen = wanted.iter().position(|mode| *mode == setup.mode);
+        let names: Vec<_> = offered.iter().map(|mode| l.mode(*mode)).collect();
+        let shown = profile.mode(setup.mode, usual);
+        let chosen = offered.iter().position(|mode| Some(*mode) == shown);
         let control = {
             let (setup, profile, on_change) = (setup.clone(), profile.clone(), on_change.clone());
             choice(
@@ -178,7 +173,8 @@ pub fn way_lines(
                 names,
                 chosen.unwrap_or_default(),
                 move |nth, window, cx| {
-                    on_change(setup.with_mode(wanted[nth], &profile, usual), window, cx);
+                    let mode = Some(offered[nth]).filter(|mode| *mode != usual);
+                    on_change(setup.with_mode(mode, &profile, usual), window, cx);
                 },
                 cx,
             )
