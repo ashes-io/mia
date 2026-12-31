@@ -42,6 +42,7 @@ starting = 正在啟動
 does-not-respond = 無回應
 it-no-longer-exists = 已不存在
 there-is-nothing-in-it = 內容為空
+others-use-the-name = 其他成員正以這個名字稱呼它
 a-picture-is-gone = 其中一張圖片已不存在
 the-name-is-taken = 此名稱已被使用
 someone-else-has-changed-it = 期間已被他人修改

@@ -10,14 +10,18 @@ use std::{
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EntityId, EventEmitter, Pixels, Point, SharedString,
-    Subscription, Task, Window, component::ThemeMode,
+    Subscription, Task, Window,
+    component::{
+        ThemeMode,
+        menu::{PopupMenu, PopupMenuItem},
+    },
 };
 use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
-    Command, Deed, DutyId, Item, ItemId, MissionId, Mode, NewSession, PageId, Presence, ProjectId,
-    Proposal, Refused, Session, SessionCommand, SessionId, SessionState, Space, UserSettings,
-    Words, Workbench,
+    Command, Deed, DutyId, Item, ItemId, Matter, MissionId, Mode, Need, NewSession, PageId,
+    Presence, ProjectId, Proposal, Refused, Session, SessionCommand, SessionId, SessionState,
+    Space, UserSettings, Words, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -158,6 +162,8 @@ struct Memory {
     side_width: f32,
     /// What finished before this moment is no news.
     news_seen: Timestamp,
+    /// When the turn ended whose end the user has seen last, for each session.
+    seen: HashMap<SessionId, Timestamp>,
     /// The user has been told that mia goes on without its window.
     knows_mia_goes_on: bool,
     /// The user has been told that Chinese cannot be shown.
@@ -192,6 +198,7 @@ impl Default for Memory {
             column_width: 232.,
             side_width: 300.,
             news_seen: Timestamp::UNIX_EPOCH,
+            seen: HashMap::new(),
             knows_mia_goes_on: false,
             knows_that_a_font_is_missing: false,
             terminal_font: TerminalTheme::FONT_SIZE,
@@ -215,6 +222,7 @@ impl Memory {
     /// Lets go of what no longer exists.
     fn forget_the_gone(&mut self, workbench: &Workbench) {
         self.panes.retain(|content| content.is_there(workbench));
+        self.seen.retain(|id, _| workbench.session(*id).is_some());
         self.drafts.retain(|id, _| workbench.session(*id).is_some());
         self.room_drafts
             .retain(|id, _| workbench.project(*id).is_some());
@@ -315,6 +323,72 @@ pub struct Desk {
     proposal: Option<SessionId>,
     /// A step into the first (1) or last (-1) change that opened `Changes`.
     pending_step: Option<(SessionId, isize)>,
+    /// Where the user went last for something that waited for them.
+    led_to: Option<Matter>,
+}
+
+/// Whether there is anything in the menu of a session.
+pub fn has_session_menu(session: &Session, workbench: &Workbench) -> bool {
+    !session.is_worker()
+        || workbench.is_session_manageable(session.id)
+        || session
+            .space()
+            .is_some_and(|space| workbench.bot(space.bot).is_some())
+}
+
+/// What can be done with a session, for the menu of its row and of its pane.
+pub fn session_menu(
+    mut menu: PopupMenu,
+    desk: &Entity<Desk>,
+    session: SessionId,
+    l: Language,
+    cx: &App,
+) -> PopupMenu {
+    let workbench = desk.read(cx).workbench();
+    let Some(known) = workbench.session(session) else {
+        return menu;
+    };
+    let bot = known
+        .space()
+        .and_then(|space| Some((space, workbench.bot(space.bot)?)));
+    if let Some((space, bot)) = bot {
+        let desk = desk.clone();
+        let new = PopupMenuItem::new(l.new_session_with(&l.bot(bot)));
+        menu = menu.item(new.on_click(move |_, _, cx| {
+            desk.update(cx, |desk, cx| desk.start_bot_session(space, false, cx));
+        }));
+    }
+    if !known.is_worker() {
+        let desk = desk.clone();
+        let current = l.session(known, workbench);
+        let rename = PopupMenuItem::new(l.rename());
+        menu = menu.item(rename.on_click(move |_, window, cx| {
+            let host = desk.read(cx).host().clone();
+            let save = move |title, cx: &mut App| {
+                host.send(SessionCommand::Rename { session, title }.into(), cx)
+            };
+            let called = |l: Language| l.title_of_the_session();
+            views::rename::open(&desk, called, current.clone(), save, window, cx);
+        }));
+    }
+    if workbench.is_session_manageable(session) {
+        let archived = known.archived;
+        let archive = PopupMenuItem::new(match archived {
+            true => l.unarchive_session(),
+            false => l.archive_session(),
+        });
+        let (archives, deletes) = (desk.clone(), desk.clone());
+        menu = menu
+            .item(archive.on_click(move |_, _, cx| {
+                archives.update(cx, |desk, cx| desk.archive_session(session, !archived, cx));
+            }))
+            .item(
+                PopupMenuItem::new(l.delete_session()).on_click(move |_, window, cx| {
+                    confirm_delete_session(&deletes, session, window, cx)
+                }),
+            );
+    }
+    menu
 }
 
 /// Asks once before permanently deleting a session, naming it and what will be lost.
@@ -444,6 +518,7 @@ impl Desk {
             side,
             proposal: None,
             pending_step: None,
+            led_to: None,
         };
         desk.mind_the_pages(cx);
         desk.mind_the_side(cx);
@@ -1717,6 +1792,42 @@ impl Desk {
         self.changed(cx);
     }
 
+    /// Whether a turn has ended in a session while the user was looking elsewhere. Of workers and
+    /// of those in a mission, whoever leads them takes notice.
+    pub fn has_news(&self, session: &Session) -> bool {
+        let seen = self.memory.seen.get(&session.id);
+        session.finished.is_some_and(|it| seen != Some(&it))
+            && !session.is_worker()
+            && !session.archived
+            && self.workbench.mission_of(session.id).is_none()
+    }
+
+    /// Where to go for the next thing that waits for the user, the oldest first, or else for the
+    /// next session with news.
+    pub fn next_for_you(&mut self) -> Option<Matter> {
+        let needs = self.workbench.overview(None, self.now()).needs_you;
+        let needs: Vec<_> = needs.iter().map(Need::matter).collect();
+        let last = needs.iter().position(|it| Some(*it) == self.led_to);
+        let after = last.map_or(0, |at| at + 1);
+        let next = needs.get(after).or(needs.first()).copied();
+        self.led_to = next.or_else(|| {
+            let mut sessions = self.workbench.sessions.iter();
+            let news = sessions.find(|session| self.has_news(session));
+            news.map(|session| Matter::Session(session.id))
+        });
+        self.led_to
+    }
+
+    /// The user sees the end of every turn in a pane before them.
+    fn mind_the_news(&mut self) {
+        if self.place.page().is_some() {
+            return;
+        }
+        let open = self.watched().into_iter();
+        let seen: Vec<_> = open.filter_map(|it| Some((it.id, it.finished?))).collect();
+        self.memory.seen.extend(seen);
+    }
+
     pub fn knows_mia_goes_on(&self) -> bool {
         self.memory.knows_mia_goes_on
     }
@@ -1783,6 +1894,7 @@ impl Desk {
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
+        self.mind_the_news();
         self.mind_the_side(cx);
         self.mind_the_closeups(cx);
         self.keep_soon(cx);

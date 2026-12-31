@@ -116,6 +116,12 @@ pub enum SessionCommand {
         selection: Selection,
         permission: PermissionMode,
     },
+    /// Gives a session another title. A worker keeps its own, because that is how others address
+    /// it.
+    Rename {
+        session: SessionId,
+        title: String,
+    },
     /// Hides a session from active views without deleting its transcript, or brings it back.
     Archive {
         session: SessionId,
@@ -507,6 +513,8 @@ pub enum Refused {
     Empty,
     #[error("another one has this name")]
     NameTaken,
+    #[error("others address it by its name")]
+    NameInUse,
     #[error("a picture is no longer there")]
     PictureGone,
     #[error(transparent)]

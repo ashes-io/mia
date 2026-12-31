@@ -18,7 +18,7 @@ use mia_domain::{
 };
 
 use super::{
-    desk::{Desk, Page, confirm_delete_session},
+    desk::{Desk, Page, has_session_menu, session_menu},
     entries,
     frame::{debugged, environment_switcher_row, moves_window, shortcut_icon_button},
     keys::Shortcut,
@@ -299,7 +299,9 @@ impl Column {
         let is_open = state.page().is_none() && state.is_current(session.id);
         let called = Called::session(session, workbench, l).spoken();
         let presence = Presence::of(&session.state, now);
-        let stands = Sign::of(presence).or_else(|| session.verdict.map(|_| Sign::Done));
+        let news = state.has_news(session).then_some(Sign::News);
+        let stands = Sign::of(presence).or(news);
+        let stands = stands.or_else(|| session.verdict.map(|_| Sign::Done));
         let picture = match session.portrait.or_else(|| {
             session
                 .bot()
@@ -317,12 +319,13 @@ impl Column {
             .flatten();
         let time = l.elapsed(now.duration_since(session.since));
         let how = l.progress(session, now);
+        let how = match news {
+            Some(_) => format!("{how}, {}", l.not_seen_yet()),
+            None => how,
+        };
         let id = session.id;
         let archived = session.archived;
-        let can_manage = workbench.is_session_manageable(id);
-        let bot_space = session
-            .space()
-            .filter(|space| workbench.bot(space.bot).is_some());
+        let has_menu = has_session_menu(session, workbench);
         let bot_meta = match session.role {
             SessionRole::Home(space) => workbench
                 .bot(space.bot)
@@ -346,44 +349,13 @@ impl Column {
             inset,
         };
         let row = self.entry(row, cx);
-        if !can_manage && bot_space.is_none() {
+        if !has_menu {
             return row.into_any_element();
         }
         let desk = self.desk.clone();
         row.id(ElementId::Name(format!("session-row-{id}").into()))
-            .context_menu(crate::live_menu(move |mut menu, l, _, cx| {
-                if let Some(space) = bot_space
-                    && let Some(bot) = desk.read(cx).workbench().bot(space.bot)
-                {
-                    let bot_name = l.bot(bot);
-                    let desk_new = desk.clone();
-                    menu = menu.item(PopupMenuItem::new(l.new_session_with(&bot_name)).on_click(
-                        move |_, _, cx| {
-                            desk_new.update(cx, |desk, cx| {
-                                desk.start_bot_session(space, false, cx);
-                            });
-                        },
-                    ));
-                }
-                if can_manage {
-                    let desk_archive = desk.clone();
-                    let desk_delete = desk.clone();
-                    let label = match archived {
-                        true => l.unarchive_session(),
-                        false => l.archive_session(),
-                    };
-                    menu = menu
-                        .item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                            desk_archive
-                                .update(cx, |desk, cx| desk.archive_session(id, !archived, cx));
-                        }))
-                        .item(PopupMenuItem::new(l.delete_session()).on_click(
-                            move |_, window, cx| {
-                                confirm_delete_session(&desk_delete, id, window, cx);
-                            },
-                        ));
-                }
-                menu
+            .context_menu(crate::live_menu(move |menu, l, _, cx| {
+                session_menu(menu, &desk, id, l, cx)
             }))
             .into_any_element()
     }
@@ -527,8 +499,9 @@ impl Column {
             for mission in active_missions {
                 rows.push(self.mission(mission, cx).into_any_element());
             }
-            for session in sessions {
-                rows.push(self.session(session, pt(21.), cx));
+            for (session, is_below) in with_workers(&sessions) {
+                let inset = if is_below { 38. } else { 21. };
+                rows.push(self.session(session, pt(inset), cx));
             }
             let archived = workbench.archived_project_sessions(project.id);
             if !archived.is_empty() {
@@ -773,6 +746,29 @@ impl Column {
             .child(news(&self.desk, cx))
             .child(settings)
     }
+}
+
+/// Every worker behind the session it works for, as far as that is among them, and whether it
+/// stands below one.
+fn with_workers<'a>(sessions: &[&'a Session]) -> Vec<(&'a Session, bool)> {
+    let parent = |session: &Session| match session.role {
+        SessionRole::Worker { parent, .. } => {
+            parent.filter(|parent| sessions.iter().any(|it| it.id == *parent))
+        }
+        _ => None,
+    };
+    let mut ordered = Vec::new();
+    let mut next: Vec<_> = sessions
+        .iter()
+        .rev()
+        .filter(|it| parent(it).is_none())
+        .collect();
+    while let Some(session) = next.pop() {
+        ordered.push((*session, parent(session).is_some()));
+        let below = sessions.iter().rev();
+        next.extend(below.filter(|it| parent(it) == Some(session.id)));
+    }
+    ordered
 }
 
 fn should_show_below_project(

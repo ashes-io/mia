@@ -59,6 +59,9 @@ has-to-be-between = 請填寫{ $least }至{ $most }之間的數
 goes-up-in-steps = 從{ $least }開始，步長{ $step }
 
 session-actions = 工作階段操作
+rename = 重新命名
+title-of-the-session = 標題
+not-seen-yet = 還沒看
 archive-session = 封存工作階段
 unarchive-session = 取消封存
 session-is-archived = 此工作階段已封存。

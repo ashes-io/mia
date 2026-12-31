@@ -62,6 +62,10 @@ actions!(
     [
         /// Opens the field that finds and does everything.
         Search,
+        /// Goes to where a task begins.
+        NewSession,
+        /// Goes to the next thing that waits for the user, or else to the next session with news.
+        NextForYou,
         /// Closes the active pane. What it shows goes on.
         ClosePane,
         /// Goes to the pane that was active before, or to the one that was longest ago.
@@ -780,6 +784,16 @@ impl Render for MainWindow {
             .on_action(cx.listener(|this, _: &Search, window, cx| {
                 if let Ok(parts) = &this.content {
                     palette::open(&parts.desk, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &NewSession, _, cx| {
+                this.at_desk(cx, |desk, cx| desk.go(Page::Start, cx))
+            }))
+            .on_action(cx.listener(|this, _: &NextForYou, window, cx| {
+                let desk = this.desk().cloned();
+                let next = desk.and_then(|desk| desk.update(cx, |desk, _| desk.next_for_you()));
+                if next.is_some() {
+                    this.follow(next, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &ClosePane, _, cx| {

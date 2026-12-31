@@ -125,6 +125,7 @@ impl Goal {
     fn shortcut(&self) -> Option<Shortcut> {
         match self {
             Self::Go(Page::Settings) => Some(Shortcut::Settings),
+            Self::Go(Page::Start) => Some(Shortcut::NewSession),
             Self::Do(Deed::ToggleColumn) => Some(Shortcut::SideColumn),
             Self::Do(Deed::ToggleSide) => Some(Shortcut::SidePanel),
             Self::Do(Deed::Divide) => Some(Shortcut::DivideRight),

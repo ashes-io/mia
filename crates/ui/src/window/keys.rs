@@ -11,9 +11,9 @@ use gpui_kit::{
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
 use super::{
-    ClosePane, DivideDown, DivideRight, FillArea, GoTo, Larger, NextChange, NextPart, OpenSettings,
-    PaneBefore, PaneLongAgo, PreviousChange, PreviousPart, PushPane, Quit, Search, Smaller, ToPane,
-    ToggleColumn, ToggleSide, UsualSize, panes::Edge,
+    ClosePane, DivideDown, DivideRight, FillArea, GoTo, Larger, NewSession, NextChange, NextForYou,
+    NextPart, OpenSettings, PaneBefore, PaneLongAgo, PreviousChange, PreviousPart, PushPane, Quit,
+    Search, Smaller, ToPane, ToggleColumn, ToggleSide, UsualSize, panes::Edge,
 };
 use crate::terminal::FindText;
 
@@ -30,7 +30,7 @@ const KEYS_INSIDE: &str = "MainWindow > (Terminal || Page)";
 /// Where a text field would take them.
 const KEYS_IN_FIELDS: &str = "MainWindow > Input";
 
-/// Keys for the inbox and the first bots. They stay as they are, because their number says where
+/// Keys for the inbox and the first projects. They stay as they are, because their number says where
 /// they lead.
 const PLACES: [&str; 9] = [
     "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
@@ -72,6 +72,8 @@ const TO_PANES: [(Edge, [&str; 2], [&str; 2]); 4] = [
 pub enum Shortcut {
     Search,
     Find,
+    NewSession,
+    NextForYou,
     PaneBefore,
     PaneLongAgo,
     ClosePane,
@@ -128,9 +130,11 @@ pub enum NoChord {
 }
 
 impl Shortcut {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 21] = [
         Self::Search,
         Self::Find,
+        Self::NewSession,
+        Self::NextForYou,
         Self::PaneBefore,
         Self::PaneLongAgo,
         Self::ClosePane,
@@ -155,6 +159,8 @@ impl Shortcut {
         let (short, anywhere) = match self {
             Self::Search => (Some("ctrl-k"), Some("ctrl-shift-k")),
             Self::Find => (Some("ctrl-f"), Some("ctrl-shift-f")),
+            Self::NewSession => (Some("ctrl-n"), Some("ctrl-shift-n")),
+            Self::NextForYou => (Some("ctrl-j"), Some("ctrl-shift-j")),
             Self::PaneBefore => (None, Some("ctrl-tab")),
             Self::PaneLongAgo => (None, Some("ctrl-shift-tab")),
             Self::ClosePane => (None, Some("ctrl-shift-w")),
@@ -182,8 +188,22 @@ impl Shortcut {
         }
     }
 
+    /// The usual ones, unless the user has chosen others for it, or these for something else.
     pub fn keys(self, chosen: &Chosen) -> Keys {
-        chosen.get(&self).cloned().unwrap_or_else(|| self.usual())
+        if let Some(keys) = chosen.get(&self) {
+            return keys.clone();
+        }
+        let is_free = |chord: &Chord| {
+            let mut taken = chosen
+                .values()
+                .flat_map(|it| it.short.iter().chain(&it.anywhere));
+            !taken.any(|it| it == chord)
+        };
+        let Keys { short, anywhere } = self.usual();
+        Keys {
+            short: short.filter(is_free),
+            anywhere: anywhere.filter(is_free),
+        }
     }
 
     /// Whether these keys can be its keys.
@@ -222,6 +242,8 @@ impl Shortcut {
         match self {
             Self::Search => Box::new(Search),
             Self::Find => Box::new(FindText),
+            Self::NewSession => Box::new(NewSession),
+            Self::NextForYou => Box::new(NextForYou),
             Self::PaneBefore => Box::new(PaneBefore),
             Self::PaneLongAgo => Box::new(PaneLongAgo),
             Self::ClosePane => Box::new(ClosePane),
@@ -505,6 +527,14 @@ mod tests {
         let heard = press(ALL_KEYS, &[other, Chosen::default()], cx);
         assert_eq!(heard[0], "search");
         assert_eq!(heard[4], "search");
+    }
+
+    #[test]
+    fn usual_keys_give_way_to_what_the_user_has_chosen_for_something_else() {
+        let mine = chosen([(Shortcut::Search, "ctrl-j", "")]);
+        let next = Shortcut::NextForYou.keys(&mine);
+        assert_eq!(next.short, None);
+        assert_eq!(next.anywhere, Shortcut::NextForYou.usual().anywhere);
     }
 
     #[gpui_kit::test]

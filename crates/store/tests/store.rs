@@ -142,6 +142,7 @@ fn session(n: u128, state: SessionState) -> Session {
         }),
         limited_until: Some(at("2026-12-23T15:00:00Z")),
         setbacks: 1,
+        finished: Some(at("2026-12-23T10:30:00Z")),
         portrait: Some(Portrait::for_new_bot(None, &[])),
         position: Some("Engineer".into()),
         template: Some("builder".into()),

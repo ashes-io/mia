@@ -119,15 +119,16 @@ impl Page {
 
     fn line(&self, shortcut: Shortcut, cx: &mut Context<Self>) -> FormLine {
         let l = cx.language();
-        let keys = self.desk.read(cx).keys(shortcut);
-        let usual = shortcut.usual();
-        let back = (keys != usual).then(|| {
+        let desk = self.desk.read(cx);
+        let keys = desk.keys(shortcut);
+        let back = desk.chosen_keys().contains_key(&shortcut).then(|| {
             let desk = self.desk.clone();
             let name = l.usual_keys(l.shortcut(shortcut));
             icon_button(ElementId::Name(name.clone().into()), Icon::Undo, name).on_click(
                 move |_, _, cx| {
-                    let usual = usual.clone();
-                    desk.update(cx, |desk, cx| desk.choose_keys(shortcut, usual, cx));
+                    desk.update(cx, |desk, cx| {
+                        desk.choose_keys(shortcut, shortcut.usual(), cx);
+                    });
                 },
             )
         });
@@ -209,6 +210,8 @@ impl Language {
         match shortcut {
             Shortcut::Search => self.shortcut_search(),
             Shortcut::Find => self.shortcut_find(),
+            Shortcut::NewSession => self.new_session(),
+            Shortcut::NextForYou => self.shortcut_next_for_you(),
             Shortcut::PaneBefore => self.shortcut_pane_before(),
             Shortcut::PaneLongAgo => self.shortcut_pane_long_ago(),
             Shortcut::ClosePane => self.close_pane(),

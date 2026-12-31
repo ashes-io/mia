@@ -361,6 +361,7 @@ impl Gallery {
             (Sign::Failed, l.either("Failed", "失败")),
             (Sign::Stopped, l.either("Stopped", "已停止")),
             (Sign::Unknown, l.either("Unknown", "状态未知")),
+            (Sign::News, l.either("Not seen yet", "还没看")),
         ];
         let signs = signs.map(|(it, words)| line(sign(it, pt(14.), cx), words));
         let works = Work::ALL.map(|work| work_icon(work, cx));

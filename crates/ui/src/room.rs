@@ -632,7 +632,7 @@ pub fn project_sign(
         Sign::Failed => 3,
         Sign::AtWork => 2,
         Sign::Waiting => 1,
-        Sign::Done | Sign::Planned | Sign::Stopped | Sign::Unknown => 0,
+        Sign::News | Sign::Done | Sign::Planned | Sign::Stopped | Sign::Unknown => 0,
     };
     let mut consider = |candidate: Option<Sign>| {
         if let Some(c) = candidate

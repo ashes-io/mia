@@ -2,6 +2,7 @@
 
 use jiff::Timestamp;
 use mia_domain::*;
+use serde_json::json;
 
 use crate::{agent::*, bench::*};
 
@@ -531,4 +532,38 @@ fn queued(bench: &Bench, session: SessionId, text: &str) -> InputId {
         Some(prompt.id)
     };
     find(&bench.sees(|workbench| find(workbench).is_some())).unwrap()
+}
+
+#[test]
+fn the_user_gives_a_session_another_title() {
+    let bench = Bench::new();
+    let project = bench.repository("decoder");
+    let id = new_id();
+    bench.does(ProjectCommand::StartSession {
+        id,
+        project,
+        words: "Make it faster".into(),
+        setup: None,
+    });
+    let home = bench.stage.enter();
+    home.begins();
+    let title = || bench.now().session(id).unwrap().title.clone();
+    let rename = |session, title: &str| SessionCommand::Rename {
+        session,
+        title: title.into(),
+    };
+    assert_eq!(title(), "Make it faster");
+    bench.does(rename(id, "  Fast decoder \n"));
+    assert_eq!(title(), "Fast decoder");
+    assert_eq!(bench.tries(rename(id, "  ")), Err(Refused::Empty));
+    assert_eq!(bench.tries(rename(new_id(), "Else")), Err(Refused::Gone));
+
+    // Others address a worker by its name.
+    let job = json!({"project": "decoder", "task": "Measure it."});
+    home.calls("start_worker", job).unwrap();
+    let workbench = bench.now();
+    let worker = workbench.sessions.iter().find(|it| it.is_worker()).unwrap();
+    let refused = bench.tries(rename(worker.id, "Else"));
+    assert_eq!(refused, Err(Refused::NameInUse));
+    assert_eq!(title(), "Fast decoder");
 }

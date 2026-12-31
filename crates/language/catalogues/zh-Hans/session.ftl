@@ -59,6 +59,9 @@ has-to-be-between = 请填写{ $least }至{ $most }之间的数
 goes-up-in-steps = 从{ $least }开始，步长{ $step }
 
 session-actions = 会话操作
+rename = 重命名
+title-of-the-session = 标题
+not-seen-yet = 还没看
 archive-session = 归档会话
 unarchive-session = 取消归档
 session-is-archived = 此会话已归档。

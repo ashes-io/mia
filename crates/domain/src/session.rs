@@ -53,6 +53,9 @@ pub struct Session {
     /// How often in a row a turn has failed after which Mia let the agent try again.
     #[serde(default)]
     pub setbacks: usize,
+    /// When the last turn ended that the user did not cut off.
+    #[serde(default)]
+    pub finished: Option<Timestamp>,
     /// Portrait of the specialist or bot generated for this session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub portrait: Option<Portrait>,
@@ -125,6 +128,7 @@ impl Session {
             wish: None,
             limited_until: None,
             setbacks: 0,
+            finished: None,
             portrait: None,
             position: None,
             template: None,
@@ -147,6 +151,9 @@ impl Session {
             };
             if !matches!(outcome, Outcome::Failed { retry_at: None, .. }) {
                 self.setbacks = 0;
+            }
+            if *outcome != Outcome::Interrupted {
+                self.finished = Some(now);
             }
         }
         self.enter(self.state.after(signal), now);
@@ -189,12 +196,23 @@ impl Session {
 
     /// Takes its title from the first thing that was said here, unless it has one.
     pub fn name_after(&mut self, text: &str) {
-        let mut lines = text.lines().map(str::trim);
-        if self.title.is_empty()
-            && let Some(line) = lines.find(|line| !line.is_empty())
-        {
-            self.title = line.chars().take(TITLE_LENGTH).collect();
+        if self.title.is_empty() {
+            self.rename(text);
         }
+    }
+
+    /// Takes the first line in which there is something as its title. Tells whether there is one.
+    pub fn rename(&mut self, text: &str) -> bool {
+        let mut lines = text.lines().map(str::trim);
+        let Some(line) = lines.find(|line| !line.is_empty()) else {
+            return false;
+        };
+        self.title = match line.char_indices().nth(TITLE_LENGTH) {
+            None => line.into(),
+            // Whoever reads it sees that there was more.
+            Some(_) => line.chars().take(TITLE_LENGTH - 1).chain(['…']).collect(),
+        };
+        true
     }
 
     /// The bot that works or talks here.
@@ -574,6 +592,27 @@ mod tests {
     }
 
     #[test]
+    fn a_session_knows_when_its_last_turn_came_to_an_end_by_itself() {
+        let at = |minute: i64| Timestamp::from_second(60 * minute).unwrap();
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
+        };
+        let mut session = Session::new(Uuid::from_u128(1).into(), Role::Direct, agent, at(0));
+        for (minute, signal, finished) in [
+            (1, Signal::Working, None),
+            (2, Signal::Ended(Outcome::Completed), Some(at(2))),
+            (3, Signal::Exited, Some(at(2))),
+            (4, Signal::Working, Some(at(2))),
+            (5, Signal::Ended(Outcome::Interrupted), Some(at(2))),
+            (6, Signal::Ended(failed()), Some(at(6))),
+        ] {
+            session.hear(signal.clone(), at(minute));
+            assert_eq!(session.finished, finished, "{signal:?}");
+        }
+    }
+
+    #[test]
     fn a_session_is_named_after_the_first_line_said_in_it() {
         let agent = AgentChoice {
             agent: AgentId("pi".into()),
@@ -589,8 +628,11 @@ mod tests {
         assert_eq!(session.title, "修好解码器");
 
         session.title.clear();
-        session.name_after(&"长".repeat(200));
+        session.name_after(&"长".repeat(80));
         assert_eq!(session.title, "长".repeat(80));
+        session.title.clear();
+        session.name_after(&"长".repeat(81));
+        assert_eq!(session.title, "长".repeat(79) + "…");
     }
 
     #[test]

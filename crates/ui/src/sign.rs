@@ -20,10 +20,12 @@ pub enum Sign {
     Failed,
     Stopped,
     Unknown,
+    /// It has come to an end, and the user has not looked since.
+    News,
 }
 
 impl Sign {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::AtWork,
         Self::NeedsYou,
         Self::Waiting,
@@ -32,6 +34,7 @@ impl Sign {
         Self::Failed,
         Self::Stopped,
         Self::Unknown,
+        Self::News,
     ];
 
     /// Whoever rests has none.
@@ -51,7 +54,7 @@ impl Sign {
         match self {
             Self::AtWork => p.amber,
             Self::NeedsYou => p.coral,
-            Self::Waiting => p.blue,
+            Self::Waiting | Self::News => p.blue,
             Self::Done => p.green,
             Self::Failed => p.red,
             Self::Planned | Self::Stopped | Self::Unknown => p.plain,
@@ -69,6 +72,7 @@ impl Sign {
             Self::Failed => "signs/failed.svg",
             Self::Stopped => "signs/stopped.svg",
             Self::Unknown => "signs/unknown.svg",
+            Self::News => "signs/news.svg",
         }
     }
 }
@@ -141,5 +145,21 @@ pub fn sign(sign: impl Into<Sign>, size: Rems, cx: &App) -> AnyElement {
                 .into_any_element()
         }
         _ => picture.into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::AssetSource as _;
+
+    use super::Sign;
+    use crate::Assets;
+
+    #[test]
+    fn every_sign_has_its_drawing() {
+        for sign in Sign::ALL {
+            let drawing = Assets.load(sign.drawing());
+            assert!(matches!(drawing, Ok(Some(_))), "{sign:?}");
+        }
     }
 }
