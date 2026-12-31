@@ -1,5 +1,5 @@
 what-to-do-today = 今天要做什么？
-how-to-begin = 写下目标，选择agent，即可开始。
+how-to-begin = 写下目标，Mia会安排合适的bot。
 example-of-a-wish = 例如：将结算页改为两栏，手机端保持单栏
 what-is-to-be-done = 要做的事
 begin = 开始

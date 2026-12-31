@@ -37,6 +37,8 @@ agent-is-too-old = 版本太舊
 agent-does-not-run = 無法執行
 how-to-install-it = 安裝方法
 install-it = 未安裝{ $agent }。安裝並登入後，才能用它啟動工作階段。
+how-to-install = { $agent }的安裝方法
+no-agent-yet = Mia透過以下agent工作，目前還沒有找到任何一個。點選其一查看安裝方法，裝好後登入一次即可。
 no-such-program = 找不到程式{ $program }
 
 bot-goes-with = 將一併刪除：{ $things }。存有身份和筆記的資料夾會保留，worker尚未合併的改動也會保留。

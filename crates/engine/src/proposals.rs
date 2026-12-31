@@ -288,10 +288,9 @@ impl Core {
             space,
             goal,
             folder: project.folder(),
-            waits: known.wish.is_some()
-                || needs.is_some_and(|needs| {
-                    needs == NeedsApproval::Brief || !workbench.has_run_script(&terms)
-                }),
+            waits: needs.is_some_and(|needs| {
+                needs == NeedsApproval::Brief || !workbench.has_run_script(&terms)
+            }),
             terms,
         })
     }
@@ -453,10 +452,13 @@ impl Core {
             .workbench()
             .can_start_mission(session.id)
             .then(|| {
+                let agree = match wish.formation.arrangement().needs_approval {
+                    Some(_) => " It begins once they have agreed to it.",
+                    None => "",
+                };
                 format!(
                     "\n\n(Mia: the user wants a mission for this, in the formation `{}`. Create \
-                     an item for the goal and call `begin_mission`. It begins once they have \
-                     agreed to it.)",
+                     an item for the goal and call `begin_mission`.{agree})",
                     wish.formation.name()
                 )
             })

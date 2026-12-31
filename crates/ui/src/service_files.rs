@@ -32,7 +32,8 @@ pub enum PathTarget {
 }
 
 /// Lets the user choose a folder or an executable program on the service's machine: through the
-/// system's dialog when window and service share a machine, or by browsing the service's folders.
+/// system's dialog when window and service share a machine that has one, or by browsing the
+/// service's folders.
 pub fn choose_path(
     host: Rc<dyn Host>,
     target: PathTarget,
@@ -41,16 +42,9 @@ pub fn choose_path(
     cx: &mut App,
 ) {
     let want_executable = target == PathTarget::Executable;
+    let chosen: Chosen = Rc::new(chosen);
     if !host.is_here() {
-        let chosen: Chosen = Rc::new(chosen);
-        let picker = cx.new(|cx| Picker::new(host, want_executable, chosen, window, cx));
-        window.open_dialog(cx, move |dialog, _, cx| {
-            dialog
-                .title(cx.language().choose_on_service())
-                .w(cx.pixels(pt(520.)))
-                .on_ok(|_, _, _| false)
-                .child(picker.clone())
-        });
+        browse(host, want_executable, chosen, window, cx);
         return;
     }
     let prompt = cx.prompt_for_paths(PathPromptOptions {
@@ -61,17 +55,44 @@ pub fn choose_path(
     });
     window
         .spawn(cx, async move |cx| {
-            let Ok(Ok(Some(paths))) = prompt.await else {
-                return;
-            };
-            cx.update(|window, cx| {
-                for path in paths {
-                    chosen(path, window, cx);
+            let answer = prompt.await;
+            cx.update(|window, cx| match answer {
+                Ok(Ok(paths)) => {
+                    for path in paths.into_iter().flatten() {
+                        chosen(path, window, cx);
+                    }
                 }
+                // The system has no such dialog.
+                Ok(Err(_)) => browse(host, want_executable, chosen, window, cx),
+                Err(_) => {}
             })
             .ok();
         })
         .detach();
+}
+
+/// Lets the user look through the folders of the service in a dialog of mia's own.
+fn browse(
+    host: Rc<dyn Host>,
+    want_executable: bool,
+    chosen: Chosen,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let is_here = host.is_here();
+    let picker = cx.new(|cx| Picker::new(host, want_executable, chosen, window, cx));
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let l = cx.language();
+        let title = match is_here {
+            true => l.choose_on_this_computer(),
+            false => l.choose_on_service(),
+        };
+        dialog
+            .title(title)
+            .w(cx.pixels(pt(520.)))
+            .on_ok(|_, _, _| false)
+            .child(picker.clone())
+    });
 }
 
 /// Puts a file from this window's machine where the service can read it, and tells its path there.

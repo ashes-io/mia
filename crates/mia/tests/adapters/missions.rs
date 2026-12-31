@@ -3,9 +3,9 @@
 use std::{path::Path, process::Command};
 
 use mia_domain::{
-    Bot, BotCommand, BotId, Command as MiaCommand, Duty, Ending, Formation, Item, ItemState,
+    Bot, BotCommand, BotId, Command as MiaCommand, Ending, Formation, Item, ItemState,
     MissionState, Mode, PermissionMode, Portrait, ProposalCommand, SessionCommand, SessionState,
-    Space, Team, TeamRow, TemplateSettings, Who, WishedMission, Words,
+    Space, TemplateSettings, WishedMission, Words,
 };
 use mock_api::Answer;
 use serde_json::{Value, json};
@@ -24,7 +24,7 @@ fn git(folder: &Path, arguments: &[&str]) -> String {
 }
 
 /// mia with a bot Ada in an empty repository.
-fn with_ada(subject: &'static Subject) -> (Whole, Space, Team) {
+fn with_ada(subject: &'static Subject) -> (Whole, Space) {
     let mia = Whole::open(subject);
     git(&mia.folder, &["init", "-q", "-b", "main"]);
     git(&mia.folder, &["config", "user.name", "Lin"]);
@@ -54,20 +54,12 @@ fn with_ada(subject: &'static Subject) -> (Whole, Space, Team) {
     let project = mia.project;
     mia.does(BotCommand::Join { bot, project });
     let space = Space::in_project(bot, project);
-    let team = Team {
-        id: Uuid::new_v4().into(),
-        name: "Own".into(),
-        rows: vec![TeamRow {
-            duty: Duty::Review,
-            entries: vec![Who::AsTheBot.into()],
-            elsewhere: false,
-        }],
-    };
-    (mia, space, team)
+    (mia, space)
 }
 
-/// The user asks for a mission in this formation, and agrees to what the bot proposes.
-fn begins(mia: &Whole, space: Space, formation: Formation, team: Option<Team>) {
+/// The user asks for a mission in this formation, and agrees to what the bot proposes if it needs
+/// that.
+fn begins(mia: &Whole, space: Space, formation: Formation) {
     let wish = WishedMission {
         formation,
         team: None,
@@ -80,9 +72,11 @@ fn begins(mia: &Whole, space: Space, formation: Formation, team: Option<Team>) {
         },
         steer: false,
     });
+    if formation.arrangement().needs_approval.is_none() {
+        return;
+    }
     wait_until(|| mia.now().proposals_in(space).next().is_some());
-    let mut proposal = mia.now().proposals[0].clone();
-    proposal.terms.team = team;
+    let proposal = mia.now().proposals[0].clone();
     mia.does(ProposalCommand::Begin {
         proposal: proposal.id,
         title: "Decoder".into(),
@@ -92,7 +86,7 @@ fn begins(mia: &Whole, space: Space, formation: Formation, team: Option<Team>) {
 }
 
 pub fn a_goal_is_reached_with_a_member(subject: &'static Subject) {
-    let (mia, space, team) = with_ada(subject);
+    let (mia, space) = with_ada(subject);
     let says = |who: &str, answer| mia.mock.agent.push_for(format!("You are {who}"), answer);
     let calls = |who: &str, tool: &str, arguments: Value| says(who, mia.call(tool, arguments));
     let ends = |who: &str| says(who, Answer::new().text("That is all for now."));
@@ -123,7 +117,7 @@ pub fn a_goal_is_reached_with_a_member(subject: &'static Subject) {
     calls("Ada", "end_mission", json!({"reached": true}));
     ends("Ada");
 
-    begins(&mia, space, Formation::Swarm, Some(team));
+    begins(&mia, space, Formation::Swarm);
     // What comes during a turn is read in it, and here the report is for the next one.
     wait_until(|| {
         let workbench = mia.now();
@@ -154,7 +148,7 @@ pub fn a_goal_is_reached_with_a_member(subject: &'static Subject) {
 }
 
 pub fn a_script_has_an_agent_look_again_at_what_another_has_changed(subject: &'static Subject) {
-    let (mia, space, _) = with_ada(subject);
+    let (mia, space) = with_ada(subject);
     let says = |who: &str, answer| mia.mock.agent.push_for(format!("You are {who}"), answer);
     let calls = |who: &str, tool: &str, arguments: Value| says(who, mia.call(tool, arguments));
     let ends = |who: &str| says(who, Answer::new().text("That is all for now."));
@@ -195,7 +189,7 @@ print("Eva says:", agent("Is it there now?", duty="review", name="Eva"))
     calls("Eva", "report", report("It is.", Value::Null));
     ends("Eva");
     ends("Ada");
-    begins(&mia, space, Formation::Workflow, None);
+    begins(&mia, space, Formation::Workflow);
     wait_until(|| {
         mia.now()
             .missions
@@ -444,7 +438,7 @@ fn five_agents_reach_a_goal_together() {
     );
     ends("# You are Ada");
 
-    begins(&mia, space, Formation::Orchestrator, None);
+    begins(&mia, space, Formation::Orchestrator);
     wait_until(|| {
         let wb = mia.now();
         let alpha_done = wb

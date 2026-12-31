@@ -5,13 +5,14 @@ use std::path::PathBuf;
 
 use gpui_kit::{Role, TestAppContext, test::TestWindowExt as _};
 use mia_domain::{
-    Command, FolderEntry, Formation, ProjectCommand, Refused, RemoteLine, Session, SessionId,
-    SessionState, Space, WishedMission, Words, Workbench,
+    AgentChoice, AgentId, Command, FolderEntry, Formation, Obstacle, PermissionMode,
+    ProjectCommand, Refused, RemoteLine, Selection, Session, SessionId, SessionState, Setup, Space,
+    WishedMission, Words, Workbench,
 };
 use mia_ui::{Away, Language};
 
 use crate::{
-    sample::{self, id},
+    sample::{self, Backstage, id},
     user::User,
 };
 
@@ -27,9 +28,9 @@ pub fn fresh() -> Workbench {
 
 fn started_session(commands: &[Command]) -> Option<(SessionId, mia_domain::ProjectId, Words)> {
     commands.iter().rev().find_map(|command| match command {
-        Command::Project(ProjectCommand::StartSession { id, project, words }) => {
-            Some((*id, *project, words.clone()))
-        }
+        Command::Project(ProjectCommand::StartSession {
+            id, project, words, ..
+        }) => Some((*id, *project, words.clone())),
         _ => None,
     })
 }
@@ -159,42 +160,132 @@ async fn a_folder_has_to_be_there_and_trusted_first(cx: &mut TestAppContext) {
     user.press("enter");
     assert_eq!(user.asked(), []);
     user.click_in("start", "Add a project");
-    assert!(user.names(Role::Heading).contains(&"Projects".into()));
+    user.picks_folder("/srv/projects/shop-web");
+    let add = ProjectCommand::Add("/srv/projects/shop-web".into());
+    assert_eq!(user.asked(), [add.clone().into()]);
 
     // What was written has waited.
     let mut workbench = fresh();
     workbench.projects.truncate(1);
     workbench.projects[0].trusted = false;
     user.show(Ok(workbench.clone()));
-    user.click("Back to the sessions");
     user.click("Begin");
-    assert_eq!(user.asked(), []);
+    assert_eq!(user.asked(), [add.clone().into()]);
     user.click("Trust this project");
     let trust = ProjectCommand::Trust {
         project: id(1),
         trusted: true,
     };
-    assert_eq!(user.asked(), [trust.into()]);
+    assert_eq!(user.asked(), [add.into(), trust.into()]);
     workbench.projects[0].trusted = true;
     user.show(Ok(workbench));
     user.click("Begin");
     let asked = user.asked();
-    assert_eq!(
-        asked[0],
-        ProjectCommand::Trust {
-            project: id(1),
-            trusted: true,
-        }
-        .into()
-    );
     assert!(
         matches!(
-            &asked[1..],
+            &asked[2..],
             [Command::Project(ProjectCommand::StartSession { project, words, .. })]
                 if *project == id(1) && *words == WISH.into()
         ),
         "{asked:#?}"
     );
+}
+
+impl User<'_> {
+    /// Answers the system's dialog.
+    fn picks_folder(&mut self, path: &str) {
+        let path = PathBuf::from(path);
+        let mut folders = self.backstage.remote_folders.borrow_mut();
+        folders.insert(path.clone(), Vec::new());
+        drop(folders);
+        (self.cx).simulate_path_prompt_response(|_| Some(vec![path]));
+        self.cx.run_until_parked();
+    }
+}
+
+/// What the last task is run with, if the user has said so.
+fn chosen_setup(commands: &[Command]) -> Option<Setup> {
+    let Some(Command::Project(ProjectCommand::StartSession { setup, .. })) = commands.last() else {
+        panic!("{commands:#?}");
+    };
+    setup.clone()
+}
+
+#[gpui_kit::test]
+async fn another_project_is_chosen_as_soon_as_it_is_added(cx: &mut TestAppContext) {
+    let mut user = User::of(fresh(), cx).await;
+    user.click("Project");
+    user.click("Add a project…");
+    user.picks_folder("/srv/projects/orbit");
+    let path = PathBuf::from("/srv/projects/orbit");
+    assert_eq!(user.asked(), [ProjectCommand::Add(path.clone()).into()]);
+
+    let mut workbench = fresh();
+    let mut orbit = workbench.projects[0].clone();
+    (orbit.id, orbit.name, orbit.path) = (id(77), "orbit".into(), path);
+    workbench.projects.push(orbit);
+    user.show(Ok(workbench));
+    user.click("What is to be done");
+    user.type_in(WISH);
+    user.press("enter");
+    let (_, project, _) = started_session(&user.asked()).unwrap();
+    assert_eq!(project, id(77));
+}
+
+#[gpui_kit::test]
+async fn the_agent_and_what_it_may_do_are_chosen_in_the_field(cx: &mut TestAppContext) {
+    let mut user = User::of(fresh(), cx).await;
+    user.resize(1400., 1200.);
+    user.type_in(WISH);
+    user.press("enter");
+    assert_eq!(chosen_setup(&user.asked()), None);
+
+    user.click("Model: Claude Code");
+    user.click("Codex, 0.180.0");
+    user.press("escape");
+    user.click("Permission: Asks first");
+    user.click("Full access");
+    let codex = Setup {
+        agent: AgentChoice {
+            agent: AgentId("codex".into()),
+            selection: Selection::default(),
+        },
+        mode: None,
+        permission: PermissionMode::FullAccess,
+    };
+    // It stays for the tasks that follow.
+    for _ in 0..2 {
+        user.click("What is to be done");
+        user.type_in(WISH);
+        user.press("enter");
+        assert_eq!(chosen_setup(&user.asked()), Some(codex.clone()));
+    }
+}
+
+#[gpui_kit::test]
+async fn whoever_has_no_agent_learns_how_to_get_one(cx: &mut TestAppContext) {
+    let backstage = Backstage::default();
+    let there: Vec<_> = (backstage.agents.borrow_mut().iter_mut())
+        .map(|agent| {
+            let missing = Obstacle::NotInstalled(agent.profile.id.0.clone());
+            std::mem::replace(&mut agent.found, Err(missing))
+        })
+        .collect();
+    let mut user = User::with(Ok(fresh().into()), backstage, cx).await;
+    user.type_in(WISH);
+    user.press("enter");
+    assert_eq!(user.asked(), []);
+    for agent in ["Claude Code", "Codex", "Pi"] {
+        assert!(user.sees(&format!("How to install {agent}")), "{agent}");
+    }
+
+    for (agent, found) in user.backstage.agents.borrow_mut().iter_mut().zip(there) {
+        agent.found = found;
+    }
+    user.click("Look again");
+    assert!(!user.sees("How to install Codex"));
+    user.click("Begin");
+    assert!(started_session(&user.asked()).is_some());
 }
 
 #[gpui_kit::test]

@@ -1,40 +1,52 @@
-//! What the user finds while nothing is open: choose a project and an optional task work mode,
-//! write what to build, and press Enter — Mia starts an isolated task session and spawns the lead
+//! What the user finds while nothing is open: choose a project, how the task is worked on, who
+//! does it and what they may do, write what to build, and press Enter — Mia starts an isolated task session and spawns the lead
 //! and specialists from role templates automatically.
+
+use std::{path::PathBuf, rc::Rc};
 
 use gpui_kit::{
     component::{
         Disableable as _, IndexPath, StyledExt as _, WindowExt as _,
         button::ButtonVariants as _,
         input::{InputEvent, InputState},
+        popover::Popover,
         select::{SelectEvent, SelectState},
     },
     prelude::*,
     *,
 };
 use mia_domain::{
-    Animal, Character, ConnectError, Person, Project, ProjectCommand, ProjectId, SessionId,
-    WishedMission, Words,
+    AgentChoice, Animal, Character, ConnectError, Person, Project, ProjectCommand, ProjectId,
+    Selection, SessionId, Setup, WishedMission, Words,
 };
 use uuid::Uuid;
 
 use super::new_session::project_hurdle;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Measures as _, Named, STRONG,
-    Surfaces as _, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, Measures as _, Named,
+    STRONG, Surfaces as _, TextSize as _,
     album::Thing,
-    bot::{effective_enabled_templates, template_settings},
+    bot::{
+        OnChange, agent_hurdle, agent_menu, effective_enabled_templates, template_settings,
+        usual_setup,
+    },
     bust, choice, circle,
     conversation::project_room_mention_candidates,
     form, heading, icon_button, main_button, main_icon_button,
     mission::task_mode_choice,
-    pt, radius, select, small_button, spoken, text_field,
+    pt, radius, select,
+    service_files::{self, PathTarget},
+    setup::{Room, agent_chip, permission_choice, words_of},
+    small_button, spoken, text_field,
     window::desk::{Desk, Spot},
     words_field::{WordsField, Wrote},
 };
 
 /// How many lines the field shows before it scrolls.
 const LINES: usize = 8;
+
+/// The template of whoever takes on a task that names nobody.
+const LEAD: &str = "tech-lead";
 
 /// Built-in specialist chips previewed quietly below the start field, in representative order.
 const PREVIEW_ROLES: &[&str] = &[
@@ -52,11 +64,16 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
 
 struct Start {
     desk: Entity<Desk>,
-    projects: Entity<SelectState<Vec<Named<ProjectId>>>>,
+    /// The last entry stands for a project that is not there yet.
+    projects: Entity<SelectState<Vec<Named<Option<ProjectId>>>>>,
     known_projects: Vec<(ProjectId, SharedString)>,
     shown_project: Option<ProjectId>,
+    /// The folder of a project that the user has just added, until it is there.
+    awaited_project: Option<PathBuf>,
     words: Entity<WordsField>,
     wish: Option<WishedMission>,
+    /// How the bot is run. `None` while the user has chosen nothing.
+    setup: Option<Setup>,
     is_sending: bool,
     /// On a brand-new install, whether the user chose to connect to another computer instead.
     connects_elsewhere: bool,
@@ -72,14 +89,30 @@ struct Start {
 impl Start {
     fn new(desk: &Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let projects = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
-        cx.subscribe(&projects, |this: &mut Self, _, event, cx| {
-            let SelectEvent::Confirm(project) = event;
-            this.shown_project = *project;
-            this.desk
-                .update(cx, |desk, cx| desk.select_start_project(*project, cx));
-            cx.notify();
+        cx.subscribe_in(
+            &projects,
+            window,
+            |this: &mut Self, _, event, window, cx| match event {
+                SelectEvent::Confirm(Some(None)) => {
+                    this.show_project(window, cx);
+                    this.add_project(window, cx);
+                }
+                SelectEvent::Confirm(project) => {
+                    this.shown_project = project.flatten();
+                    let project = this.shown_project;
+                    this.desk
+                        .update(cx, |desk, cx| desk.select_start_project(project, cx));
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
+        cx.observe_global_in::<Language>(window, |start, window, cx| {
+            start.show_project(window, cx);
         })
         .detach();
+        let agents = desk.read(cx).agents().clone();
+        cx.observe(&agents, |_, _, cx| cx.notify()).detach();
 
         let (host, initial_revision) = {
             let state = desk.read(cx);
@@ -131,8 +164,10 @@ impl Start {
             projects,
             known_projects: Vec::new(),
             shown_project: None,
+            awaited_project: None,
             words,
             wish: None,
+            setup: None,
             is_sending: false,
             connects_elsewhere: false,
             device_name,
@@ -151,8 +186,52 @@ impl Start {
         start
     }
 
+    /// Lets the user pick a folder, which becomes a project and is the chosen one then.
+    fn add_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let host = self.desk.read(cx).host().clone();
+        let start = cx.weak_entity();
+        let chosen = move |folder, window: &mut Window, cx: &mut App| {
+            start
+                .update(cx, |start, cx| start.add_folder(folder, window, cx))
+                .ok();
+        };
+        service_files::choose_path(host, PathTarget::Folder, chosen, window, cx);
+    }
+
+    fn add_folder(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        // The service may know the folder by another path.
+        let host = self.desk.read(cx).host().clone();
+        let found = host.list_folder(Some(folder), cx);
+        cx.spawn_in(window, async move |start, cx| {
+            let found = found.await;
+            start
+                .update_in(cx, |start, window, cx| match found {
+                    Ok(listing) => {
+                        start.awaited_project = Some(listing.path.clone());
+                        let add = ProjectCommand::Add(listing.path);
+                        start.desk.update(cx, |desk, cx| desk.send(add, cx));
+                        start.sync_projects(window, cx);
+                    }
+                    Err(refused) => {
+                        (start.desk).update(cx, |desk, cx| desk.refuse(refused, cx));
+                    }
+                })
+                .ok();
+        })
+        .detach();
+    }
+
     fn sync_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (known, chosen, at) = {
+        let added = self.awaited_project.as_ref().and_then(|path| {
+            let mut projects = self.desk.read(cx).workbench().projects.iter();
+            projects.find(|it| it.path == *path).map(|it| it.id)
+        });
+        if added.is_some() {
+            self.awaited_project = None;
+            self.desk
+                .update(cx, |desk, cx| desk.select_start_project(added, cx));
+        }
+        let (known, chosen) = {
             let state = self.desk.read(cx);
             let projects = &state.workbench().projects;
             let name = |project: &Project| (project.id, project.name.clone().into());
@@ -161,23 +240,99 @@ impl Start {
             if known == self.known_projects && chosen == self.shown_project {
                 return;
             }
-            let at = projects.iter().position(|it| Some(it.id) == chosen);
-            (known, chosen, at)
+            (known, chosen)
         };
-        let list_changed = known != self.known_projects;
         self.known_projects = known;
         self.shown_project = chosen;
-        let named: Vec<_> = self
-            .known_projects
-            .iter()
-            .map(|(id, name)| Named(*id, name.clone()))
+        self.show_project(window, cx);
+    }
+
+    /// Shows the projects to choose from, and which one is chosen.
+    fn show_project(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let known = self.known_projects.iter();
+        let at = known
+            .clone()
+            .position(|(id, _)| Some(*id) == self.shown_project);
+        let mut named: Vec<_> = known
+            .map(|(id, name)| Named(Some(*id), name.clone()))
             .collect();
+        named.push(Named(None, cx.language().add_another_project().into()));
         self.projects.update(cx, |projects, cx| {
-            if list_changed {
-                projects.set_items(named, window, cx);
-            }
+            projects.set_items(named, window, cx);
             projects.set_selected_index(at.map(IndexPath::new), window, cx);
         });
+    }
+
+    /// How the bot of the next task is run. `None` if mia knows no agent at all.
+    fn setup(&self, cx: &mut App) -> Option<Setup> {
+        if let Some(setup) = &self.setup {
+            return Some(setup.clone());
+        }
+        let templates = template_settings(&self.desk, cx);
+        let mut templates = effective_enabled_templates(&templates, cx.language()).into_iter();
+        let agent = templates.find(|it| it.id == LEAD).and_then(|it| it.agent);
+        let agents = self.desk.read(cx).agents().clone();
+        let is_there = |choice: &AgentChoice| {
+            agents.update(cx, |agents, cx| !agents.is_missing(&choice.agent, cx))
+        };
+        let Some(agent) = agent.filter(is_there) else {
+            return usual_setup(&self.desk, cx);
+        };
+        let settings = self.desk.read(cx).agent_settings();
+        Some(Setup {
+            agent: agent.clone(),
+            ..Setup::of(agent.agent, &settings)
+        })
+    }
+
+    /// The controls that change how the bot is run: what it may do, and its agent and model.
+    fn setup_chips(&self, setup: &Setup, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
+        let start = cx.weak_entity();
+        let change = move |setup: Setup, cx: &mut App| {
+            start
+                .update(cx, |start, cx| {
+                    start.setup = Some(setup);
+                    cx.notify();
+                })
+                .ok();
+        };
+        let id = &setup.agent.agent;
+        let usual = self.desk.read(cx).agent_settings().mode(id);
+        let agents = self.desk.read(cx).agents().clone();
+        let profile = agents.read(cx).profile(id).cloned();
+        let models = agents.update(cx, |agents, cx| {
+            // To ask an agent for its models takes a while, and they are only wanted for the name
+            // of the one that is chosen.
+            let is_chosen = setup.agent.selection != Selection::default();
+            let models = is_chosen.then(|| agents.models(id, cx).cloned());
+            models.flatten().and_then(Result::ok).unwrap_or_default()
+        });
+        let offered = profile
+            .as_ref()
+            .map_or(Vec::new(), |it| setup.permissions(it, usual).to_vec());
+        let permission = {
+            let (before, change) = (setup.clone(), change.clone());
+            let change = move |permission, cx: &mut App| {
+                let setup = before.clone();
+                change(
+                    Setup {
+                        permission,
+                        ..setup
+                    },
+                    cx,
+                );
+            };
+            permission_choice(setup.permission, offered, change, cx)
+        };
+        let chosen = words_of(&setup.agent.selection, None, &models);
+        let trigger = agent_chip(id, profile.as_ref(), &chosen, Room::Enough, cx);
+        let (desk, setup) = (self.desk.clone(), setup.clone());
+        let on_change: OnChange = Rc::new(move |setup, _, cx| change(setup, cx));
+        let agent = Popover::new("model")
+            .anchor(Anchor::BottomRight)
+            .trigger(trigger)
+            .content(move |_, window, cx| agent_menu(&desk, &setup, on_change.clone(), window, cx));
+        (permission, agent.into_any_element())
     }
 
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -325,6 +480,10 @@ impl Start {
         let Some(project) = self.desk.read(cx).trusted_start_project() else {
             return;
         };
+        let setup = self.setup(cx);
+        if setup.is_some_and(|it| agent_hurdle(&self.desk, &it, cx).is_some()) {
+            return;
+        }
         let words = Words {
             wish: self.wish,
             ..self.words.read(cx).said(cx)
@@ -335,7 +494,12 @@ impl Start {
         self.is_sending = true;
         cx.notify();
         let id: SessionId = Uuid::now_v7().into();
-        let command = ProjectCommand::StartSession { id, project, words };
+        let command = ProjectCommand::StartSession {
+            id,
+            project,
+            words,
+            setup: self.setup.clone(),
+        };
         let sent = self.desk.update(cx, |desk, cx| {
             desk.await_session(id, cx);
             desk.order(command, cx)
@@ -365,14 +529,26 @@ impl Start {
         let has_words = !self.words.read(cx).is_empty(cx);
         let name = l.project();
         let projects = select(&self.projects, name, cx).placeholder(name);
+        let setup = self.setup(cx);
+        let agent_hurdle = setup
+            .as_ref()
+            .and_then(|setup| agent_hurdle(&self.desk, setup, cx));
+        let is_able = agent_hurdle.is_none();
+        let (permission, agent) = setup.map(|it| self.setup_chips(&it, cx)).unzip();
+        let this = cx.weak_entity();
+        let add_project = move |window: &mut Window, cx: &mut App| {
+            this.update(cx, |start, cx| start.add_project(window, cx))
+                .ok();
+        };
         let (hurdle, is_ready) = {
             let state = self.desk.read(cx);
             let chosen = state
                 .start_project()
                 .and_then(|id| state.workbench().project(id));
-            let hurdle = project_hurdle(&self.desk, chosen, cx).map(IntoElement::into_any_element);
-            let is_ready = !self.is_sending && state.trusted_start_project().is_some();
-            (hurdle, is_ready)
+            let hurdle =
+                agent_hurdle.or_else(|| project_hurdle(&self.desk, chosen, add_project, cx));
+            let has_project = state.trusted_start_project().is_some();
+            (hurdle, !self.is_sending && is_able && has_project)
         };
         let this = cx.weak_entity();
         let mode = task_mode_choice(
@@ -421,7 +597,9 @@ impl Start {
                             .child(add)
                             .child(div().w(pt(160.)).child(projects.w_full()))
                             .child(mode)
+                            .children(permission)
                             .child(div().flex_1())
+                            .children(agent)
                             .child(begin),
                     ),
             )

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use mia_domain::{
     AgentChoice, AgentId, AgentSettings, Bot, BotFile, BotTemplate, Duty, Gender, MissionSettings,
     Mode, Obstacle, PermissionMode, Portrait, ProjectId, Refused, Role, Selection, Session,
-    SessionId, Space, TemplateSettings, Words,
+    SessionId, Setup, Space, TemplateSettings, Words,
 };
 use mia_language::{Language, is_cjk};
 use uuid::Uuid;
@@ -362,8 +362,16 @@ impl Core {
         tpl: BotTemplate,
         id: SessionId,
         title: Option<String>,
+        setup: Option<Setup>,
     ) -> Result<SessionId, Refused> {
-        let (agent, mode, permission) = self.default_setup_for_template(&tpl)?;
+        let (agent, mode, permission) = match setup {
+            Some(setup) => {
+                let mode = self.mode(&setup.agent.agent, setup.mode)?;
+                self.check_permission(&setup.agent.agent, mode, setup.permission)?;
+                (setup.agent, mode, setup.permission)
+            }
+            None => self.default_setup_for_template(&tpl)?,
+        };
         let (name, portrait) = self.generate_persona(Some(project), next_seed());
         let bot_id = new_id();
         let bot = Bot {
@@ -484,18 +492,21 @@ impl Core {
             return Ok(home_id);
         }
 
-        self.spawn_template_bot_session(project, tpl, new_id(), None)
+        self.spawn_template_bot_session(project, tpl, new_id(), None, None)
     }
 
     /// Handles `ProjectCommand::StartSession { id, project, words }`: opens a brand-new isolated
     /// task session with caller-chosen `id`. An `@<ExistingBot>` prefix opens a new concurrent
     /// `Role::Home` line on that existing bot (sharing only Identity & Memory); otherwise Mia
     /// auto-spawns a fresh dedicated Bot from the `@`-mentioned template or `"tech-lead"`.
+    /// `setup` says how that one is run. Whoever is there already keeps their agent, and may do
+    /// in this session what the user allows, as far as their agent knows it.
     pub fn start_project_session(
         &mut self,
         id: SessionId,
         project: ProjectId,
         words: Words,
+        setup: Option<Setup>,
     ) -> Result<(), Refused> {
         let known = self
             .ledger
@@ -515,6 +526,13 @@ impl Core {
             }
             self.take_pictures(id, &words)?;
             self.open_bot_home_session(id, existing_space, String::new())?;
+            if let Some(Setup { permission, .. }) = setup {
+                let line = self.known(id)?;
+                let known = self.check_permission(&line.agent.agent, line.mode, permission);
+                if known.is_ok() {
+                    self.existing(id)?.permission = permission;
+                }
+            }
             return self.say(id, words, false);
         }
 
@@ -525,7 +543,7 @@ impl Core {
             .template_by_id(&tpl_id)
             .unwrap_or_else(|| self.resolve_template(Some(&tpl_id), Some(&Duty::Lead), "", 1));
         self.take_pictures(id, &words)?;
-        self.spawn_template_bot_session(project, tpl, id, Some(String::new()))?;
+        self.spawn_template_bot_session(project, tpl, id, Some(String::new()), setup)?;
         self.say(id, words, false)
     }
 
@@ -580,7 +598,7 @@ impl Core {
                 self.resolve_template(Some("tech-lead"), Some(&Duty::Lead), "", 1)
             });
             let fresh =
-                self.spawn_template_bot_session(project, tpl, new_id(), Some(String::new()))?;
+                self.spawn_template_bot_session(project, tpl, new_id(), Some(String::new()), None)?;
             return self.say(fresh, words, false);
         }
 

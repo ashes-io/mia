@@ -8,13 +8,13 @@ use gpui_kit::{
     *,
 };
 use jiff::tz::TimeZone;
-use mia_domain::{Bot, BotCommand, BotId, Refused, Workbench};
+use mia_domain::{Bot, BotCommand, BotId, Refused, Setup, Workbench};
 
 use super::{automations, files::BotFiles, head, section};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Measures as _, Surfaces as _,
     TextSize as _,
-    bot::{Setup, Who, one_line, setup_lines},
+    bot::{Who, one_line, setup_lines},
     button,
     conversation::rounded,
     form, form_name, hint, icon_button, main_button, pt, switch,

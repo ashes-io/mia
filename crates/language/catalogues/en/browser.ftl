@@ -56,6 +56,7 @@ file-downloaded = { $file } has been downloaded
 show-in-folder = Show in folder
 save-download = Save…
 choose-on-service = Choose on the service’s computer
+choose-on-this-computer = Choose on this computer
 up-one-folder = Up
 choose-this-folder = Choose this folder
 empty-folder = Empty folder
