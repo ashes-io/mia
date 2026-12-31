@@ -13,6 +13,7 @@ divide = Divide. With Shift: downwards
 fill-the-area = Fill the whole area
 back-to-its-place = Back to its place
 close-pane = Close the pane
+open-beside = Open beside
 go-to-pane = Go to this pane
 side-panel = Side panel
 

@@ -71,7 +71,6 @@ new-session-with = New session with { $bot }
 items-done = Done
 tokens-today = Tokens today
 
-what-is-it-called = What is it called?
 position = Position
 example-of-a-position = Position, such as Engineer
 

@@ -370,11 +370,9 @@ impl BotItems {
             }
         };
         let actions = [new_session, new_item, pause].map(|it| it.text_color(tones.on_banner));
-        let job = div()
-            .truncate()
-            .second()
-            .text_color(soft)
-            .child(joined(project.into_iter().chain([bot.job.clone()])));
+        let job = div().truncate().second().text_color(soft).child(joined(
+            project.into_iter().chain([l.job_of(bot).to_owned()]),
+        ));
         // The buttons have a line of their own, or else nothing is left of the name.
         let words = div()
             .v_flex()

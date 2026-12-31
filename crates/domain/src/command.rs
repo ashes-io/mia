@@ -429,6 +429,13 @@ pub enum AutomationCommand {
         space: Space,
         plan: Plan,
     },
+    /// Like `Create`, for the bot that leads in a trusted project. If there is none yet, it comes
+    /// to be.
+    CreateIn {
+        id: AutomationId,
+        project: ProjectId,
+        plan: Plan,
+    },
     Edit {
         automation: AutomationId,
         plan: Plan,

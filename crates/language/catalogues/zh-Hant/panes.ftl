@@ -10,6 +10,7 @@ divide = 拆分窗格，按住Shift向下拆分
 fill-the-area = 佔滿整個區域
 back-to-its-place = 還原位置
 close-pane = 關閉窗格
+open-beside = 在旁邊開啟
 go-to-pane = 切換到該窗格
 side-panel = 側邊欄
 

@@ -44,7 +44,6 @@ talk-to-it = 話す
 new-session-with = { $bot }と新しいセッション
 items-done = 完了
 tokens-today = 今日のトークン
-what-is-it-called = 名前は何ですか？
 position = 役職
 example-of-a-position = 役職（例：エンジニア）
 no-project = プロジェクトなし

@@ -697,7 +697,7 @@ impl Language {
         let bots = workbench.bots.iter();
         bots.map(move |bot| {
             let name = Called::bot(bot, self).spoken();
-            Entry::new(Goal::Home(bot.id), name, bot.job.clone())
+            Entry::new(Goal::Home(bot.id), name, self.job_of(bot))
         })
     }
 

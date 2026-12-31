@@ -10,14 +10,15 @@ use gpui_kit::{
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Automation, AutomationCommand, AutomationId, BotId, Plan, Precheck, ProjectId, Refused, RunIn,
-    Space, Wake,
+    Space, Wake, Workbench, title_of,
 };
 use uuid::Uuid;
 
 use super::when::{Lack, Projects, When, projects};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, Named, TextSize as _, button,
-    choice, form, hint, main_button, pt, select, switch, text_field, window::desk::Desk,
+    choice, form, hint, main_button, pt, select, switch, text_field,
+    window::{desk::Desk, words::joined},
 };
 
 /// The plan of an automation, as the user is changing it. It counts once they have saved it,
@@ -29,9 +30,9 @@ pub struct Editor {
     /// What the fields were filled in from, and what was in them then.
     before: Option<Plan>,
     filled_in: Option<Fields>,
-    /// Whom it wakes. That cannot be changed later.
-    space: Option<Space>,
-    spaces: Entity<SelectState<Vec<Named<Space>>>>,
+    /// Whom a new one wakes. That cannot be changed later.
+    whom: Option<Whom>,
+    offered: Entity<SelectState<Vec<Named<Whom>>>>,
     name: Entity<InputState>,
     when: Entity<When>,
     instructions: Entity<TextareaState>,
@@ -44,6 +45,13 @@ pub struct Editor {
     /// What mia had against it.
     refused: Option<Refused>,
     saving: Option<Task<()>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Whom {
+    /// Whoever leads there.
+    Project(ProjectId),
+    Bot(Space),
 }
 
 /// What is in the fields, whether it makes sense or not.
@@ -59,8 +67,7 @@ struct Fields {
 /// What is missing before the plan can be carried out.
 #[derive(Clone, Debug, PartialEq)]
 enum Gap {
-    Bot,
-    Name,
+    Whom,
     When(Lack),
     Instructions,
     Command,
@@ -77,39 +84,31 @@ impl Editor {
     ) -> Self {
         let l = cx.language();
         let plan = automation.map(|it| it.plan.clone());
-        let space = automation.map(|it| it.space);
-        let space = space.or(bot.map(Space::without_project));
-
-        let workbench = desk.read(cx).workbench();
-        let known = workbench.bots.iter();
-        let known: Vec<_> = known.flat_map(|bot| workbench.spaces_of(bot.id)).collect();
-        let at = known.iter().position(|it| Some(*it) == space);
-        let names = known.into_iter();
-        let names: Vec<_> = names
-            .map(|it| Named(it, l.space(it, workbench).into()))
-            .collect();
-        let spaces = cx.new(|cx| SelectState::new(names, at.map(IndexPath::new), window, cx));
+        let offers = l.whom_to_wake(desk.read(cx).workbench());
+        let whom = match (bot, &offers[..]) {
+            (Some(bot), _) => Some(Whom::Bot(Space::without_project(bot))),
+            // With one project there is nothing to choose.
+            (None, [Named(only @ Whom::Project(_), _), others @ ..])
+                if !others.iter().any(|it| matches!(it.0, Whom::Project(_))) =>
+            {
+                Some(*only)
+            }
+            (None, [Named(only, _)]) => Some(*only),
+            _ => None,
+        };
+        let at = offers.iter().position(|it| Some(it.0) == whom);
+        let offered = cx.new(|cx| SelectState::new(offers, at.map(IndexPath::new), window, cx));
         cx.observe_global_in::<Language>(window, |this, window, cx| {
-            let l = cx.language();
-            let workbench = this.desk.read(cx).workbench();
-            let known: Vec<_> = workbench
-                .bots
-                .iter()
-                .flat_map(|bot| workbench.spaces_of(bot.id))
-                .collect();
-            let at = known.iter().position(|it| Some(*it) == this.space);
-            let names = known
-                .into_iter()
-                .map(|it| Named(it, l.space(it, workbench).into()))
-                .collect();
-            this.spaces.update(cx, |spaces, cx| {
-                spaces.set_items(names, window, cx);
-                spaces.set_selected_index(at.map(IndexPath::new), window, cx);
+            let offers = cx.language().whom_to_wake(this.desk.read(cx).workbench());
+            let at = offers.iter().position(|it| Some(it.0) == this.whom);
+            this.offered.update(cx, |offered, cx| {
+                offered.set_items(offers, window, cx);
+                offered.set_selected_index(at.map(IndexPath::new), window, cx);
             });
         })
         .detach();
-        cx.subscribe(&spaces, |this, _, SelectEvent::Confirm(space), cx| {
-            this.space = *space;
+        cx.subscribe(&offered, |this, _, SelectEvent::Confirm(whom), cx| {
+            this.whom = *whom;
             this.change(cx);
         })
         .detach();
@@ -122,7 +121,7 @@ impl Editor {
         };
         let precheck = plan.as_ref().and_then(|plan| plan.precheck.clone());
         let name = field(plan.as_ref().map_or("", |plan| &plan.name), |l| {
-            l.what_is_it_called()
+            l.named_after_the_task()
         });
         let command = field(
             precheck.as_ref().map_or("", |precheck| &precheck.command),
@@ -150,8 +149,8 @@ impl Editor {
         let mut editor = Self {
             desk: desk.clone(),
             automation: automation.map(|it| it.id),
-            space,
-            spaces,
+            whom,
+            offered,
             name,
             when,
             instructions,
@@ -170,7 +169,8 @@ impl Editor {
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
-        self.name.update(cx, |name, cx| name.focus(window, cx));
+        self.instructions
+            .update(cx, |field, cx| field.focus(window, cx));
     }
 
     /// What the fields were filled in from.
@@ -206,22 +206,25 @@ impl Editor {
         }
         let fields = self.fields(cx);
         let now = self.desk.read(cx).now();
-        let (Ok(plan), Some(space)) = (fields.plan(now), self.space) else {
+        let Ok(plan) = fields.plan(now) else {
             self.told = true;
             return cx.notify();
         };
         let known = self.automation;
         let id = known.unwrap_or_else(|| Uuid::now_v7().into());
-        let command = match known {
-            Some(automation) => AutomationCommand::Edit {
-                automation,
-                plan: plan.clone(),
-            },
-            None => AutomationCommand::Create {
-                id,
-                space,
-                plan: plan.clone(),
-            },
+        let command = {
+            let plan = plan.clone();
+            match (known, self.whom) {
+                (Some(automation), _) => AutomationCommand::Edit { automation, plan },
+                (None, Some(Whom::Bot(space))) => AutomationCommand::Create { id, space, plan },
+                (None, Some(Whom::Project(project))) => {
+                    AutomationCommand::CreateIn { id, project, plan }
+                }
+                (None, None) => {
+                    self.told = true;
+                    return cx.notify();
+                }
+            }
         };
         let host = self.desk.read(cx).host().clone();
         let saved = host.send(command.into(), cx);
@@ -341,13 +344,14 @@ impl Fields {
             true => Err(gap),
             false => Ok(text.clone()),
         };
-        let name = filled(&self.name, Gap::Name)?;
+        let instructions = filled(&self.instructions, Gap::Instructions)?;
+        let name = Some(self.name.clone()).filter(|name| !name.is_empty());
+        let name = name.or_else(|| title_of(&instructions)).unwrap_or_default();
         let wake = self.wake.clone().map_err(Gap::When)?;
         if let Wake::At { schedule, .. } = &wake {
             let next = schedule.next_after(now, &TimeZone::system());
             next.ok_or(Gap::When(Lack::Past))?;
         }
-        let instructions = filled(&self.instructions, Gap::Instructions)?;
         let precheck = match &self.precheck {
             None => None,
             Some((command, project)) => Some(Precheck {
@@ -369,10 +373,12 @@ impl Render for Editor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let p = cx.palette();
-        let gap = match self.space {
+        let plan = self.fields(cx).plan(self.desk.read(cx).now());
+        let gap = match plan {
             _ if !self.told => None,
-            None => Some(Gap::Bot),
-            Some(_) => self.fields(cx).plan(self.desk.read(cx).now()).err(),
+            Err(gap) => Some(gap),
+            Ok(_) if self.automation.is_none() && self.whom.is_none() => Some(Gap::Whom),
+            Ok(_) => None,
         };
         let lack = match &gap {
             Some(Gap::When(lack)) => Some(lack.clone()),
@@ -385,19 +391,19 @@ impl Render for Editor {
         let name = l.name();
         let whom = l.whom_it_wakes();
         let task = l.what_it_is_to_do();
-        let bot = self.automation.is_none().then(|| {
-            let spaces = select(&self.spaces, whom, cx)
-                .placeholder(l.choose_a_bot())
+        let whom = self.automation.is_none().then(|| {
+            let offered = select(&self.offered, whom, cx)
+                .placeholder(l.choose_a_project_or_a_bot())
                 .w_full();
-            FormLine::new(whom, spaces).problem(gap(&[Gap::Bot]))
+            FormLine::new(whom, offered).problem(gap(&[Gap::Whom]))
         });
         let refused = self.refused.as_ref();
-        let named = FormLine::new(name, text_field(&self.name, name, cx).w_full())
-            .problem(gap(&[Gap::Name]))
-            .or_problem(refused.map(|refused| match refused {
+        let named = FormLine::new(name, text_field(&self.name, name, cx).w_full()).problem(
+            refused.map(|refused| match refused {
                 Refused::NameTaken => l.bot_has_another_automation_of_this_name().into(),
                 refused => l.refused(refused),
-            }));
+            }),
+        );
         let planned = self
             .filled_in
             .as_ref()
@@ -420,20 +426,31 @@ impl Render for Editor {
             true => precheck,
             false => precheck.small(),
         };
-        let lines =
-            bot.into_iter()
-                .chain([named])
-                .chain(when)
-                .chain([instructions, run_in, precheck]);
+        let lines = std::iter::once(instructions)
+            .chain(whom)
+            .chain(when)
+            .chain([named, run_in, precheck]);
         form(lines, cx)
     }
 }
 
 impl Language {
+    /// The projects, for whoever leads there, and then all bots.
+    fn whom_to_wake(self, workbench: &Workbench) -> Vec<Named<Whom>> {
+        let projects = workbench.projects.iter().filter(|project| project.trusted);
+        let projects = projects.map(|project| {
+            let name = joined([&*project.name, self.mia_picks_the_bot()]);
+            Named(Whom::Project(project.id), name.into())
+        });
+        let bots = workbench.bots.iter();
+        let spaces = bots.flat_map(|bot| workbench.spaces_of(bot.id));
+        let bots = spaces.map(|space| Named(Whom::Bot(space), self.space(space, workbench).into()));
+        projects.chain(bots).collect()
+    }
+
     fn gap(self, gap: &Gap) -> SharedString {
         match gap {
-            Gap::Bot => self.choose_whom_it_wakes(),
-            Gap::Name => self.it_needs_a_name(),
+            Gap::Whom => self.choose_a_project_or_a_bot(),
             Gap::Instructions => self.say_what_the_bot_is_to_do(),
             Gap::Command => self.the_command_is_missing(),
             Gap::Folder => self.choose_where_the_command_runs(),

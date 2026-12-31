@@ -22,11 +22,11 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_browser::{DownloadError, NoBrowser, Program, Refusal, Size as BrowserSize};
 use mia_domain::{
-    AgentChoice, AgentId, AgentSettings, AutomationId, Bot, BotFile, ChangedFile,
+    AgentChoice, AgentId, AgentSettings, Automation, AutomationId, Bot, BotFile, ChangedFile,
     ClientEnvironments, Command, CommitId, EnvironmentTarget, Installation, Loss, ModelSpec,
-    Obstacle, PageId, PermissionMode, Picture, PictureId, Portrait, Profile, Project, Refused,
-    RemoteLine, Role as SessionRole, Run, Secret, Selection, Session, SessionId, Space, Workbench,
-    Written,
+    Obstacle, PageId, PermissionMode, Picture, PictureId, Plan, Planner, Portrait, Profile,
+    Project, Refused, RemoteLine, Role as SessionRole, Run, RunIn, Schedule, Secret, Selection,
+    Session, SessionId, Space, Wake, Workbench, Written,
 };
 use mia_models::{Draft, Helper};
 use serde_json::json;
@@ -34,7 +34,7 @@ use uuid::Uuid;
 
 use super::{
     MainWindow,
-    desk::{Covers, Desk, Panel, Spot},
+    desk::{Covers, Desk, Page, Panel, Spot},
     frame::moves_window,
     pane::Content,
     side::Side,
@@ -262,7 +262,19 @@ fn sample_workbench() -> Workbench {
         target: Some("main".into()),
         left_out: 0,
     });
+    let hourly = Plan {
+        name: "Reviews".into(),
+        wake: Wake::At {
+            schedule: Schedule::Every { minutes: 60 },
+            grace: Default::default(),
+        },
+        instructions: "Look at the open pull requests.".into(),
+        run_in: RunIn::Home,
+        precheck: None,
+    };
+    let reviews = Automation::new(id(20), space, hourly, Planner::User, Timestamp::UNIX_EPOCH);
     let mut workbench = Workbench {
+        automations: vec![reviews],
         projects: vec![project],
         bots: vec![bot],
         sessions: vec![session],
@@ -703,7 +715,7 @@ async fn header_controls_and_window_buttons_occlude_drag_while_empty_space_remai
     // 4. PageHeader (Automations with folded column) — column_button, env switcher, Back to the
     // sessions, page action button, and window_buttons occlude Drag; empty spacer drags.
     h.resize(1400., 900.);
-    desk.update(h.cx, |desk, cx| desk.begin_automation(None, cx));
+    desk.update(h.cx, |desk, cx| desk.go(Page::Automations, cx));
     let side_col_btn = h.find_label("Side column").bounds();
     let env_btn = h.find_label("This computer").bounds();
     let back_to_sessions = h.find_label("Back to the sessions").bounds();

@@ -83,6 +83,17 @@ impl Core {
                 self.ledger.add(automation);
                 Ok(())
             }
+            AutomationCommand::CreateIn { id, project, plan } => {
+                let known = self.ledger.workbench().project(project);
+                if !known.ok_or(Refused::Gone)?.trusted {
+                    return Err(Obstacle::NotTrusted.into());
+                }
+                // No bot comes to be for a plan that cannot be carried out.
+                self.check_wake(&plan)?;
+                let lead = self.ensure_project_bot(project, "tech-lead")?;
+                let space = self.known(lead)?.space().ok_or(Refused::Gone)?;
+                self.automation_command(AutomationCommand::Create { id, space, plan })
+            }
             AutomationCommand::Edit { automation, plan } => {
                 let known = self.automation(automation)?;
                 self.check_plan(automation, known.space, &plan)?;
@@ -201,13 +212,20 @@ impl Core {
     fn check_plan(&self, id: AutomationId, space: Space, plan: &Plan) -> Result<(), Refused> {
         let workbench = self.ledger.workbench();
         workbench.bot(space.bot).ok_or(Refused::Gone)?;
-        let is_empty = |text: &str| text.trim().is_empty();
-        if is_empty(&plan.name) || is_empty(&plan.instructions) {
-            return Err(Refused::Empty);
-        }
+        self.check_wake(plan)?;
         let mut others = workbench.automations.iter().filter(|it| it.space == space);
         if others.any(|other| other.id != id && is_same_name(&other.plan.name, &plan.name)) {
             return Err(Refused::NameTaken);
+        }
+        Ok(())
+    }
+
+    /// What a plan needs, whomever it wakes.
+    fn check_wake(&self, plan: &Plan) -> Result<(), Refused> {
+        let workbench = self.ledger.workbench();
+        let is_empty = |text: &str| text.trim().is_empty();
+        if is_empty(&plan.name) || is_empty(&plan.instructions) {
+            return Err(Refused::Empty);
         }
         if let Some(precheck) = &plan.precheck {
             workbench.project(precheck.project).ok_or(Refused::Gone)?;

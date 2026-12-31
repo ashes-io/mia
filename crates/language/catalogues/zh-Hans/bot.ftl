@@ -57,7 +57,6 @@ new-session-with = 与{ $bot }新建会话
 items-done = 已完成
 tokens-today = 今日用量
 
-what-is-it-called = 输入名称
 position = 职位
 example-of-a-position = 职位，例如：工程师
 

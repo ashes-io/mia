@@ -373,7 +373,8 @@ async fn a_new_pane_filters_many_sessions_names_a_home_without_project_and_close
     let mut user = User::with(Ok(Arc::new(workbench)), Backstage::default(), cx).await;
 
     user.press("ctrl-\\");
-    assert!(user.sees("Filter sessions"));
+    let field = user.find("Filter sessions");
+    assert_eq!(field.placeholder(), Some("Filter sessions"));
     assert!(
         user.see(|window| {
             window

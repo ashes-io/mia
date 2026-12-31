@@ -87,6 +87,36 @@ pub fn completed(session: SessionId) -> RunResult {
 }
 
 #[test]
+fn an_automation_for_a_project_wakes_the_bot_that_leads_there() {
+    let bench = Bench::new();
+    let project = bench.repository("decoder");
+    let create = |project, plan| {
+        let id = new_id();
+        let created = bench.tries(AutomationCommand::CreateIn { id, project, plan });
+        created.map(|()| bench.now().automation(id).unwrap().space)
+    };
+    let without_task = Plan {
+        instructions: " ".into(),
+        ..hourly()
+    };
+    assert_eq!(create(project, without_task), Err(Refused::Empty));
+    let foreign = bench.project("foreign", false);
+    let refused = create(foreign, hourly());
+    assert_eq!(refused, Err(Obstacle::NotTrusted.into()));
+    assert_eq!(bench.now().bots, []);
+
+    let space = create(project, hourly()).unwrap();
+    let workbench = bench.now();
+    let lead = workbench.bot(space.bot).unwrap();
+    assert_eq!(space, Space::in_project(lead.id, project));
+    assert_eq!(lead.template.as_deref(), Some("tech-lead"));
+
+    assert_eq!(create(project, hourly()), Err(Refused::NameTaken));
+    assert_eq!(create(project, reminder("2099-01-01T08:00:00Z")), Ok(space));
+    assert_eq!(bench.now().bots.len(), 1);
+}
+
+#[test]
 fn a_bot_is_woken_in_its_home_whenever_it_is_time() {
     let bench = Bench::new();
     bench.at("2026-12-23T09:00:00Z");

@@ -223,6 +223,27 @@ fn what_the_user_allows_stays_out_of_their_settings() {
 }
 
 #[test]
+fn it_edits_freely_once_the_user_allows_that_from_now_on() {
+    let bench = Bench::new(&CLAUDE);
+    let files = ["one.txt", "two.txt"].map(|name| bench.folder.join(name));
+    for file in &files {
+        let file = json!({"file_path": file, "content": "made"});
+        bench.mock.agent.push(Answer::new().call("Write", file));
+    }
+    bench.mock.agent.push(Answer::new().text("Made."));
+    let mut session = bench.open(bench.setup());
+    session.say("Make them");
+    let (_, inquiry) = session.asks();
+    respond(&session, &inquiry, Effect::AllowForSession);
+
+    let updates = session.turn();
+    let asked = |update: &Update| matches!(update, Update::Asking(_));
+    assert!(!updates.iter().any(asked), "{updates:#?}");
+    assert!(updates.contains(&Update::Permission(PermissionMode::AcceptEdits)));
+    assert!(files.iter().all(|file| file.exists()));
+}
+
+#[test]
 fn a_turn_that_the_agent_starts_by_itself_is_a_turn_like_any_other() {
     let bench = Bench::new(&CLAUDE);
     let command = json!({"command": "sleep 0.2", "description": "Wait", "run_in_background": true});

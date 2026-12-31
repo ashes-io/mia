@@ -57,7 +57,6 @@ new-session-with = 與{ $bot }新建工作階段
 items-done = 已完成
 tokens-today = 今日用量
 
-what-is-it-called = 輸入名稱
 position = 職位
 example-of-a-position = 職位，例如：工程師
 

@@ -201,17 +201,12 @@ impl Session {
         }
     }
 
-    /// Takes the first line in which there is something as its title. Tells whether there is one.
+    /// Takes its title from a text. Tells whether there is one.
     pub fn rename(&mut self, text: &str) -> bool {
-        let mut lines = text.lines().map(str::trim);
-        let Some(line) = lines.find(|line| !line.is_empty()) else {
+        let Some(title) = title_of(text) else {
             return false;
         };
-        self.title = match line.char_indices().nth(TITLE_LENGTH) {
-            None => line.into(),
-            // Whoever reads it sees that there was more.
-            Some(_) => line.chars().take(TITLE_LENGTH - 1).chain(['…']).collect(),
-        };
+        self.title = title;
         true
     }
 
@@ -312,6 +307,16 @@ impl Session {
 
 /// In characters. More would not fit on any row, and agents have to repeat the titles of workers.
 const TITLE_LENGTH: usize = 80;
+
+/// What something is called after a text: by the first line in which there is something.
+pub fn title_of(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    Some(match line.char_indices().nth(TITLE_LENGTH) {
+        None => line.into(),
+        // Whoever reads it sees that there was more.
+        Some(_) => line.chars().take(TITLE_LENGTH - 1).chain(['…']).collect(),
+    })
+}
 
 /// Why a session exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
