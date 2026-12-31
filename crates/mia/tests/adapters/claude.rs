@@ -32,6 +32,7 @@ pub(crate) const CLAUDE: Subject = Subject {
         .into()
     },
     shell: |command, _| ("Bash", json!({"command": command, "description": "Do it"})),
+    read: |file| ("Read", json!({"file_path": file})),
     write: |file, content| ("Write", json!({"file_path": file, "content": content})),
     question: Some(|question, answers| {
         let options: Vec<_> = answers

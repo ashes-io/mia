@@ -23,6 +23,7 @@ macro_rules! every_scenario {
             an_answer_is_streamed_and_then_recorded
             a_file_the_agent_writes_is_shown_as_a_change
             a_picture_is_seen
+            the_project_is_read_without_asking_and_changed_only_after_it
             an_allowed_tool_runs
             a_denied_tool_does_not_run
             what_is_allowed_for_the_session_is_not_asked_again
@@ -199,6 +200,43 @@ pub fn a_file_the_agent_writes_is_shown_as_a_change(subject: &Subject) {
         [&Line::Added("one".into()), &Line::Added("two".into())]
     );
     assert_eq!(*written, text("Written."));
+}
+
+pub fn the_project_is_read_without_asking_and_changed_only_after_it(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let project = bench.project();
+    let (notes, made) = ("src/notes.txt", project.path().join("made.txt"));
+    fs::create_dir(project.path().join("src")).unwrap();
+    fs::write(project.path().join(notes), "Forty-two lines.\n").unwrap();
+    let (read, notes) = (subject.read)(&project.path().join(notes));
+    let (write, content) = (subject.write)(&made, "made\n");
+    bench.mock.agent.push(Answer::new().call(read, notes));
+    bench.mock.agent.push(Answer::new().call(write, content));
+    bench
+        .mock
+        .agent
+        .always(Answer::new().text("Read, and not changed."));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Read it, then change it");
+    let stops =
+        |update: &Update| matches!(update, Update::Asking(_) | Update::Signal(Signal::Ended(_)));
+    let mut updates = session.until(stops);
+    let Some(Update::Asking(inquiry)) = updates.pop() else {
+        panic!("it was changed without asking: {updates:#?}");
+    };
+    let About::Tool { call, .. } = &inquiry.subject else {
+        panic!("{inquiry:#?}");
+    };
+    assert_eq!(call.kind, ToolKind::Edit, "{call:#?}");
+    assert_eq!(ends(&updates), [ToolEnd::Succeeded], "{updates:#?}");
+    assert!(mentions(
+        &bench.mock.agent.requests()[1],
+        "Forty-two lines."
+    ));
+    respond(&session, &inquiry, Effect::Deny);
+    session.turn();
+    assert!(!made.exists());
 }
 
 pub fn an_allowed_tool_runs(subject: &Subject) {

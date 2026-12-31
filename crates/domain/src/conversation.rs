@@ -114,13 +114,15 @@ impl Workbench {
         }
     }
 
-    /// The portrait of a bot, of a member, or for any other worker that of its bot.
+    /// The portrait of a bot, of a member, or of any other worker, which has that of its bot unless
+    /// it has one of its own.
     pub fn portrait_of(&self, party: Party) -> Option<Portrait> {
-        if let Party::Worker(worker) = party
-            && let Some(mission) = self.mission_of(worker)
-            && let Some(member) = mission.member(worker)
-        {
-            return Some(member.portrait);
+        if let Party::Worker(worker) = party {
+            let member = self.mission_of(worker).and_then(|it| it.member(worker));
+            let own = member.map(|member| member.portrait);
+            if let Some(own) = own.or_else(|| self.session(worker)?.portrait) {
+                return Some(own);
+            }
         }
         let bot = self.bot_of(party)?;
         Some(self.bot(bot)?.portrait)
@@ -337,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn a_member_has_its_own_portrait_and_another_worker_that_of_its_bot() {
+    fn a_member_has_its_own_portrait_and_another_worker_its_own_or_that_of_its_bot() {
         use crate::{
             Appointment, CommitId, Duty, Formation, Member, Mission, MissionLimits, Terms, Worktree,
         };
@@ -348,6 +350,12 @@ mod tests {
         assert_ne!(bot_portrait, member_portrait);
         assert_eq!(workbench.portrait_of(ada()), Some(bot_portrait));
         assert_eq!(workbench.portrait_of(worker()), Some(bot_portrait));
+        let Party::Worker(engineer) = worker() else {
+            unreachable!()
+        };
+        let engineer = workbench.sessions.iter_mut().find(|it| it.id == engineer);
+        engineer.unwrap().portrait = Some(member_portrait);
+        assert_eq!(workbench.portrait_of(worker()), Some(member_portrait));
 
         let member_id = id(9);
         let role = Role::Worker {

@@ -1,6 +1,6 @@
 //! What the user does with sessions, and what sessions do next.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, mem};
 
 use jiff::Timestamp;
 use mia_domain::{
@@ -107,8 +107,11 @@ impl Core {
                 self.check_permission(&known.agent.agent, known.mode, permission)?;
                 let changed = self.existing(session)?;
                 changed.agent.selection = selection;
-                changed.permission = permission;
+                let before = mem::replace(&mut changed.permission, permission);
                 self.apply_settings(session);
+                if before != permission {
+                    self.pass_on_permission(session);
+                }
                 Ok(())
             }
             Archive { session, archived } => self.archive(session, archived),

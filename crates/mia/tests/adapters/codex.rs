@@ -50,6 +50,13 @@ const fn codex(
         agent: "codex",
         prepare,
         shell,
+        // It has no tool for this, and its sandbox lets commands read everything.
+        read: |file| {
+            (
+                "exec_command",
+                json!({"cmd": format!("cat {}", file.display())}),
+            )
+        },
         write: |file, content| {
             let lines: String = content.lines().map(|line| format!("+{line}\n")).collect();
             patch(&format!("Add File: {}\n{lines}", file.display()))

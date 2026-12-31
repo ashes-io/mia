@@ -117,6 +117,19 @@ impl Agent for Claude {
     }
 }
 
+/// A folder as the rules of Claude Code name it, which is `/c/Users/lin` for `C:\\Users\\lin`.
+fn in_a_rule(folder: &Path) -> String {
+    let folder = folder.to_string_lossy();
+    if !cfg!(windows) {
+        return folder.into_owned();
+    }
+    let folder = folder.trim_start_matches(r"\\?\").replace('\\', "/");
+    match folder.split_once(':') {
+        Some((drive, rest)) => format!("/{}{rest}", drive.to_lowercase()),
+        None => folder,
+    }
+}
+
 /// What Claude Code is told in either mode. None of it touches the user's own settings, which
 /// go on to apply.
 fn arguments(setup: &Setup, hooks: Option<Value>) -> Vec<String> {
@@ -143,6 +156,11 @@ fn arguments(setup: &Setup, hooks: Option<Value>) -> Vec<String> {
         add("--model", model.clone());
     }
     let mut settings = json!(selection.options);
+    if let Some(project) = &setup.project {
+        // Adding the folder itself would ask about it on a terminal.
+        let files = format!("Read(/{}/**)", in_a_rule(project.path()));
+        settings["permissions"] = json!({"allow": [files]});
+    }
     if let Some(hooks) = hooks {
         settings["hooks"] = hooks;
         // The user chose theirs for another terminal than mia's, whose background it has to suit.

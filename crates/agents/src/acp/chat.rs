@@ -204,6 +204,11 @@ impl Chat {
         }
     }
 
+    /// What the agent may do without asking.
+    pub fn permission(&self) -> PermissionMode {
+        self.shared.state().settings.permission
+    }
+
     /// The agent has declared in a way of its own that the present turn has failed. What it
     /// writes about that is left out.
     pub fn fail(&self, reason: String) {

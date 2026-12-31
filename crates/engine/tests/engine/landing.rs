@@ -4,6 +4,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command as Program,
+    thread,
 };
 
 use jiff::Timestamp;
@@ -492,6 +493,55 @@ fn changes_are_discarded_with_exactly_what_was_named() {
     assert!(done.home.begins().contains("changes=\"discarded\""));
     let again = bench.tries_with(done.worker, Deed::PutOff);
     assert_eq!(again, Err(Refused::Gone));
+}
+
+#[test]
+fn a_bot_that_merges_right_after_the_report_gets_the_merge() {
+    let bench = Bench::new();
+    let (home, worker) = bench.bot_with_worker("Fix the parser");
+    let folder = worker.setup.folder.path().to_owned();
+    write(&folder, &[("a", "1\n")]);
+    let report = json!({"succeeded": true, "text": "It parses."});
+    worker.calls("report", report).unwrap();
+    home.ends(Outcome::Completed);
+    home.begins();
+    let merge = json!({"worker": "Fix the parser", "message": "Fix it"});
+    let merging = thread::spawn(move || (home.calls("merge_worker", merge), home));
+    a_while();
+    assert!(!merging.is_finished(), "the worker's turn still goes on");
+    worker.ends(Outcome::Completed);
+    worker.leaves();
+    let (told, _home) = merging.join().unwrap();
+    assert!(told.unwrap().contains("merged"));
+    let project = bench.folder.path().join("decoder");
+    assert_eq!(read(project.join("a")), "1\n");
+}
+
+#[test]
+fn what_keeps_a_bot_from_merging_is_for_the_user_once_the_bot_has_nothing_more_to_say() {
+    let bench = Bench::new();
+    let done = bench.finished_worker(&[("README.md", "# Parser\n")]);
+    done.home.ends(Outcome::Completed);
+    done.home.begins();
+    write(&done.project, &[("README.md", "# Mine\n")]);
+    let merge = json!({"worker": "Fix the parser", "message": "Fix it"});
+    let why = done.home.calls("merge_worker", merge).unwrap_err();
+    assert!(why.contains("in the way"), "{why}");
+    assert!(
+        bench
+            .now()
+            .overview(None, Timestamp::now())
+            .needs_you
+            .is_empty()
+    );
+
+    done.home.ends(Outcome::Completed);
+    let landing = bench.sees_landing(done.worker, UNDECIDED);
+    assert!(matches!(landing.hurdle, Some(Hurdle::InTheWay { .. })));
+    assert_eq!(
+        bench.now().overview(None, Timestamp::now()).needs_you.len(),
+        1
+    );
 }
 
 #[test]

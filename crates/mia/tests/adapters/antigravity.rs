@@ -35,6 +35,7 @@ pub(crate) const ANTIGRAVITY: Subject = Subject {
             json!({"CommandLine": command, "WaitMsBeforeAsync": 5000, "toolSummary": "Do it"}),
         )
     },
+    read: |file| ("read_file", json!({"Path": file})),
     write: |file, content| ("write_file", json!({"Path": file, "Content": content})),
     question: Some(|question, answers| {
         let question = json!({"question": question, "options": answers, "is_multi_select": false});

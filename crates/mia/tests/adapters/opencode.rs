@@ -55,6 +55,7 @@ pub(crate) const OPENCODE: Subject = Subject {
         vec![("OPENCODE_DISABLE_MODELS_FETCH".into(), "1".into())]
     },
     shell: |command, _| ("shell", json!({"command": command})),
+    read: |file| ("read", json!({"path": file})),
     write: |file, content| ("write", json!({"path": file, "content": content})),
     question: Some(|question, answers| {
         let options: Vec<_> = answers

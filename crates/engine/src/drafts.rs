@@ -254,6 +254,7 @@ impl Writer {
         let session: SessionId = new_id();
         let setup = Setup {
             folder: TrustedFolder::made_by_mia(&folder("work")?),
+            project: None,
             private: folder("private")?,
             resume: None,
             settings: Settings {

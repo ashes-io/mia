@@ -44,6 +44,8 @@ pub struct Subject {
     /// The call with which its model runs a shell command outside any sandbox in this mode. Where
     /// there is a sandbox, it has to ask for that.
     pub shell: fn(command: &str, permission: PermissionMode) -> ToolUse,
+    /// The call with which its model reads a file.
+    pub read: fn(file: &Path) -> ToolUse,
     /// The call with which its model creates a file.
     pub write: fn(file: &Path, content: &str) -> ToolUse,
     /// The call with which its model asks the user to pick one of these answers.
@@ -136,6 +138,7 @@ impl Bench {
         let bot = Role::Home(Space::without_project(Uuid::from_u128(1).into()));
         Setup {
             folder: TrustedFolder::made_by_mia(&self.folder),
+            project: Some(self.project()),
             private: self.private(),
             resume: None,
             settings: Settings::default(),
@@ -153,6 +156,13 @@ impl Bench {
         let profile = self.agent.profile();
         let abilities = profile.capabilities(mode);
         abilities.expect("the agent has this mode").clone()
+    }
+
+    /// A project of the user, beside the folder in which the agent works.
+    pub fn project(&self) -> TrustedFolder {
+        let project = self.root.path().canonicalize().unwrap().join("project");
+        fs::create_dir_all(&project).unwrap();
+        TrustedFolder::made_by_mia(&project)
     }
 
     pub fn private(&self) -> PathBuf {

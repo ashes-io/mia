@@ -55,7 +55,7 @@ impl Core {
             worker.template = Some(tpl.id);
         }
         if let Some(sender) = self.ledger.workbench().session(sender) {
-            let wanted = broader_permission(sender.permission, worker.permission);
+            let wanted = permission_of_worker(sender.permission, worker.permission);
             if self
                 .check_permission(&worker.agent.agent, worker.mode, wanted)
                 .is_ok()
@@ -97,9 +97,8 @@ impl Core {
         let host = parent
             .and_then(|id| workbench.session(id))
             .or_else(|| workbench.home(space));
-        let mut permission = host.map_or(bot.permission, |home| {
-            broader_permission(home.permission, bot.permission)
-        });
+        let host = host.map_or(bot.permission, |home| home.permission);
+        let mut permission = permission_of_worker(host, bot.permission);
         if self
             .check_permission(&bot.agent.agent, mode, permission)
             .is_err()
@@ -123,6 +122,31 @@ impl Core {
         worker.name_after(text);
         worker.title = self.unused_name(space, &worker.title);
         Ok(worker)
+    }
+
+    /// What a session may do from now on goes for the workers too that are at a job for it.
+    pub fn pass_on_permission(&mut self, host: SessionId) {
+        let workbench = self.ledger.workbench();
+        let Some(permission) = workbench.session(host).map(|it| it.permission) else {
+            return;
+        };
+        let workers = workbench.workers_of_session(host);
+        let changes: Vec<_> = workers
+            .filter(|worker| worker.has_open_job())
+            .filter_map(|worker| {
+                let bot = workbench.bot(worker.bot()?)?;
+                let wanted = permission_of_worker(permission, bot.permission);
+                self.check_permission(&worker.agent.agent, worker.mode, wanted)
+                    .is_ok()
+                    .then_some((worker.id, wanted))
+            })
+            .collect();
+        for (worker, wanted) in changes {
+            if let Ok(worker) = self.existing(worker) {
+                worker.permission = wanted;
+            }
+            self.apply_settings(worker);
+        }
     }
 
     /// Agents name workers by their titles, so no two in one space share one.
@@ -512,15 +536,16 @@ pub fn open_jobs(workbench: &Workbench, item: ItemId) -> usize {
     workers.filter(|worker| worker.has_open_job()).count()
 }
 
-fn broader_permission(first: PermissionMode, second: PermissionMode) -> PermissionMode {
+/// As much as whoever starts it may do, and as its bot may. It changes files without asking in any
+/// case: they are in a copy of its own, and what it did there is looked at before it lands.
+fn permission_of_worker(host: PermissionMode, bot: PermissionMode) -> PermissionMode {
     let rank = |mode| match mode {
         PermissionMode::Ask => 0,
         PermissionMode::AcceptEdits => 1,
         PermissionMode::FullAccess => 2,
     };
-    if rank(first) >= rank(second) {
-        first
-    } else {
-        second
-    }
+    let all = [PermissionMode::AcceptEdits, host, bot];
+    all.into_iter()
+        .max_by_key(|mode| rank(*mode))
+        .unwrap_or(host)
 }

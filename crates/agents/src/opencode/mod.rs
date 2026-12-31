@@ -16,7 +16,7 @@ use std::{
 
 use mia_domain::{
     AgentId, AgentTile, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue,
-    PermissionMode, Profile, Selection, TileColor, Version,
+    PermissionMode, Profile, Selection, TileColor, TrustedFolder, Version,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -245,11 +245,21 @@ fn open_session(client: &Client, setup: &Setup, defaults: &Defaults) -> Result<S
     client.configure_session(
         &session,
         &setup.settings,
-        &[],
+        &given(setup),
         defaults,
         Some(&setup.instructions),
     )?;
     Ok(session)
+}
+
+/// What the agent may do from the beginning of every conversation, beside what its rules say.
+pub(crate) fn given(setup: &Setup) -> Vec<(String, String)> {
+    let within = |project: &TrustedFolder| project.path().join("*").to_string_lossy().into_owned();
+    let project = setup.project.as_ref().map(within);
+    project
+        .map(|folder| ("external_directory".into(), folder))
+        .into_iter()
+        .collect()
 }
 
 pub(crate) fn permission_rules(mode: PermissionMode, session_allows: &[(String, String)]) -> Value {
