@@ -81,6 +81,9 @@ pub trait Connection: Send + Sync {
 pub struct Setup {
     /// Where the agent works. It runs hooks and servers that it finds there.
     pub folder: TrustedFolder,
+    /// The project that the session is about, if it works in a folder outside of it. The agent
+    /// reads there without asking.
+    pub project: Option<TrustedFolder>,
     /// A folder for this session alone, in which the adapter keeps files for the agent.
     pub private: PathBuf,
     /// The conversation to go on with, by the name from `Update::NativeId`.

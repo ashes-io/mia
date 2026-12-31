@@ -4,6 +4,7 @@
 
 use std::{
     collections::HashMap,
+    mem,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
     thread,
@@ -30,7 +31,7 @@ use mia_domain::{
 };
 use mia_git::{Error, Git, Look};
 
-use crate::{core::Core, follower::Feed, launch::Sender};
+use crate::{core::Core, follower::Feed, launch::Sender, workers::worker_named_for};
 
 /// How long after a look the next one begins if the worker has done something, if somebody
 /// follows the changes, and if nobody follows them while a landing is still open: others can
@@ -38,6 +39,10 @@ use crate::{core::Core, follower::Feed, launch::Sender};
 const SOON: SignedDuration = SignedDuration::from_secs(1);
 const LATER: SignedDuration = SignedDuration::from_secs(5);
 const UNSEEN: SignedDuration = SignedDuration::from_secs(15);
+
+/// How long something waits for the last turn of a worker to end. It has reported in it, and says
+/// a few more words at most.
+const LAST_WORDS: SignedDuration = SignedDuration::from_secs(30);
 
 /// All worktree custody, change watching, orphan retirement and project leftover errands.
 #[derive(Default)]
@@ -53,6 +58,15 @@ pub struct Worktrees {
     next_tidy: u64,
     /// Missions whose branch is being checked or closed.
     closing: HashMap<MissionId, Cancel>,
+    /// What is to be done with a worker's worktree as soon as the worker is at rest.
+    waiting: Vec<Waiting>,
+}
+
+struct Waiting {
+    worker: SessionId,
+    /// Then it is done in any case, and says itself why it cannot be.
+    until: Timestamp,
+    deed: Box<dyn FnOnce(&mut Core) + Send>,
 }
 
 #[derive(Default)]
@@ -125,6 +139,10 @@ impl Worktrees {
             .iter()
             .for_each(|(.., cancel)| cancel.cancel());
         self.closing.values().for_each(Cancel::cancel);
+    }
+
+    pub fn next_patience(&self) -> Option<Timestamp> {
+        self.waiting.iter().map(|it| it.until).min()
     }
 
     pub fn is_busy(&self, session: SessionId) -> bool {
@@ -295,6 +313,37 @@ impl Core {
         match self.is_at_rest(worker) {
             true => Ok(worktree),
             false => Err(Refused::AtWork),
+        }
+    }
+
+    /// Does something with a worker that has reported, once the turn is over in which it did.
+    pub fn once_at_rest(
+        &mut self,
+        caller: SessionId,
+        name: String,
+        deed: impl FnOnce(&mut Self, String) + Send + 'static,
+    ) {
+        let worker = worker_named_for(self.ledger.workbench(), caller, &name).ok();
+        match worker.filter(|it| !it.has_open_job() && !self.is_at_rest(it.id)) {
+            Some(worker) => self.worktrees.waiting.push(Waiting {
+                worker: worker.id,
+                until: self.now() + LAST_WORDS,
+                deed: Box::new(move |core| deed(core, name)),
+            }),
+            None => deed(self, name),
+        }
+    }
+
+    /// Does what has waited for workers that are at rest by now, or has waited long enough.
+    pub fn do_what_waited(&mut self) {
+        let now = self.now();
+        let waiting = mem::take(&mut self.worktrees.waiting);
+        for it in waiting {
+            if it.until <= now || self.is_at_rest(it.worker) {
+                (it.deed)(self);
+            } else {
+                self.worktrees.waiting.push(it);
+            }
         }
     }
 

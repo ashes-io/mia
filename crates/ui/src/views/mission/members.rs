@@ -11,8 +11,8 @@ use mia_domain::{
 
 use super::{MissionView, Scene, group_label};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Effort, KeyboardRing as _, Language, STRONG, Sign,
-    Surfaces as _, TextSize as _, agent_tile,
+    ActiveLanguage as _, ActivePalette as _, Called, Effort, KeyboardRing as _, Language, STRONG,
+    Sign, Surfaces as _, TextSize as _, agent_tile,
     mission::One,
     portrait, pt, radius, sign,
     team::{People, duty_tag},
@@ -61,7 +61,9 @@ impl MissionView {
         let now = scene.people.now;
         let session = one.session;
         let own = &scene.mission.terms.duties;
-        let name = l.session(session, scene.workbench);
+        let name = Called::speaker(session, scene.workbench, l)
+            .name()
+            .to_string();
         let (_, runs) = l.runs_on(&session.agent, &scene.people);
         let (_, at) = self.at(one, scene, cx);
         let since = l.elapsed(now.duration_since(session.since));
@@ -79,7 +81,9 @@ impl MissionView {
         let now = scene.people.now;
         let session = one.session;
         let own = &scene.mission.terms.duties;
-        let name = l.session(session, scene.workbench);
+        let name = Called::speaker(session, scene.workbench, l)
+            .name()
+            .to_string();
         let (tile, runs) = l.runs_on(&session.agent, &scene.people);
         let (stands, at) = self.at(one, scene, cx);
         let since = l.elapsed(now.duration_since(session.since));

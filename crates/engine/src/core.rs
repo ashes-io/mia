@@ -190,6 +190,7 @@ impl Core {
         let due = [
             self.due,
             self.answers_due,
+            self.worktrees.next_patience(),
             self.next_due(),
             self.next_review(),
             programs.filter_map(|program| program.reacts_by).min(),
@@ -224,6 +225,7 @@ impl Core {
     /// Follows up on what has happened: starts what can start now, saves everything, and only
     /// then lets the world know.
     fn settle(&mut self) {
+        self.do_what_waited();
         while mem::take(&mut self.stirred) {
             self.go_on();
         }

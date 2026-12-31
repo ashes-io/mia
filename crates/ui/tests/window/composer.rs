@@ -5,7 +5,7 @@ use mia_domain::*;
 
 use crate::{
     conversation::{SESSION, idle, looking_at, over},
-    sample::{Talk, ago, done, id, says, session, user},
+    sample::{CELIA, Talk, ago, done, id, says, session, space, user},
     user::User,
 };
 
@@ -667,4 +667,24 @@ async fn refusal_notice_does_not_overlap_composer_footer_controls(cx: &mut TestA
 
     user.click_in("refusal", "Close");
     assert!(!user.sees(notice_text));
+}
+
+#[gpui_kit::test]
+async fn the_field_names_a_worker_that_has_a_name_of_its_own(cx: &mut TestAppContext) {
+    let mut user = looking_at(idle(), Talk::default(), cx).await;
+    user.turn(|session| {
+        session.role = Role::Worker {
+            space: space(CELIA),
+            item: None,
+            parent: None,
+        };
+        session.title = "Clara".into();
+        (session.portrait, session.position) = (None, None);
+    });
+    let invites = |user: &mut User| user.find(FIELD).placeholder().map(str::to_owned);
+    let of_its_bot = "Write to Celia's worker";
+    assert_eq!(invites(&mut user).as_deref(), Some(of_its_bot));
+    user.turn(|session| session.position = Some("Engineer".into()));
+    let own = "Write to Clara (Engineer)";
+    assert_eq!(invites(&mut user).as_deref(), Some(own));
 }

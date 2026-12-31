@@ -78,6 +78,9 @@ impl Agent for Antigravity {
                 prepare(&setup, &json!({}))?;
                 let mut command = cli.session_command(&setup);
                 command.arg("acp").arg("--add-dir").arg(&setup.private);
+                if let Some(project) = &setup.project {
+                    command.arg("--add-dir").arg(project.path());
+                }
                 Ok(Box::new(chat::Chat::open(command, setup, reporter)?))
             }
             View::Terminal(start) => {
@@ -92,8 +95,10 @@ impl Agent for Antigravity {
                     .terminal_command(setup.folder.path())
                     .args(terminal::arguments(&setup))
                     .envs(setup.mia.access);
+                let permission = setup.settings.permission;
                 Ok(Box::new(terminal::OnTerminal::open(
                     start(command)?,
+                    permission,
                     reporter,
                 )))
             }

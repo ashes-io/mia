@@ -283,7 +283,7 @@ impl<'a> ProjectRoom<'a> {
             let Some(session_look) = look(session.id) else {
                 continue;
             };
-            let who = Called::session(session, workbench, l);
+            let who = Called::speaker(session, workbench, l);
             let member = workbench
                 .mission_of(session.id)
                 .and_then(|m| m.member(session.id));
@@ -722,7 +722,7 @@ fn collect_decisions<'a, 'b>(
                 session: session.id,
                 inquiry: Box::new(inquiry),
                 portrait,
-                asker: Called::session(session, workbench, l),
+                asker: Called::speaker(session, workbench, l),
                 numbered,
             });
         } else if session.state.needs_user(now) {

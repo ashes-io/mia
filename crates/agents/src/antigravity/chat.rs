@@ -51,7 +51,7 @@ impl Connection for Chat {
                     .hand_over(|waiting| responder.send(hooks::inject(waiting.iter())).is_ok());
                 return;
             }
-            PRE_TOOL_USE => report.verdict(),
+            PRE_TOOL_USE => report.verdict(self.0.permission()),
             STOP if report.is_of_the_agent() => {
                 if let Some(reason) = report.failure() {
                     self.0.fail(reason.into());

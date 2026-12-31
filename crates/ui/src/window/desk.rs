@@ -527,10 +527,7 @@ impl Desk {
             }
             return l.bot(bot).into();
         }
-        if session.portrait.is_some()
-            || session.position.is_some()
-            || self.workbench.mission_of(session.id).is_some()
-        {
+        if self.has_own_name(session) {
             return Called::session(session, &self.workbench, l).spoken();
         }
         let bot = session.bot().and_then(|bot| self.workbench.bot(bot));
@@ -540,6 +537,13 @@ impl Desk {
         let agent = &session.agent.agent;
         let profile = self.agents.read(cx).profile(agent);
         profile.map_or(&agent.0, |profile| &profile.name).into()
+    }
+
+    /// Whether a worker is somebody in its own right, and not just a worker of its bot.
+    pub fn has_own_name(&self, session: &Session) -> bool {
+        session.portrait.is_some()
+            || session.position.is_some()
+            || self.workbench.mission_of(session.id).is_some()
     }
 
     /// The files of a bot, with what the user is writing into them. That is kept while the user

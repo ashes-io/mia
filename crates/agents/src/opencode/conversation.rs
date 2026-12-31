@@ -21,7 +21,7 @@ use mia_terminal::{Event as TermEvent, State as TermState, Status, Terminal};
 use serde_json::{Map, Value, json};
 
 use super::{
-    Defaults,
+    Defaults, given,
     server::Client,
     tools::{self, Snapshot},
     wire::{self, Event, FormRequest, PermissionRequest},
@@ -155,6 +155,8 @@ struct Session {
     shown: bool,
     session: String,
     settings: Settings,
+    /// What is allowed in every conversation here.
+    given: Vec<(String, String)>,
     session_allows: Vec<(String, String)>,
     generation: u64,
     executing: bool,
@@ -188,6 +190,7 @@ impl Conversation {
             terminal,
         } = opened;
         let is_terminal = terminal.is_some();
+        let given = given(&setup);
         reporter.remember_windows(
             defaults
                 .windows
@@ -214,7 +217,8 @@ impl Conversation {
                 shown: false,
                 session,
                 settings: setup.settings,
-                session_allows: Vec::new(),
+                session_allows: given.clone(),
+                given,
                 generation: 0,
                 executing: false,
                 waiting_mail: VecDeque::new(),
@@ -708,7 +712,7 @@ impl Session {
         }
         self.turn = TurnState::default();
         self.session = new_session.clone();
-        self.session_allows.clear();
+        self.session_allows.clone_from(&self.given);
         self.waiting_mail.clear();
         self.by_inbox.clear();
         self.early_delivered.clear();

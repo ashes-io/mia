@@ -239,8 +239,8 @@ impl Core {
 
     /// Routine finished workers stay `WithBot` so the Lead/Home bot merges or discards them via
     /// `merge_worker` / `discard_worker` without pestering the user. Workers explicitly handed to
-    /// the user (or whose bot is paused/gone) transition to `Undecided` once the bot has had its
-    /// first word.
+    /// the user (or whose bot is paused/gone), and those that something keeps the bot from
+    /// merging, transition to `Undecided` once the bot has had its first word.
     pub fn ask_about_changes(&mut self) {
         let workbench = self.ledger.workbench();
         let with_bot: Vec<_> = workbench
@@ -254,6 +254,7 @@ impl Core {
             })
             .filter(|worker| {
                 self.escalated_landings.contains(&worker.id)
+                    || worker.landing.as_ref().is_some_and(|it| it.hurdle.is_some())
                     || workbench.items.iter().any(|item| {
                         matches!(item.state(), ItemState::NeedsYou(open) if open.changes_of == Some(worker.id))
                     })

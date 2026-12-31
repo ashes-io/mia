@@ -88,6 +88,7 @@ fn cli_with(pipes: &Path) -> Cli {
 fn setup(folder: &TempDir) -> Setup {
     Setup {
         folder: TrustedFolder::made_by_mia(folder.path()),
+        project: None,
         private: folder.path().join("private"),
         resume: None,
         settings: Settings {

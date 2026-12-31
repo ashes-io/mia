@@ -55,6 +55,7 @@ fn try_open(script: &str, resume: Option<&str>) -> Result<Session, OpenError> {
     let cli = Cli::find(&agent.profile(), None, environment).unwrap();
     let setup = Setup {
         folder: TrustedFolder::made_by_mia(folder.path()),
+        project: None,
         private: folder.path().into(),
         resume: resume.map(Into::into),
         settings: Settings::default(),

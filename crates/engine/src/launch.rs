@@ -9,8 +9,8 @@ use mia_agents::{
 use mia_bridge::{Bridge, Offers};
 use mia_domain::{
     AgentId, AgentPreferences, AgentSettings, Cancel, Installation, MemoryId, Mode, ModelSpec,
-    Obstacle, Refused, Role, Session, SessionId, SessionInstructions, TrustedFolder, Variable,
-    Worktree,
+    Obstacle, Project, Refused, Role, Session, SessionId, SessionInstructions, TrustedFolder,
+    Variable, Worktree,
 };
 use mia_git::Git;
 use mia_keyring::{Keyring, Place};
@@ -33,6 +33,8 @@ pub struct Launch {
     installation: AgentPreferences,
     keyring: Arc<dyn Keyring>,
     folder: TrustedFolder,
+    /// The project that a session in a folder of its bot is about.
+    project: Option<TrustedFolder>,
     /// A worker's own copy of `folder`, once it is planned.
     worktree: Option<Worktree>,
     /// Where all worktrees are.
@@ -97,6 +99,7 @@ impl Launch {
         let setup = Setup {
             instructions: self.instructions,
             folder,
+            project: self.project,
             private: self.private,
             resume: self.resume,
             settings: self.settings,
@@ -152,6 +155,13 @@ impl Core {
             installation: agents.agents.remove(id).unwrap_or_default(),
             keyring: self.keyring.clone(),
             folder: self.folder(session)?,
+            project: match session.role {
+                Role::Home(space) | Role::Run { space, .. } => space
+                    .project
+                    .and_then(|project| self.ledger.workbench().project(project))
+                    .and_then(Project::folder),
+                Role::Direct | Role::Worker { .. } => None,
+            },
             who,
             session: session.id,
             role: session.role,

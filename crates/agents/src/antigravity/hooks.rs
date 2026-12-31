@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use mia_bridge::HookOutput;
+use mia_domain::PermissionMode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -19,13 +20,18 @@ pub const STOP: &str = "Stop";
 /// The tool through which the model uses those of all servers.
 pub const SERVER_TOOL: &str = "call_mcp_tool";
 
+/// The tools that change files. Antigravity CLI itself asks about them in no mode.
+const EDITS: [&str; 2] = ["write_file", "edit_file"];
+
 pub fn configuration(mia: &Path) -> Value {
     let mia = quoted(mia);
     let report =
         |event| json!({"type": "command", "command": format!("{mia} hook {event}"), "timeout": 5});
+    let before = |tool: &&str| json!({"matcher": tool, "hooks": [report(PRE_TOOL_USE)]});
+    let judged: Vec<_> = [SERVER_TOOL].iter().chain(&EDITS).map(before).collect();
     json!({"mia": {
         PRE_INVOCATION: [report(PRE_INVOCATION)],
-        PRE_TOOL_USE: [{"matcher": SERVER_TOOL, "hooks": [report(PRE_TOOL_USE)]}],
+        PRE_TOOL_USE: judged,
         STOP: [report(STOP)],
     }})
 }
@@ -50,6 +56,7 @@ pub struct Report {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct ToolUse {
+    name: String,
     args: Value,
 }
 
@@ -74,10 +81,14 @@ impl Report {
         !self.fully_idle && self.failure().is_none()
     }
 
-    /// What becomes of a tool: those of mia need no approval.
-    pub fn verdict(&self) -> HookOutput {
+    /// What becomes of a tool: those of mia need no approval, and what changes a file needs one
+    /// unless the user has said otherwise.
+    pub fn verdict(&self, permission: PermissionMode) -> HookOutput {
+        let is_edit = EDITS.contains(&&*self.tool_call.name);
         output(&match self.tool_call.args["ServerName"].as_str() {
             Some(MIA) => json!({"decision": "auto_approve"}),
+            // With a mere "ask" it still decides by itself, and allows it in its own folders.
+            _ if is_edit && permission == PermissionMode::Ask => json!({"decision": "force_ask"}),
             _ => json!({}),
         })
     }

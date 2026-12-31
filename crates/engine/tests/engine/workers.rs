@@ -459,6 +459,45 @@ fn a_worker_knows_its_job_and_the_rules_of_its_bot_but_not_its_memory() {
 }
 
 #[test]
+fn a_worker_changes_files_in_its_own_copy_without_asking() {
+    let bench = Bench::new();
+    let (home, worker) = bench.bot_with_worker("Fix the parser");
+    assert_eq!(home.setup.settings.permission, PermissionMode::Ask);
+    let permission = worker.setup.settings.permission;
+    assert_eq!(permission, PermissionMode::AcceptEdits);
+}
+
+#[test]
+fn what_a_bot_may_do_from_now_on_goes_for_its_workers_too() {
+    let bench = Bench::new();
+    let (home, worker) = bench.bot_with_worker("Fix the parser");
+    let id = bench.worker("Fix the parser");
+    let host = bench
+        .now()
+        .sessions
+        .iter()
+        .find(|it| !it.is_worker())
+        .unwrap()
+        .id;
+    let goes = |permission, for_worker| {
+        bench.does(SessionCommand::Change {
+            session: host,
+            selection: Selection::default(),
+            permission,
+        });
+        assert_eq!(bench.now().session(id).unwrap().permission, for_worker);
+        for (actor, expected) in [(&home, permission), (&worker, for_worker)] {
+            let Asked::Change(settings) = actor.is_asked() else {
+                panic!("its settings change");
+            };
+            assert_eq!(settings.permission, expected);
+        }
+    };
+    goes(PermissionMode::FullAccess, PermissionMode::FullAccess);
+    goes(PermissionMode::Ask, PermissionMode::AcceptEdits);
+}
+
+#[test]
 fn a_worker_inherits_the_broader_permission_of_the_session_that_started_it() {
     let bench = Bench::new();
     bench.repository("decoder");

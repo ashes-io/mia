@@ -86,6 +86,7 @@ fn why_not(agent: &dyn Agent, script: &str, cancel: &Cancel) -> OpenError {
     let folder = tempfile::tempdir().unwrap();
     let setup = Setup {
         folder: TrustedFolder::made_by_mia(folder.path()),
+        project: None,
         private: folder.path().into(),
         resume: None,
         settings: Settings::default(),

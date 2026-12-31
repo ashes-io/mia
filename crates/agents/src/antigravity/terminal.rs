@@ -12,7 +12,7 @@ use std::{
 };
 
 use mia_bridge::{HookInput, HookOutput, Responder};
-use mia_domain::{InquiryId, PermissionMode, Response, Update};
+use mia_domain::{InquiryId, PermissionMode, Response, TrustedFolder, Update};
 use mia_terminal::{Key, Terminal};
 use serde_json::{Value, json};
 
@@ -38,7 +38,11 @@ pub fn servers(mia: &Path) -> Value {
 
 /// What Antigravity CLI is told on its command line.
 pub fn arguments(setup: &Setup) -> Vec<String> {
-    let folders = [setup.folder.path(), &setup.private];
+    let project = setup.project.as_ref().map(TrustedFolder::path);
+    let folders: Vec<_> = [setup.folder.path(), &setup.private]
+        .into_iter()
+        .chain(project)
+        .collect();
     // They count for this session alone, and go before the user's own.
     let own = json!({
         "trustedWorkspaces": folders,
@@ -49,7 +53,9 @@ pub fn arguments(setup: &Setup) -> Vec<String> {
     });
     let mut arguments = vec!["--no-server".to_owned()];
     let mut add = |name: &str, value: &str| arguments.extend([name.into(), value.into()]);
-    add("--add-dir", &setup.private.to_string_lossy());
+    for folder in &folders[1..] {
+        add("--add-dir", &folder.to_string_lossy());
+    }
     add("--settings", &own.to_string());
     if let Some(id) = &setup.resume {
         add("--conversation", id);
@@ -72,10 +78,11 @@ pub fn arguments(setup: &Setup) -> Vec<String> {
 pub struct OnTerminal {
     pane: Arc<Pane>,
     server: Sender<()>,
+    permission: PermissionMode,
 }
 
 impl OnTerminal {
-    pub fn open(terminal: Arc<Terminal>, reporter: Reporter) -> Self {
+    pub fn open(terminal: Arc<Terminal>, permission: PermissionMode, reporter: Reporter) -> Self {
         let (server, started) = mpsc::channel();
         let prepare = move |terminal: &Terminal| load_tools(terminal, &started);
         let manners = Manners {
@@ -87,6 +94,7 @@ impl OnTerminal {
         Self {
             pane: Pane::open(terminal, reporter, manners),
             server,
+            permission,
         }
     }
 }
@@ -153,7 +161,7 @@ impl Connection for OnTerminal {
                 let _ = self.server.send(());
                 HookOutput::default()
             }
-            PRE_TOOL_USE => report.verdict(),
+            PRE_TOOL_USE => report.verdict(self.permission),
             PRE_INVOCATION if report.is_of_the_agent() => {
                 self.pane.tell(Update::NativeId(report.conversation()));
                 self.pane.begin();

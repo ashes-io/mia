@@ -311,6 +311,7 @@ impl Bench {
     fn setup(&self) -> Setup {
         Setup {
             folder: TrustedFolder::made_by_mia(self.folder.path()),
+            project: None,
             private: self.folder.path().join("private"),
             resume: None,
             settings: Settings {

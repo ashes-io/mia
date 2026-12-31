@@ -35,6 +35,17 @@ impl Called {
         Self::bot(bot, l)
     }
 
+    /// Whoever works or talks in a session: a bot in its Home, whatever that is about, and anybody
+    /// else by what their session is called.
+    pub fn speaker(session: &Session, workbench: &Workbench, l: Language) -> Self {
+        if let Role::Home(space) = session.role
+            && let Some(bot) = workbench.bot(space.bot)
+        {
+            return Self::home_bot(bot, session.template.as_deref(), l);
+        }
+        Self::session(session, workbench, l)
+    }
+
     /// A Home with a distinct task title goes by that title; an untitled Home goes by its bot; an
     /// auto-spawned role session by its name and position; and any other session by its title.
     pub fn session(session: &Session, workbench: &Workbench, l: Language) -> Self {
@@ -77,9 +88,14 @@ impl Called {
             }),
             Party::Session(session) | Party::Worker(session) => workbench
                 .session(session)
-                .map(|session| Self::session(session, workbench, l)),
+                .map(|session| Self::speaker(session, workbench, l)),
         }
         .unwrap_or_else(|| l.party(party, workbench).into())
+    }
+
+    /// Without the position, where something else says what they do.
+    pub fn name(self) -> SharedString {
+        self.name
     }
 
     pub fn spoken(&self) -> SharedString {
@@ -162,7 +178,9 @@ mod tests {
     #[test]
     fn home_session_from_a_builtin_template_localizes_its_position_live() {
         use jiff::Timestamp;
-        use mia_domain::{Mode, PermissionMode, Role, Session, SessionState, Space, Workbench};
+        use mia_domain::{
+            Mode, Party, PermissionMode, Role, Session, SessionState, Space, Workbench,
+        };
 
         let lead = bot("Edgar", "Tech lead");
         let space = Space::without_project(lead.id);
@@ -208,6 +226,18 @@ mod tests {
             Called::session(&wb.sessions[0], &wb, Language::JA).spoken(),
             "Edgar（テックリード）"
         );
+
+        // The session goes by its task, and whoever speaks in it by the name of the bot.
+        wb.sessions[0].title = "Fix the parser".into();
+        let (home, l) = (&wb.sessions[0], Language::EN);
+        assert_eq!(Called::session(home, &wb, l).spoken(), "Fix the parser");
+        for speaker in [
+            Called::speaker(home, &wb, l),
+            Called::party(Party::Session(home.id), &wb, l),
+        ] {
+            assert_eq!(speaker.spoken(), "Edgar (Tech lead)");
+        }
+        wb.sessions[0].title = String::new();
 
         // A user-customized bot position that is not one of the built-in titles stays untouched.
         wb.bots[0].position = "Chief".into();

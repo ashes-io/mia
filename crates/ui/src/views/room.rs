@@ -632,7 +632,7 @@ impl RoomView {
         let now = self.desk.read(cx).now();
         let session = workbench.session(session_id);
         let called = session
-            .map(|s| Called::session(s, workbench, l))
+            .map(|s| Called::speaker(s, workbench, l))
             .unwrap_or_else(|| l.someone_who_is_gone().into());
         let spoken_name = called.spoken();
         let pic = match session {
@@ -816,7 +816,7 @@ impl RoomView {
                 let items = roles.iter().map(|session| {
                     let id = session.id;
                     let desk = self.desk.clone();
-                    let called = Called::session(session, workbench, l);
+                    let called = Called::speaker(session, workbench, l);
                     let spoken_label = format!("{}, {}", called.spoken(), l.progress(session, now));
                     let duty = workbench
                         .mission_of(id)

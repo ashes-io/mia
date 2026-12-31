@@ -32,10 +32,14 @@ impl Core {
                 self.replace_member(session, member, who, task, answer);
             }
             Call::MergeWorker { worker, message } => {
-                self.merge_worker(session, worker, message, answer);
+                self.once_at_rest(session, worker, move |core, worker| {
+                    core.merge_worker(session, worker, message, answer);
+                });
             }
             Call::DiscardWorker { worker } => {
-                self.discard_worker(session, worker, answer);
+                self.once_at_rest(session, worker, move |core, worker| {
+                    core.discard_worker(session, worker, answer);
+                });
             }
             Call::ReadAboutWorkflows {} => self.read_about_workflows(session, answer),
             Call::ReadMemory { scope, tier, topic } => {
