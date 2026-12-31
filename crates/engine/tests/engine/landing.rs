@@ -492,6 +492,23 @@ fn the_files_of_a_worker_are_those_in_its_worktree() {
 }
 
 #[test]
+fn a_worker_starts_with_the_ignored_files_that_the_project_names() {
+    let bench = Bench::new();
+    bench.repository("decoder");
+    let project = bench.folder.path().join("decoder");
+    let names = [(".gitignore", ".env*\n"), (".worktreeinclude", ".env\n")];
+    commit(&project, &names);
+    write(&project, &[(".env", "PORT=1\n"), (".env.old", "PORT=0\n")]);
+    let (_, home) = bench.busy_bot("Ada");
+    let job = json!({"project": "decoder", "task": "Fix the parser"});
+    home.calls("start_worker", job).unwrap();
+    let worker = bench.stage.enter();
+    let folder = worker.setup.folder.path();
+    assert_eq!(read(folder.join(".env")), "PORT=1\n");
+    assert!(!folder.join(".env.old").exists());
+}
+
+#[test]
 fn changes_are_discarded_with_exactly_what_was_named() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("a", "1\n")]);

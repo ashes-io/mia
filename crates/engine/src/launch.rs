@@ -78,7 +78,9 @@ impl Launch {
     ) -> Result<Box<dyn Connection>, Obstacle> {
         let folder = match &self.worktree {
             Some(worktree) => {
-                self.git.ensure(worktree).map_err(no_worktree)?;
+                let made = self.git.ensure(worktree);
+                made.and_then(|()| self.git.bring_ignored(&self.folder, worktree))
+                    .map_err(no_worktree)?;
                 TrustedFolder::made_by_mia(&worktree.folder)
             }
             None => self.folder,

@@ -28,7 +28,7 @@ Mia is for people who already work with a coding agent in a terminal and want mo
 - **Dedicated tiered & vectorized memory.** Facts, procedures and working notes live in an isolated local memory database (`memory/memory.db`) across Global, Role, Project, Bot and Session scopes, with offline bilingual hybrid search (FTS5 + dense vectors), anti-poisoning guards, and non-blocking per-turn recall.
 - **Multiple environments in one window.** Pair remote Mia services right inside the GUI—at Start, in the side-column switcher, or in Settings—and switch live between this computer and saved remotes without interrupting busy local work.
 - **Two ways to see a session.** *Chat* is Mia's own view of the conversation. *Terminal* is the agent's own interface, unchanged. Bots work the same in both.
-- **Worktrees and automatic local merges.** Workers build in git worktrees of their own. Verified changes are merged into your target branch automatically; Mia asks you only when a conflict or uncommitted change stands in the way.
+- **Worktrees and automatic local merges.** Workers build in git worktrees of their own. Verified changes are merged into your target branch automatically; Mia asks you only when a conflict or uncommitted change stands in the way. Files that git ignores and the work needs, such as `.env`, come along if `.worktreeinclude` names them, with patterns as in `.gitignore`.
 - **A real browser in the window**, which agents can use through tools and you can take over.
 - **Native.** Written in Rust and drawn by the graphics card. No web view.
 
