@@ -114,6 +114,13 @@ impl Core {
                 }
                 Ok(())
             }
+            Rename { session, title } => {
+                let known = self.existing(session)?;
+                if known.is_worker() {
+                    return Err(Refused::NameInUse);
+                }
+                known.rename(&title).then_some(()).ok_or(Refused::Empty)
+            }
             Archive { session, archived } => self.archive(session, archived),
             Delete(session) => {
                 let (role, archived, from_template, can_delete) = {

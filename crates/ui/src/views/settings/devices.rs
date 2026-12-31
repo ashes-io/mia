@@ -304,8 +304,8 @@ impl Devices {
                 let current_name = name_for_menu.clone();
                 let desk_remove = desk_menu.clone();
                 let remove_name = name_for_menu.clone();
-                menu.item(PopupMenuItem::new(l.rename_environment()).on_click(
-                    move |_, window, cx| {
+                menu.item(
+                    PopupMenuItem::new(l.rename()).on_click(move |_, window, cx| {
                         views::connect::open_rename(
                             &desk_rename,
                             id,
@@ -313,8 +313,8 @@ impl Devices {
                             window,
                             cx,
                         );
-                    },
-                ))
+                    }),
+                )
                 .item(
                     PopupMenuItem::new(l.remove_environment()).on_click(move |_, window, cx| {
                         let desk_confirm = desk_remove.clone();

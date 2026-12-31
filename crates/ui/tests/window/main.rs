@@ -17,6 +17,7 @@ mod leaving;
 mod messages;
 mod missions;
 mod modes;
+mod news;
 mod overview;
 mod panes;
 mod parts;

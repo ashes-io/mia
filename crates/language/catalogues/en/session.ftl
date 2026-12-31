@@ -65,6 +65,9 @@ has-to-be-between = Has to be between { NUMBER($least) } and { NUMBER($most) }
 goes-up-in-steps = Goes up from { NUMBER($least) } in steps of { NUMBER($step) }
 
 session-actions = Session actions
+rename = Rename
+title-of-the-session = Title
+not-seen-yet = not seen yet
 archive-session = Archive session
 unarchive-session = Unarchive session
 session-is-archived = This session is archived.

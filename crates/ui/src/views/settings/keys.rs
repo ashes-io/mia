@@ -209,6 +209,8 @@ impl Language {
         match shortcut {
             Shortcut::Search => self.shortcut_search(),
             Shortcut::Find => self.shortcut_find(),
+            Shortcut::NewSession => self.new_session(),
+            Shortcut::NextForYou => self.shortcut_next_for_you(),
             Shortcut::PaneBefore => self.shortcut_pane_before(),
             Shortcut::PaneLongAgo => self.shortcut_pane_long_ago(),
             Shortcut::ClosePane => self.close_pane(),

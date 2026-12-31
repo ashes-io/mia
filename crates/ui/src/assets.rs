@@ -27,9 +27,9 @@ macro_rules! drawings {
     };
 }
 
-const SIGNS: [(&str, &[u8]); 9] = drawings![
+const SIGNS: [(&str, &[u8]); 10] = drawings![
     "signs": "at-work", "needs-you", "waiting", "planned", "done", "failed", "stopped", "unknown",
-    "ring",
+    "news", "ring",
 ];
 
 const FORMATIONS: [(&str, &[u8]); 4] =

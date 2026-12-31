@@ -416,6 +416,7 @@ impl Language {
             Refused::PictureGone => self.a_picture_is_gone(),
             Refused::Picture(problem) => return self.no_picture(problem),
             Refused::NameTaken => self.the_name_is_taken(),
+            Refused::NameInUse => self.others_use_the_name(),
             Refused::Changed => self.someone_else_has_changed_it(),
             Refused::BotPaused => self.the_bot_is_paused(),
             Refused::NeverDue => self.this_time_never_comes(),

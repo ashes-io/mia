@@ -42,6 +42,7 @@ starting = 起動中
 does-not-respond = 応答なし
 it-no-longer-exists = もう存在しません
 there-is-nothing-in-it = 中身がありません
+others-use-the-name = ほかのメンバーがこの名前で呼んでいます
 a-picture-is-gone = 添えられていた画像がなくなりました
 the-name-is-taken = この名前はすでに使われています
 someone-else-has-changed-it = そのあいだに別の変更がありました

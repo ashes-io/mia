@@ -8,7 +8,7 @@ use gpui_kit::{
         ActiveTheme as _, Selectable as _, StyledExt as _, WindowExt as _,
         button::Button,
         input::{Escape, InputState},
-        menu::{DropdownMenu as _, PopupMenuItem},
+        menu::DropdownMenu as _,
         tooltip::Tooltip,
     },
     prelude::*,
@@ -22,7 +22,7 @@ use mia_domain::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    desk::{Desk, Page, Panel, Spot, confirm_delete_session},
+    desk::{Desk, Page, Panel, Spot, has_session_menu, session_menu},
     entries,
     frame::{column_button, window_buttons},
     panes::{Edge, PaneId, Panes, Target},
@@ -283,55 +283,14 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
     let steer = steer.and_then(|mission| pause(desk, mission, l));
     let session_actions = session
         .filter(|session| {
-            content == Some(session.id.into())
-                && (workbench.is_session_manageable(session.id) || session.space().is_some())
+            content == Some(session.id.into()) && has_session_menu(session, workbench)
         })
         .map(|session| {
-            let (desk, id, archived) = (desk.clone(), session.id, session.archived);
-            let can_manage = workbench.is_session_manageable(id);
-            let bot_space = session
-                .space()
-                .filter(|space| workbench.bot(space.bot).is_some());
+            let (desk, id) = (desk.clone(), session.id);
             icon_button("session-actions", Icon::More, l.session_actions())
                 .dropdown_menu_with_anchor(
                     Anchor::TopRight,
-                    crate::live_menu(move |mut menu, l, _, cx| {
-                        if let Some(space) = bot_space
-                            && let Some(bot) = desk.read(cx).workbench().bot(space.bot)
-                        {
-                            let bot_name = l.bot(bot);
-                            let desk_new = desk.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new(l.new_session_with(&bot_name)).on_click(
-                                    move |_, _, cx| {
-                                        desk_new.update(cx, |desk, cx| {
-                                            desk.start_bot_session(space, false, cx);
-                                        });
-                                    },
-                                ),
-                            );
-                        }
-                        if can_manage {
-                            let desk_archive = desk.clone();
-                            let desk_delete = desk.clone();
-                            let label = match archived {
-                                true => l.unarchive_session(),
-                                false => l.archive_session(),
-                            };
-                            menu = menu
-                                .item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                                    desk_archive.update(cx, |desk, cx| {
-                                        desk.archive_session(id, !archived, cx);
-                                    });
-                                }))
-                                .item(PopupMenuItem::new(l.delete_session()).on_click(
-                                    move |_, window, cx| {
-                                        confirm_delete_session(&desk_delete, id, window, cx);
-                                    },
-                                ));
-                        }
-                        menu
-                    }),
+                    crate::live_menu(move |menu, l, _, cx| session_menu(menu, &desk, id, l, cx)),
                 )
         });
     let has_panels = !state.offered_panels().is_empty();

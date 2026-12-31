@@ -21,6 +21,7 @@ pub mod overview;
 mod page;
 mod profile;
 mod projects;
+pub mod rename;
 mod room;
 mod session;
 pub mod settings;

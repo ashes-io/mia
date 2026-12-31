@@ -10,6 +10,7 @@ use gpui_kit::{
 };
 use mia_domain::{ConnectError, DeviceId};
 
+use super::rename;
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Measures as _, STRONG, TextSize as _, button, height,
     main_button, pt, spoken, text_field, window::desk::Desk,
@@ -36,15 +37,16 @@ pub fn open_rename(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let dialog_form = cx.new(|cx| RenameForm::new(desk, device, current_name, window, cx));
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let l = cx.language();
-        dialog
-            .w(cx.pixels(pt(360.)))
-            .title(l.rename_environment())
-            .on_ok(|_, _, _| false)
-            .child(dialog_form.clone())
-    });
+    let host = desk.read(cx).host().clone();
+    let save = move |name, cx: &mut App| host.rename_environment(device, name, cx);
+    rename::open(
+        desk,
+        |l| l.environment_name(),
+        current_name,
+        save,
+        window,
+        cx,
+    );
 }
 
 struct ConnectForm {
@@ -179,108 +181,6 @@ impl Render for ConnectForm {
                         main_button("connect-device", label)
                             .disabled(self.connecting || !has_code)
                             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-                    ),
-            )
-    }
-}
-
-struct RenameForm {
-    desk: Entity<Desk>,
-    device: DeviceId,
-    name: Entity<InputState>,
-    saving: bool,
-    _task: Option<Task<()>>,
-}
-
-impl RenameForm {
-    fn new(
-        desk: &Entity<Desk>,
-        device: DeviceId,
-        current_name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let name = cx.new(|cx| InputState::new(window, cx).default_value(current_name));
-        cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
-            InputEvent::PressEnter { .. } => this.save(window, cx),
-            InputEvent::Change => cx.notify(),
-            _ => {}
-        })
-        .detach();
-        let focus_name = name.clone();
-        window.defer(cx, move |window, cx| {
-            focus_name.update(cx, |input, cx| input.focus(window, cx));
-        });
-        Self {
-            desk: desk.clone(),
-            device,
-            name,
-            saving: false,
-            _task: None,
-        }
-    }
-
-    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.saving {
-            return;
-        }
-        let next = self.name.read(cx).value().trim().to_owned();
-        if next.is_empty() {
-            return;
-        }
-        self.saving = true;
-        cx.notify();
-        let host = self.desk.read(cx).host().clone();
-        let task = host.rename_environment(self.device, next, cx);
-        self._task = Some(cx.spawn_in(window, async move |this, cx| {
-            let outcome = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.saving = false;
-                match outcome {
-                    Ok(()) => window.close_dialog(cx),
-                    Err(refused) => {
-                        this.desk.update(cx, |desk, cx| desk.refuse(refused, cx));
-                        cx.notify();
-                    }
-                }
-            })
-            .ok();
-        }));
-    }
-}
-
-impl Render for RenameForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let l = cx.language();
-        let p = cx.palette();
-        let has_name = !self.name.read(cx).value().trim().is_empty();
-        div()
-            .id("rename-environment-dialog")
-            .test_support()
-            .v_flex()
-            .gap(pt(10.))
-            .child(
-                div()
-                    .v_flex()
-                    .gap(pt(4.))
-                    .child(div().label().text_color(p.soft).child(l.environment_name()))
-                    .child(text_field(&self.name, l.environment_name(), cx).h(height::ROW)),
-            )
-            .child(
-                div()
-                    .h_flex()
-                    .justify_end()
-                    .gap(pt(6.))
-                    .mt(pt(4.))
-                    .child(
-                        button("cancel-rename", l.cancel())
-                            .disabled(self.saving)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        main_button("save-environment-name", l.save())
-                            .disabled(self.saving || !has_name)
-                            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     ),
             )
     }
