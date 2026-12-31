@@ -118,10 +118,14 @@ impl Start {
             let state = desk.read(cx);
             (state.host().clone(), state.start_revision())
         };
-        let desk_mentions = desk.clone();
+        let (desk_mentions, of_files) = (desk.clone(), desk.clone());
         let words = cx.new(|cx| {
             let mut field =
                 WordsField::with_hint(LINES, |l| l.example_of_a_wish(), &host, window, cx);
+            field.set_files(move |cx| {
+                let project = of_files.read(cx).trusted_start_project();
+                Desk::list_files(&of_files, project, None, cx)
+            });
             field.set_mentions(move |cx| {
                 let state = desk_mentions.read(cx);
                 project_room_mention_candidates(
@@ -534,6 +538,14 @@ impl Start {
             .as_ref()
             .and_then(|setup| agent_hurdle(&self.desk, setup, cx));
         let is_able = agent_hurdle.is_none();
+        let desk = self.desk.read(cx);
+        let commands = setup.as_ref().map(|setup| {
+            let project = desk.trusted_start_project();
+            desk.commands(&setup.agent.agent, project).to_vec()
+        });
+        self.words.update(cx, |words, _| {
+            words.set_commands(commands.unwrap_or_default())
+        });
         let (permission, agent) = setup.map(|it| self.setup_chips(&it, cx)).unzip();
         let this = cx.weak_entity();
         let add_project = move |window: &mut Window, cx: &mut App| {

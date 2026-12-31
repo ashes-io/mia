@@ -246,6 +246,11 @@ impl State {
                     self.pass_on(Update::Steps(steps));
                 }
             }
+            Update::Commands(commands) => {
+                if self.live.commands != commands {
+                    self.pass_on(Update::Commands(commands));
+                }
+            }
             Update::Context(mut context) => {
                 match context.window.filter(|&w| w > 0) {
                     Some(window) => {

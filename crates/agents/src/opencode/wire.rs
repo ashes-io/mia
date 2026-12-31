@@ -193,6 +193,23 @@ pub fn inbox_id(reply: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// What a user can begin with a slash.
+#[derive(Clone, Deserialize)]
+pub struct Offered {
+    /// Only a skill has one.
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+impl Offered {
+    /// What stands after the slash.
+    pub fn command(&self) -> &str {
+        self.id.as_deref().unwrap_or(&self.name)
+    }
+}
+
 /// One event from OpenCode's `/api/event` stream.
 #[derive(Debug)]
 pub enum Event {
@@ -307,6 +324,8 @@ pub enum Event {
         session_id: String,
         reason: String,
     },
+    /// Of the commands or of the skills.
+    CommandsChanged,
     Other,
 }
 
@@ -403,6 +422,7 @@ fn parse_event(raw: &Value) -> Option<Event> {
             session_id: sid()?,
             inbox_id: data["inboxID"].as_str().map(str::to_owned),
         },
+        "command.updated" | "skill.updated" => Event::CommandsChanged,
         "session.execution.started" => Event::ExecutionStarted { session_id: sid()? },
         "session.step.started" => {
             let model = match (

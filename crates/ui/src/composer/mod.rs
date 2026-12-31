@@ -70,7 +70,12 @@ impl Composer {
         let wish = draft.wish;
         let words = cx.new(|cx| {
             let mut field = WordsField::new(LINES, draft, album, window, cx);
-            let desk = desk.clone();
+            let (desk, of_files) = (desk.clone(), desk.clone());
+            field.set_files(move |cx| {
+                let current = of_files.read(cx).workbench().session(session);
+                let project = current.and_then(|it| it.project);
+                Desk::list_files(&of_files, project, Some(session), cx)
+            });
             field.set_mentions(move |cx| {
                 let workbench = desk.read(cx).workbench();
                 let current = workbench.session(session);
@@ -101,6 +106,8 @@ impl Composer {
         .detach();
         let setup = cx.new(|cx| Setup::new(session, desk, closeup, cx));
         cx.observe(&setup, |_, _, cx| cx.notify()).detach();
+        cx.observe(closeup, |this, _, cx| this.keep_commands(cx))
+            .detach();
         Self {
             desk: desk.clone(),
             session,
@@ -112,6 +119,22 @@ impl Composer {
             recalled: None,
             recalled_pictures: HashSet::new(),
             invitation: SharedString::default(),
+        }
+    }
+
+    /// Whoever begins another session with this agent is offered the same.
+    fn keep_commands(&self, cx: &mut Context<Self>) {
+        let commands = &self.closeup.read(cx).live().commands;
+        let session = self.desk.read(cx).workbench().session(self.session);
+        let is_known = session.is_none_or(|it| {
+            let known = self.desk.read(cx).commands(&it.agent.agent, it.project);
+            commands.is_empty() || known == commands
+        });
+        if !is_known {
+            let commands = commands.clone();
+            self.desk.update(cx, |desk, cx| {
+                desk.keep_commands(self.session, commands, cx);
+            });
         }
     }
 
@@ -232,7 +255,7 @@ impl Composer {
 
     /// Goes through what the user has said here, unless something new was begun.
     fn recall(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.words.read(cx).has_mentions_open(window, cx) {
+        if self.words.read(cx).is_offering(window, cx) {
             return;
         }
         if self.recalled.is_none() && (!self.is_empty(cx) || !back) {
@@ -448,11 +471,21 @@ impl Composer {
             .child(row)
     }
 
+    fn offer_commands(&self, session: &Session, cx: &mut Context<Self>) {
+        let desk = self.desk.read(cx);
+        let commands = desk
+            .commands(&session.agent.agent, session.project)
+            .to_vec();
+        self.words
+            .update(cx, |words, _| words.set_commands(commands));
+    }
+
     /// Says to whom the user speaks here.
     fn name_the_reader(&mut self, session: &Session, window: &mut Window, cx: &mut Context<Self>) {
         let l = cx.language();
         let desk = self.desk.read(cx);
         let answers = desk.text_question(self.session, cx);
+        let is_free = answers.is_none();
         let who = desk.who(session, cx);
         let is_anybodys = session.is_worker() && !desk.has_own_name(session);
         let invitation = SharedString::from(match answers {
@@ -464,6 +497,12 @@ impl Composer {
             None if is_anybodys => l.write_to_a_worker_of(&who),
             None => l.write_to(&who),
         });
+        let commands = desk.commands(&session.agent.agent, session.project);
+        let has_room = matches!(self.room, Room::Enough);
+        let invitation = match is_free && has_room && !commands.is_empty() {
+            true => l.with_what_can_be_completed(&invitation).into(),
+            false => invitation,
+        };
         if self.invitation != invitation {
             self.invitation = invitation.clone();
             self.words
@@ -525,6 +564,7 @@ impl Render for Composer {
         let queue = queue.map(|queue| div().border_b_1().border_color(p.line).child(queue));
         let question = self.question(window, cx);
         self.name_the_reader(&session, window, cx);
+        self.offer_commands(&session, cx);
         let place = self.setup.read(cx).place(&session, cx);
         let card = div()
             .v_flex()

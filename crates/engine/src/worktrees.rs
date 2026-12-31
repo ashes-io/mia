@@ -26,8 +26,8 @@ pub fn repo_merge_lock(repository: &Path) -> Arc<Mutex<()>> {
 
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
-    Cancel, ChangedFile, Hurdle, Leftover, Loss, Mission, MissionId, Project, ProjectId, Refused,
-    Review, SessionId, Worktree,
+    Cancel, ChangedFile, Hurdle, Leftover, Loss, Mission, MissionId, Obstacle, Project, ProjectId,
+    Refused, Review, SessionId, Worktree,
 };
 use mia_git::{Error, Git, Look};
 
@@ -584,6 +584,26 @@ impl Core {
     /// What would be lost with the worktree of a worker.
     pub fn loss(&mut self, worker: SessionId, answer: Sender<Loss>) {
         self.with_worktree(worker, answer, |git, worktree| git.loss(worktree));
+    }
+
+    pub fn list_files(
+        &mut self,
+        project: ProjectId,
+        session: Option<SessionId>,
+        answer: Sender<Vec<String>>,
+    ) {
+        if let Some(worker) = session.filter(|id| self.worktree_of(*id).is_ok()) {
+            return self.with_worktree(worker, answer, |git, worktree| git.files_of(worktree));
+        }
+        let project = self.ledger.workbench().project(project);
+        let Some(folder) = project.and_then(Project::folder) else {
+            return drop(answer.try_send(Err(Obstacle::NotTrusted.into())));
+        };
+        let git = self.git(Cancel::new());
+        self.in_background(
+            move || git.files(&folder).map_err(refused),
+            move |_, files| drop(answer.try_send(files)),
+        );
     }
 
     fn with_worktree<T: Send + 'static>(

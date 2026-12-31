@@ -20,8 +20,8 @@ use mia_agents::{
     Agent, Author, Cli, Connection, Input, Leash, Mia, OpenError, Settings, Setup, View, agents,
 };
 use mia_domain::{
-    Choice, Dialog, Effect, Entry, Inquiry, InquiryId, Notice, OptionKind, OptionValue, Outcome,
-    Passage, PermissionMode, Response, Selection, Signal, Subject, TrustedFolder, Update,
+    Choice, Dialog, Effect, Entry, InputId, Inquiry, InquiryId, Notice, OptionKind, OptionValue,
+    Outcome, Passage, PermissionMode, Response, Selection, Signal, Subject, TrustedFolder, Update,
 };
 use mia_terminal::{Palette, Size, Terminal};
 use serde_json::{Value, json};
@@ -227,6 +227,10 @@ fn serve_connection(stream: TcpStream, state: Arc<Mutex<PeerState>>, req_tx: Sen
                         .insert(id.clone(), json!({"data": {"id": id}}));
                     (200, json!({"data": {"id": id}}))
                 }
+                ("GET", "/api/command") => (200, json!({"data": [{"name": "goal"}]})),
+                // Nothing comes of this one.
+                ("POST", _) if path.ends_with("/command") => (200, Value::Null),
+                ("GET", "/api/session/active") => (200, json!({"data": {}})),
                 ("GET", _) if path.starts_with("/api/session/") => {
                     let id = &path["/api/session/".len()..];
                     match st.existing_sessions.get(id).cloned() {
@@ -236,6 +240,9 @@ fn serve_connection(stream: TcpStream, state: Arc<Mutex<PeerState>>, req_tx: Sen
                 }
                 ("POST", _) if path.ends_with("/model") && body["model"]["id"] == "missing" => {
                     (400, json!({"error": {"message": "no such model"}}))
+                }
+                ("POST", _) if path.ends_with("/prompt") && body["text"] == "too much" => {
+                    (400, json!({"message": "The message is too long."}))
                 }
                 ("POST", _) if path.ends_with("/prompt") || path.ends_with("/synthetic") => {
                     st.next_inbox += 1;
@@ -608,6 +615,44 @@ fn a_turn_streams_tools_and_answers_while_ignoring_invalid_approvals() {
             usage: Some(usage),
         }) if usage.input == 105 && usage.cached == 10 && usage.output == 25
     )));
+}
+
+/// Says this in a new conversation, and returns all that comes of it.
+fn turn_after(words: &str) -> (InputId, Vec<Update>) {
+    let bench = Bench::new();
+    fs::create_dir_all(bench.folder.path().join("private")).unwrap();
+    let (conn, updates) = bench.open_chat(bench.setup());
+    until(&updates, |u| matches!(u, Update::Commands(_)));
+    let id = Uuid::new_v4().into();
+    conn.send(Input::new(id, words.into(), Author::User));
+    let is_end = |u: &Update| matches!(u, Update::Signal(Signal::Ended(_)));
+    (id, until(&updates, is_end))
+}
+
+fn ended(outcome: Outcome) -> [Update; 2] {
+    let entry = Entry::Ended {
+        outcome: outcome.clone(),
+        usage: None,
+    };
+    [Update::Entry(entry), Update::Signal(Signal::Ended(outcome))]
+}
+
+#[test]
+fn a_message_that_is_refused_ends_the_turn() {
+    let (id, updates) = turn_after("too much");
+    let begun = [Update::Signal(Signal::Working), Update::Taken(id)];
+    let failed = Outcome::Failed {
+        reason: "The message is too long.".into(),
+        retry_at: None,
+    };
+    assert_eq!(updates, [begun, ended(failed)].concat());
+}
+
+#[test]
+fn a_command_from_which_nothing_comes_is_over_at_once() {
+    let (id, updates) = turn_after("/goal pause");
+    let begun = [Update::Signal(Signal::Working), Update::Taken(id)];
+    assert_eq!(updates, [begun, ended(Outcome::Completed)].concat());
 }
 
 #[test]

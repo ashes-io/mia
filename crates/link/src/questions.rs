@@ -91,6 +91,10 @@ pub enum Ask {
         name: String,
         content: Vec<u8>,
     },
+    ListFiles {
+        project: ProjectId,
+        session: Option<SessionId>,
+    },
     ListFolder(#[serde(with = "any_path::option")] Option<PathBuf>),
     ReadDownload {
         session: SessionId,

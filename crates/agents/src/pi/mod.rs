@@ -162,12 +162,28 @@ fn extension(folder: &Path, entry: &str) -> io::Result<[String; 2]> {
     Ok(["--extension".into(), file.to_string_lossy().into()])
 }
 
+/// Where a project has what can be named after a slash, and how Pi is told. It only looks in the
+/// folder in which it works.
+const OF_PROJECTS: [(&str, &str); 3] = [
+    ("--prompt-template", ".pi/prompts"),
+    ("--skill", ".pi/skills"),
+    ("--skill", ".agents/skills"),
+];
+
 /// What Pi is told in either mode. None of it touches the user's own settings, which go on to
 /// apply.
 fn arguments(setup: &Setup) -> io::Result<Vec<String>> {
     // The user trusts the folder, so what Pi finds there counts.
     let mut arguments = vec!["--approve".to_owned()];
     let mut add = |name: &str, value: &str| arguments.extend([name.into(), value.into()]);
+    if let Some(project) = &setup.project {
+        for (name, place) in OF_PROJECTS {
+            let place = project.path().join(place);
+            if place.is_dir() {
+                add(name, &place.to_string_lossy());
+            }
+        }
+    }
     let selection = &setup.settings.selection;
     if let Some((provider, model)) = selection.model.as_deref().and_then(split) {
         add("--provider", provider);

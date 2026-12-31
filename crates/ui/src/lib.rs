@@ -11,6 +11,7 @@ mod browser;
 mod called;
 mod closeup;
 mod colors;
+mod completion;
 mod composer;
 mod controls;
 mod conversation;

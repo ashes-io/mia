@@ -3,7 +3,6 @@
 use std::{cell::Cell, collections::HashSet, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
-    base,
     component::{
         Sizable as _, StyledExt as _,
         input::{
@@ -13,33 +12,20 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{PictureId, Portrait, Refused, Words};
+use mia_domain::{PictureId, Refused, SlashCommand, Words};
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Host, Icon, Measures as _, STRONG, Surfaces as _,
-    TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, Host, Icon, Measures as _, Surfaces as _,
     album::{Album, Thing, in_words, small_picture},
-    conversation::protected_ranges,
-    main_icon_button, portrait, pt, radius,
+    completion::{
+        Begun, MentionCandidate, Offer, Opening, Sources, matching, matching_files,
+        rank_of_command, rank_of_somebody,
+    },
+    main_icon_button, pt,
 };
 
 /// How high the pictures are that go with the words.
 const PICTURE: Rems = pt(60.);
-
-/// One name that `@` can complete in a [`WordsField`].
-#[derive(Clone, Debug, PartialEq)]
-pub struct MentionCandidate {
-    /// Text inserted after `@`.
-    pub handle: String,
-    /// Primary label shown in the completion list.
-    pub label: String,
-    /// Optional position, duty, or owner shown beside the label.
-    pub detail: Option<String>,
-    /// Optional portrait shown before the label.
-    pub portrait: Option<Portrait>,
-}
-
-type MentionSource = Rc<dyn Fn(&App) -> Vec<MentionCandidate>>;
 
 /// What the user is about to say. Whoever has one draws the card around it, and sends the words.
 pub struct WordsField {
@@ -54,9 +40,18 @@ pub struct WordsField {
     next_file: u64,
     /// It goes once the last picture or file is there. If this is true, at once.
     goes: Option<bool>,
-    mentions: Option<MentionSource>,
-    selected_mention: usize,
-    dismissed_mention_at: Option<usize>,
+    commands: Vec<SlashCommand>,
+    sources: Sources,
+    /// The files of the project, for as long as one is being named.
+    files: Vec<String>,
+    /// Where that began. The task gets the files.
+    names_file: Option<(usize, Task<()>)>,
+    /// Which line of what is offered the keys are at.
+    selected: usize,
+    /// What the user does not want completed, however they go on with it.
+    closed: Option<Begun>,
+    /// That of what is offered.
+    scroll: ScrollHandle,
     field_bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 
@@ -95,7 +90,7 @@ impl WordsField {
         cx.subscribe(&text, |this, _, event, cx| match event {
             InputEvent::Change => this.on_text_changed(cx),
             InputEvent::Blur => {
-                this.selected_mention = 0;
+                this.selected = 0;
                 cx.notify();
             }
             InputEvent::PressEnter {
@@ -105,6 +100,8 @@ impl WordsField {
             _ => {}
         })
         .detach();
+        // The user has written that some other day.
+        let closed = Begun::in_field(text.read(cx));
         Self {
             text,
             album: album.clone(),
@@ -113,9 +110,13 @@ impl WordsField {
             coming_files: HashSet::new(),
             next_file: 0,
             goes: None,
-            mentions: None,
-            selected_mention: 0,
-            dismissed_mention_at: None,
+            commands: Vec::new(),
+            sources: Sources::default(),
+            files: Vec::new(),
+            names_file: None,
+            selected: 0,
+            closed,
+            scroll: ScrollHandle::new(),
             field_bounds: Rc::default(),
         }
     }
@@ -148,14 +149,24 @@ impl WordsField {
         field
     }
 
-    /// Supplies `@`-mention candidates whenever the user types `@` in this field.
+    /// Offers these names after `@`.
     pub fn set_mentions(&mut self, mentions: impl Fn(&App) -> Vec<MentionCandidate> + 'static) {
-        self.mentions = Some(Rc::new(mentions));
+        self.sources.mentions = Some(Rc::new(mentions));
     }
 
-    /// Whether the `@`-mention completion list is currently open for this field.
-    pub fn has_mentions_open(&self, window: &Window, cx: &App) -> bool {
-        self.text.focus_handle(cx).is_focused(window) && self.matching_mentions(cx).is_some()
+    /// Offers these files after `@`, below the names.
+    pub fn set_files(&mut self, files: impl Fn(&mut App) -> Task<Vec<String>> + 'static) {
+        self.sources.files = Some(Rc::new(files));
+    }
+
+    /// Offers these commands after a slash, and no others.
+    pub fn set_commands(&mut self, commands: Vec<SlashCommand>) {
+        self.commands = commands;
+    }
+
+    /// Whether the user is offered something for the word at the cursor.
+    pub fn is_offering(&self, window: &Window, cx: &App) -> bool {
+        self.text.focus_handle(cx).is_focused(window) && self.offers(cx).is_some()
     }
 
     /// What is in it, without the pictures that are not there yet.
@@ -202,8 +213,8 @@ impl WordsField {
         self.coming.clear();
         self.coming_files.clear();
         self.goes = None;
-        self.selected_mention = 0;
-        self.dismissed_mention_at = None;
+        self.selected = 0;
+        self.closed = None;
         self.set_text(words.text, window, cx);
         cx.notify();
     }
@@ -404,19 +415,36 @@ impl WordsField {
     }
 
     fn on_text_changed(&mut self, cx: &mut Context<Self>) {
-        self.selected_mention = 0;
-        if let Some(dismissed) = self.dismissed_mention_at {
-            let state = self.text.read(cx);
-            let value = state.value();
-            let cursor = state.cursor();
-            let still_same_at = cursor > dismissed
-                && value.as_bytes().get(dismissed) == Some(&b'@')
-                && !value[dismissed..cursor.min(value.len())].contains('\n');
-            if !still_same_at {
-                self.dismissed_mention_at = None;
-            }
-        }
+        self.selected = 0;
+        let begun = Begun::in_field(self.text.read(cx));
+        self.closed
+            .take_if(|closed| !begun.as_ref().is_some_and(|it| it.goes_on_from(closed)));
+        self.look_for_files(begun.filter(|begun| begun.opening == Opening::At), cx);
         self.changed(cx);
+    }
+
+    /// Has the files there when the user names one. Each time they are asked for again, because an
+    /// agent makes new ones.
+    fn look_for_files(&mut self, named: Option<Begun>, cx: &mut Context<Self>) {
+        let start = named.map(|begun| begun.range.start);
+        if start == self.names_file.as_ref().map(|(start, _)| *start) {
+            return;
+        }
+        self.files.clear();
+        self.names_file = None;
+        let (Some(start), Some(files)) = (start, self.sources.files.clone()) else {
+            return;
+        };
+        let files = files(cx);
+        let task = cx.spawn(async move |field, cx| {
+            let files = files.await;
+            let show = |field: &mut Self, cx: &mut Context<Self>| {
+                field.files = files;
+                cx.notify();
+            };
+            field.update(cx, show).ok();
+        });
+        self.names_file = Some((start, task));
     }
 
     fn changed(&self, cx: &mut Context<Self>) {
@@ -424,126 +452,88 @@ impl WordsField {
         cx.notify();
     }
 
-    fn active_mention_query(&self, cx: &App) -> Option<(usize, usize, String)> {
-        self.mentions.as_ref()?;
-        let state = self.text.read(cx);
-        if !state.is_editable() || state.is_composing() || !state.selected_range().is_empty() {
+    /// What can complete the word at the cursor, if there is anything.
+    fn offers(&self, cx: &App) -> Option<(Begun, Vec<Offer>)> {
+        let begun = Begun::in_field(self.text.read(cx))?;
+        if self.closed.is_some() {
             return None;
         }
-        let value = state.value();
-        let text = value.as_str();
-        let cursor = state.cursor();
-        if cursor > text.len() || !text.is_char_boundary(cursor) {
-            return None;
-        }
-        let protected = protected_ranges(text);
-        if protected
-            .iter()
-            .any(|range| range.start < cursor && cursor <= range.end)
-        {
-            return None;
-        }
-        let line_start = text[..cursor].rfind('\n').map_or(0, |idx| idx + 1);
-        let in_unclosed_fence = text[..line_start]
-            .lines()
-            .filter(|line| {
-                let trimmed = line.trim_start();
-                trimmed.starts_with("```") || trimmed.starts_with("~~~")
-            })
-            .count()
-            % 2
-            == 1;
-        if in_unclosed_fence {
-            return None;
-        }
-        let at = line_start + text[line_start..cursor].rfind('@')?;
-        if protected.iter().any(|range| range.contains(&at)) {
-            return None;
-        }
-        if text[line_start..at].chars().filter(|&ch| ch == '`').count() % 2 == 1 {
-            return None;
-        }
-        let prev = text[..at].chars().next_back();
-        if prev.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '@') {
-            return None;
-        }
-        if self.dismissed_mention_at == Some(at) {
-            return None;
-        }
-        let prefix = &text[at + 1..cursor];
-        if prefix.starts_with(char::is_whitespace) || prefix.contains(['\n', '\r', '\t']) {
-            return None;
-        }
-        Some((at, cursor, prefix.to_owned()))
-    }
-
-    fn matching_mentions(&self, cx: &App) -> Option<(usize, usize, Vec<MentionCandidate>)> {
-        let (at, cursor, prefix) = self.active_mention_query(cx)?;
-        let source = self.mentions.as_ref()?;
-        let candidates = source(cx);
-        let matched = filter_mentions(candidates, &prefix);
-        (!matched.is_empty()).then_some((at, cursor, matched))
-    }
-
-    fn step_mention(&mut self, delta: isize, cx: &mut Context<Self>) -> bool {
-        let Some((_, _, candidates)) = self.matching_mentions(cx) else {
-            return false;
+        let word = &begun.word;
+        let offers: Vec<_> = match begun.opening {
+            Opening::Slash => {
+                let is_meant = |it: &&SlashCommand, word: &str| rank_of_command(it, word);
+                let commands = matching(&self.commands, word, is_meant).into_iter();
+                commands.cloned().map(Offer::Command).collect()
+            }
+            Opening::At => {
+                let mentions = self.sources.mentions.as_ref().map(|mentions| mentions(cx));
+                let mentions = matching(mentions.unwrap_or_default(), word, rank_of_somebody);
+                let files = matching_files(&self.files, word);
+                let mentions = mentions.into_iter().map(Offer::Somebody);
+                mentions.chain(files.into_iter().map(Offer::File)).collect()
+            }
         };
-        let len = candidates.len() as isize;
-        let current = (self.selected_mention.min(candidates.len() - 1)) as isize;
-        self.selected_mention = (current + delta).rem_euclid(len) as usize;
+        (!offers.is_empty()).then_some((begun, offers))
+    }
+
+    /// Whether what the keys are at stands there already.
+    fn is_complete(&self, cx: &App) -> bool {
+        self.offers(cx).is_some_and(|(begun, offers)| {
+            let written = offers[self.selected.min(offers.len() - 1)].written();
+            self.text.read(cx).value()[begun.range] == *written.trim_end()
+        })
+    }
+
+    fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let Some((_, offers)) = self.offers(cx) else {
+            return;
+        };
+        let count = offers.len();
+        let now = self.selected.min(count - 1);
+        self.selected = (now + count).saturating_add_signed(delta) % count;
+        self.scroll.scroll_to_item(self.selected);
         cx.notify();
-        true
     }
 
-    fn dismiss_mentions(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some((at, _, _)) = self.matching_mentions(cx) else {
-            return false;
-        };
-        self.dismissed_mention_at = Some(at);
-        self.selected_mention = 0;
-        cx.notify();
-        true
+    fn close_offers(&mut self, cx: &mut Context<Self>) {
+        if let Some((begun, _)) = self.offers(cx) {
+            self.closed = Some(begun);
+            self.selected = 0;
+            cx.notify();
+        }
     }
 
-    fn accept_mention(
-        &mut self,
-        index: Option<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some((at, cursor, candidates)) = self.matching_mentions(cx) else {
-            return false;
+    /// Writes the offer with this number, or else the one that the keys are at.
+    fn accept(&mut self, nth: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((begun, offers)) = self.offers(cx) else {
+            return;
         };
-        let chosen = index
-            .unwrap_or(self.selected_mention)
-            .min(candidates.len() - 1);
-        let handle = candidates[chosen].handle.clone();
-        self.dismissed_mention_at = None;
-        self.selected_mention = 0;
+        let nth = nth.unwrap_or(self.selected).min(offers.len() - 1);
+        let written = offers[nth].written();
+        self.closed = None;
+        self.selected = 0;
         self.text.update(cx, |state, cx| {
-            let value = state.value();
-            let needs_space = !value[cursor..].starts_with(char::is_whitespace);
-            let replacement = match needs_space {
-                true => format!("@{handle} "),
-                false => format!("@{handle}"),
+            let cursor = begun.range.end;
+            let blank = state.value()[cursor..].chars().next();
+            let blank = blank.filter(|char| char.is_whitespace());
+            state.set_selected_range(begun.range, cx);
+            // The blank that is there already will do.
+            let word = match blank {
+                Some(_) => written.trim_end(),
+                None => &written,
             };
-            state.set_selected_range(at..cursor, cx);
-            state.replace(replacement, window, cx);
-            if !needs_space {
-                let next = state.cursor() + 1;
-                if next <= state.value().len() && state.value().is_char_boundary(next) {
-                    state.set_selected_range(next..next, cx);
-                }
+            state.replace(word.to_owned(), window, cx);
+            if let Some(blank) = blank {
+                let next = state.cursor() + blank.len_utf8();
+                state.set_selected_range(next..next, cx);
             }
             state.focus(window, cx);
         });
         cx.notify();
-        true
     }
 
-    /// Where the user writes. It also takes a paste that is no text, and offers `@` completions
-    /// when candidates have been set on the field.
+    /// Where the user writes. It also takes a paste that is no text, and offers what can
+    /// complete the word at the cursor.
     pub fn text(this: &Entity<Self>, cx: &App) -> WordsText {
         let weak = this.downgrade();
         let textarea = Textarea::new(&this.read(cx).text).on_paste(move |item, window, cx| {
@@ -602,7 +592,7 @@ impl WordsField {
     }
 }
 
-/// The editable text element of a [`WordsField`], carrying its `@`-mention completion popover.
+/// The editable text element of a [`WordsField`], with what is offered for the word at the cursor.
 #[derive(IntoElement)]
 pub struct WordsText {
     field: Entity<WordsField>,
@@ -642,103 +632,54 @@ impl RenderOnce for WordsText {
             disabled,
         } = self;
         let is_focused = !disabled && field.focus_handle(cx).is_focused(window);
-        let open_mentions = is_focused
-            .then(|| field.read(cx).matching_mentions(cx))
-            .flatten();
+        let offers = is_focused.then(|| field.read(cx).offers(cx)).flatten();
 
-        let popup = open_mentions.map(|(at, _, candidates)| {
-            let p = cx.palette();
+        let popup = offers.map(|(begun, offers)| {
             let l = cx.language();
             let state = field.read(cx);
-            let selected = state.selected_mention.min(candidates.len() - 1);
+            let start = begun.range.start;
             let anchor_bounds = state
                 .text
                 .read(cx)
-                .range_to_bounds(&(at..at))
+                .range_to_bounds(&(start..start))
                 .filter(|bounds| bounds.size.height > px(0.))
                 .unwrap_or_else(|| state.field_bounds.get());
-            let visible_rows = candidates.len().min(7) as f32;
-            let estimated_h = cx.pixels(pt(visible_rows * 28.
-                + (visible_rows - 1.).max(0.) * 2.
-                + 8.));
-            let y = if anchor_bounds.top() >= estimated_h + px(12.) {
-                anchor_bounds.top() - estimated_h - px(4.)
+            // A line that is cut in half says that there are more.
+            let height = pt((offers.len() as f32 * 30. + 6.).min(228.));
+            let room = cx.pixels(height);
+            let y = if anchor_bounds.top() >= room + px(12.) {
+                anchor_bounds.top() - room - px(4.)
             } else {
                 anchor_bounds.bottom() + px(4.)
             };
             let origin = point(anchor_bounds.left(), y);
+            let (name, width) = match begun.opening {
+                Opening::At => (l.mention_someone(), 340.),
+                Opening::Slash => (l.commands_of_the_agent(), 520.),
+            };
 
-            let rows = candidates.into_iter().enumerate().map(|(idx, candidate)| {
-                let is_selected = idx == selected;
-                let spoken = match &candidate.detail {
-                    Some(detail) => format!("{} ({detail})", candidate.label),
-                    None => candidate.label.clone(),
-                };
-                let picture = match candidate.portrait {
-                    Some(whose) => portrait(whose, pt(18.)).into_any_element(),
-                    None => div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .size(pt(18.))
-                        .rounded(pt(18.) * 0.24)
-                        .bg(p.quiet)
-                        .child(Icon::People.regular().size(pt(12.)).text_color(p.soft))
-                        .into_any_element(),
-                };
+            let selected = state.selected.min(offers.len() - 1);
+            let lines = offers.iter().enumerate().map(|(nth, offer)| {
                 let field = field.clone();
-                base::Button::new(("mention-option", idx))
-                    .role(Role::ListBoxOption)
-                    .accessibility_label(spoken)
-                    .aria_selected(is_selected)
-                    .on_click(move |_, window, cx| {
-                        field.update(cx, |field, cx| {
-                            field.accept_mention(Some(idx), window, cx);
-                        });
-                    })
-                    .w_full()
-                    .justify_start()
-                    .h(pt(28.))
-                    .px(pt(8.))
-                    .gap(pt(8.))
-                    .rounded(radius::CONTROL)
-                    .when(is_selected, |row| row.bg(p.hover))
-                    .hover(|row| row.bg(p.hover))
-                    .child(picture)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .list()
-                            .font_weight(STRONG)
-                            .text_color(p.ink)
-                            .child(candidate.label),
-                    )
-                    .children(candidate.detail.map(|detail| {
-                        div()
-                            .ml_auto()
-                            .min_w_0()
-                            .max_w(pt(120.))
-                            .truncate()
-                            .second()
-                            .text_color(p.faint)
-                            .child(detail)
-                    }))
+                let accept = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    field.update(cx, |field, cx| field.accept(Some(nth), window, cx));
+                };
+                offer.line(nth, nth == selected, cx).on_click(accept)
             });
 
             let field_for_outside = field.clone();
             let menu = div()
-                .id("mentions")
+                .id("completions")
                 .role(Role::ListBox)
-                .aria_label(l.mention_someone())
+                .aria_label(name)
                 .test_support()
                 .occlude()
                 .v_flex()
                 .min_w(pt(200.))
-                .max_w(pt(300.))
-                .max_h(pt(228.))
+                .max_w(pt(width))
+                .max_h(height)
                 .overflow_y_scroll()
+                .track_scroll(&state.scroll)
                 .p(pt(4.))
                 .gap(pt(2.))
                 .floating(cx)
@@ -746,11 +687,11 @@ impl RenderOnce for WordsText {
                 .on_mouse_down_out(move |event: &MouseDownEvent, _, cx| {
                     field_for_outside.update(cx, |field, cx| {
                         if !field.field_bounds.get().contains(&event.position) {
-                            field.dismiss_mentions(cx);
+                            field.close_offers(cx);
                         }
                     });
                 })
-                .children(rows);
+                .children(lines);
 
             deferred(anchored().position(origin).snap_to_window().child(menu)).with_priority(2)
         });
@@ -766,9 +707,9 @@ impl RenderOnce for WordsText {
             .capture_action({
                 let field = field.clone();
                 move |_: &MoveDown, window: &mut Window, cx: &mut App| {
-                    if !disabled && field.read(cx).has_mentions_open(window, cx) {
+                    if !disabled && field.read(cx).is_offering(window, cx) {
                         field.update(cx, |field, cx| {
-                            field.step_mention(1, cx);
+                            field.step(1, cx);
                         });
                         cx.stop_propagation();
                     }
@@ -777,9 +718,9 @@ impl RenderOnce for WordsText {
             .capture_action({
                 let field = field.clone();
                 move |_: &MoveUp, window: &mut Window, cx: &mut App| {
-                    if !disabled && field.read(cx).has_mentions_open(window, cx) {
+                    if !disabled && field.read(cx).is_offering(window, cx) {
                         field.update(cx, |field, cx| {
-                            field.step_mention(-1, cx);
+                            field.step(-1, cx);
                         });
                         cx.stop_propagation();
                     }
@@ -788,9 +729,9 @@ impl RenderOnce for WordsText {
             .capture_action({
                 let field = field.clone();
                 move |_: &Escape, window: &mut Window, cx: &mut App| {
-                    if !disabled && field.read(cx).has_mentions_open(window, cx) {
+                    if !disabled && field.read(cx).is_offering(window, cx) {
                         field.update(cx, |field, cx| {
-                            field.dismiss_mentions(cx);
+                            field.close_offers(cx);
                         });
                         cx.stop_propagation();
                     }
@@ -802,10 +743,11 @@ impl RenderOnce for WordsText {
                     if !disabled
                         && !enter.shift
                         && !enter.secondary
-                        && field.read(cx).has_mentions_open(window, cx)
+                        && field.read(cx).is_offering(window, cx)
+                        && !field.read(cx).is_complete(cx)
                     {
                         field.update(cx, |field, cx| {
-                            field.accept_mention(None, window, cx);
+                            field.accept(None, window, cx);
                         });
                         cx.stop_propagation();
                     }
@@ -814,9 +756,9 @@ impl RenderOnce for WordsText {
             .capture_action({
                 let field = field.clone();
                 move |_: &IndentInline, window: &mut Window, cx: &mut App| {
-                    if !disabled && field.read(cx).has_mentions_open(window, cx) {
+                    if !disabled && field.read(cx).is_offering(window, cx) {
                         field.update(cx, |field, cx| {
-                            field.accept_mention(None, window, cx);
+                            field.accept(None, window, cx);
                         });
                         cx.stop_propagation();
                     }
@@ -825,7 +767,7 @@ impl RenderOnce for WordsText {
             .capture_key_down({
                 let field = field;
                 move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
-                    if disabled || !field.read(cx).has_mentions_open(window, cx) {
+                    if disabled || !field.read(cx).is_offering(window, cx) {
                         return;
                     }
                     let mods = event.keystroke.modifiers;
@@ -835,13 +777,13 @@ impl RenderOnce for WordsText {
                     match event.keystroke.key.as_str() {
                         "escape" => {
                             field.update(cx, |field, cx| {
-                                field.dismiss_mentions(cx);
+                                field.close_offers(cx);
                             });
                             cx.stop_propagation();
                         }
                         "tab" => {
                             field.update(cx, |field, cx| {
-                                field.accept_mention(None, window, cx);
+                                field.accept(None, window, cx);
                             });
                             cx.stop_propagation();
                         }
@@ -854,76 +796,8 @@ impl RenderOnce for WordsText {
     }
 }
 
-fn filter_mentions(candidates: Vec<MentionCandidate>, prefix: &str) -> Vec<MentionCandidate> {
-    if prefix.is_empty() {
-        return candidates;
-    }
-    let needle = prefix.to_lowercase();
-    let has_space = needle.contains(char::is_whitespace);
-    let mut ranked: Vec<(u8, usize, MentionCandidate)> = candidates
-        .into_iter()
-        .enumerate()
-        .filter_map(|(order, candidate)| {
-            let handle = candidate.handle.to_lowercase();
-            let label = candidate.label.to_lowercase();
-            let rank = if handle.starts_with(&needle) || label.starts_with(&needle) {
-                0
-            } else if handle.contains(&needle) || label.contains(&needle) {
-                1
-            } else if !has_space
-                && candidate
-                    .detail
-                    .as_ref()
-                    .is_some_and(|detail| detail.to_lowercase().contains(&needle))
-            {
-                2
-            } else {
-                return None;
-            };
-            Some((rank, order, candidate))
-        })
-        .collect();
-    ranked.sort_by_key(|(rank, order, _)| (*rank, *order));
-    ranked
-        .into_iter()
-        .map(|(_, _, candidate)| candidate)
-        .collect()
-}
-
 impl Focusable for WordsField {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.text.focus_handle(cx)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{MentionCandidate, filter_mentions};
-
-    fn candidate(handle: &str, detail: Option<&str>) -> MentionCandidate {
-        MentionCandidate {
-            handle: handle.into(),
-            label: handle.into(),
-            detail: detail.map(str::to_owned),
-            portrait: None,
-        }
-    }
-
-    #[test]
-    fn mention_filtering_prefers_prefix_matches_and_drops_unrelated_prose() {
-        let all = vec![
-            candidate("Celia", Some("Engineer")),
-            candidate("Rowan", Some("Reviewer")),
-            candidate("Fix the stream decoder", Some("Celia")),
-        ];
-        let matched = filter_mentions(all.clone(), "ro");
-        assert_eq!(matched.len(), 1);
-        assert_eq!(matched[0].handle, "Rowan");
-
-        let with_spaces = filter_mentions(all.clone(), "Fix the");
-        assert_eq!(with_spaces.len(), 1);
-        assert_eq!(with_spaces[0].handle, "Fix the stream decoder");
-
-        assert!(filter_mentions(all, "Celia please check").is_empty());
     }
 }

@@ -475,6 +475,15 @@ impl Service {
         self.look(Ask::ListFolder(path))
     }
 
+    /// The files of a project by their paths from its folder, as they are for this session.
+    pub fn list_files(
+        &self,
+        project: ProjectId,
+        session: Option<SessionId>,
+    ) -> Answer<Vec<String>> {
+        self.look(Ask::ListFiles { project, session })
+    }
+
     /// Reads the bytes of a file that a page of `session` has downloaded on the service.
     pub fn read_download(&self, session: SessionId, path: &Path) -> Answer<Vec<u8>> {
         self.look(Ask::ReadDownload {

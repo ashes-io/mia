@@ -1152,6 +1152,16 @@ impl Host for Behind {
         })
     }
 
+    fn list_files(
+        &self,
+        project: ProjectId,
+        session: Option<SessionId>,
+        cx: &mut App,
+    ) -> Task<Result<Vec<String>, Refused>> {
+        let listed = self.0.service.list_files(project, session);
+        cx.spawn(async move |_| listed.get().await)
+    }
+
     fn list_folder(
         &self,
         path: Option<PathBuf>,

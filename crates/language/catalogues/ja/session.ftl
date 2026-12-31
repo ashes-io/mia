@@ -1,5 +1,7 @@
 what-to-say = メッセージ
 mention-someone = メンション候補
+commands-of-the-agent = エージェントのコマンド
+with-what-can-be-completed = { $invitation }   / コマンド · @ 名前とファイル
 write-to = { $name }にメッセージを送信…
 write-to-a-worker-of = { $name }のワーカーにメッセージを送信…
 send = 送信

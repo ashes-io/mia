@@ -103,8 +103,13 @@ impl BoardView {
         let host = desk.read(cx).host().clone();
         let words = cx
             .new(|cx| WordsField::with_hint(LINES, |l| l.write_on_the_board(), &host, window, cx));
-        let desk_for_mentions = desk.clone();
+        let (desk_for_mentions, of_files) = (desk.clone(), desk.clone());
         words.update(cx, |words, _| {
+            words.set_files(move |cx| {
+                let mission = of_files.read(cx).workbench().mission(mission);
+                let project = mission.and_then(|it| it.space.project);
+                Desk::list_files(&of_files, project, None, cx)
+            });
             words.set_mentions(move |cx| {
                 let workbench = desk_for_mentions.read(cx).workbench();
                 let Some(mission) = workbench.mission(mission) else {

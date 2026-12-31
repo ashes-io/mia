@@ -68,6 +68,20 @@ pub enum Line {
     Other,
 }
 
+/// The answer to `get_commands`.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Commands {
+    pub commands: Vec<Offered>,
+}
+
+#[derive(Deserialize)]
+pub struct Offered {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+}
+
 impl Line {
     pub fn report(self) -> Option<Report> {
         match self {

@@ -3,6 +3,8 @@
 # The field to write in, and what waits there.
 what-to-say = Message
 mention-someone = Mention someone
+commands-of-the-agent = Commands of the agent
+with-what-can-be-completed = { $invitation }   / commands · @ names and files
 write-to = Write to { $name }
 write-to-a-worker-of = Write to { $name }'s worker
 send = Send

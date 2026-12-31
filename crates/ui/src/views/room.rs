@@ -76,9 +76,10 @@ impl RoomView {
         let album = cx.new(|_| Album::new(None, host));
         let draft = desk.read(cx).room_draft(project);
         let wish = draft.wish;
-        let desk_mentions = desk.clone();
+        let (desk_mentions, of_files) = (desk.clone(), desk.clone());
         let words = cx.new(|cx| {
             let mut field = WordsField::new(LINES, draft, &album, window, cx);
+            field.set_files(move |cx| Desk::list_files(&of_files, Some(project), None, cx));
             field.set_mentions(move |cx| {
                 let workbench = desk_mentions.read(cx).workbench();
                 project_room_mention_candidates(Some(project), workbench, cx.language())

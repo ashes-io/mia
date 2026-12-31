@@ -38,6 +38,8 @@ pub(crate) const MESSAGES: Subject = Subject {
         Some(3333) => json!("high"),
         other => json!(other),
     },
+    command: Some(".pi/prompts/release.md"),
+    skill: (".agents/skills/release/SKILL.md", "skill:release"),
     terminal: Some(TERMINAL),
 };
 
@@ -55,6 +57,8 @@ const RESPONSES: Subject = Subject {
         || selection("openai-responses/large", "high"),
     ],
     options: |request| request.options["reasoning"]["effort"].clone(),
+    command: Some(".pi/prompts/release.md"),
+    skill: (".agents/skills/release/SKILL.md", "skill:release"),
     terminal: Some(TERMINAL),
 };
 

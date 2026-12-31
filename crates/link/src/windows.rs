@@ -762,6 +762,9 @@ impl Caller {
                 name,
                 content,
             } => self.once(number, engine.keep_file(session, name, content)),
+            Ask::ListFiles { project, session } => {
+                self.once(number, engine.list_files(project, session))
+            }
             Ask::ListFolder(path) => self.once(number, engine.list_folder(path)),
             Ask::ReadDownload { session, path } => {
                 self.once(number, engine.read_download(session, path))

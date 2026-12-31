@@ -11,8 +11,9 @@ use std::{
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
     Answer, Approval, Decision, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage,
-    Response, Retry, Running, Signal, Subject, ToolEnd, Update, Usage,
+    Response, Retry, Running, Signal, SlashCommand, Subject, ToolEnd, Update, Usage,
 };
+use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use super::{changes, lock, outbox, outbox::Outbox, tools, wire::*};
@@ -56,6 +57,12 @@ pub fn models(command: Command) -> Result<Vec<Model>, OpenError> {
         _ => None,
     })
 }
+
+/// Names the question for all commands.
+const COMMANDS: &str = "commands";
+
+/// The command through which mia's extension takes orders.
+const OWN_COMMAND: &str = "mia";
 
 pub struct Chat {
     program: Arc<Program>,
@@ -108,6 +115,8 @@ impl Chat {
             outcome: Outcome::Completed,
             usage: Usage::default(),
         };
+        chat.program
+            .send(&json!({"id": COMMANDS, "type": "get_commands"}));
         output.follow(chat.reporter.clone(), move |line| {
             // Lines of a kind that is not known are of no use to mia.
             if let Ok(line) = serde_json::from_str(line) {
@@ -288,6 +297,16 @@ impl Reader {
     }
 
     fn response(&mut self, id: &str, error: Option<String>, data: &Value) {
+        if id == COMMANDS {
+            let known = Commands::deserialize(data).unwrap_or_default().commands;
+            let commands = known.into_iter().filter(|it| it.name != OWN_COMMAND);
+            let commands = commands.map(|command| SlashCommand {
+                name: command.name,
+                description: command.description,
+                hint: None,
+            });
+            return self.tell(Update::Commands(commands.collect()));
+        }
         let input = lock(&self.outbox).answered(id);
         let Some(input) = input else {
             if let Some(error) = error {

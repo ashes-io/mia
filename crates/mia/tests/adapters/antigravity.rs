@@ -56,6 +56,8 @@ pub(crate) const ANTIGRAVITY: Subject = Subject {
         let level = &request.options["generationConfig"]["thinkingConfig"]["thinkingLevel"];
         json!(level.as_str().map(str::to_lowercase))
     },
+    command: None,
+    skill: (".agents/skills/release/SKILL.md", "release"),
     terminal: Some(OwnInterface {
         set_up: |home, _| {
             let cache = home.join(".gemini/antigravity-cli/cache");

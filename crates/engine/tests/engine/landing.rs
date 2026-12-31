@@ -479,6 +479,19 @@ fn changes_that_are_put_off_ask_for_nothing_more() {
 }
 
 #[test]
+fn the_files_of_a_worker_are_those_in_its_worktree() {
+    let bench = Bench::new();
+    let done = bench.finished_worker(&[("here.rs", "1\n")]);
+    let project = bench.now().session(done.worker).unwrap().project.unwrap();
+    let is_in = |session| {
+        let files = bench.engine.list_files(project, session).wait().unwrap();
+        files.contains(&"here.rs".to_owned())
+    };
+    assert!(is_in(Some(done.worker)));
+    assert!(!is_in(None));
+}
+
+#[test]
 fn changes_are_discarded_with_exactly_what_was_named() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("a", "1\n")]);

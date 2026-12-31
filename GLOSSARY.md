@@ -136,6 +136,10 @@ _Avoid_: Backlog, outbox
 To say something to an **Agent** in the middle of its **Turn**, instead of adding it to the **Queue**. Only the user can.
 _Avoid_: Interject, inject
 
+**Slash command**:
+What an **Agent** does when the user's words begin with a slash and its name. The agent declares it; it comes with the agent, or from the **Project** or the user, and can be a skill.
+_Avoid_: Macro, prompt template, shortcut
+
 **Picture**:
 An image that the user gives an **Agent** with their words. Mia keeps it with the **Session**, and shows the agent the picture itself or tells it where the file is.
 _Avoid_: Image, attachment, photo

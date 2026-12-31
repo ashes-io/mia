@@ -30,6 +30,9 @@ pub enum Update {
     /// The model could not be reached. What the agent was writing is void.
     Retrying(Retry),
     Context(Context),
+    /// What the user can have the agent do by a slash and a name. They replace those it offered
+    /// before.
+    Commands(Vec<SlashCommand>),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -67,6 +70,27 @@ pub struct Retry {
     pub delay: Option<Duration>,
 }
 
+/// What an agent does when the user's words begin with a slash and this name. It comes with the
+/// agent, or from the project or the user.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlashCommand {
+    pub name: String,
+    /// What it is for, in the words of whoever has written it. Empty if they have not said.
+    pub description: String,
+    /// What can be written after the name.
+    pub hint: Option<String>,
+}
+
+impl SlashCommand {
+    /// The name in what the user says, and what follows it. `None` if these words cannot be meant
+    /// for a command.
+    pub fn read(words: &str) -> Option<(&str, &str)> {
+        let words = words.strip_prefix('/')?;
+        let (name, rest) = words.split_once(char::is_whitespace).unwrap_or((words, ""));
+        (!name.is_empty() && !name.contains('/')).then_some((name, rest))
+    }
+}
+
 /// How full the model's memory of the conversation is, in tokens.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Context {
@@ -97,6 +121,7 @@ pub struct Live {
     /// The steps of the present turn. Empty if the agent has not named any.
     pub steps: Vec<Step>,
     pub context: Option<Context>,
+    pub commands: Vec<SlashCommand>,
 }
 
 /// What an agent is doing right now.
@@ -152,6 +177,7 @@ impl Live {
             }
             Update::Steps(steps) => self.steps.clone_from(steps),
             Update::Context(context) => self.context = Some(context.clone()),
+            Update::Commands(commands) => self.commands.clone_from(commands),
             Update::Entry(entry) => match entry {
                 Entry::Passage(_) => {
                     self.writing = None;
@@ -180,6 +206,7 @@ impl Live {
     fn end(&mut self) {
         *self = Self {
             context: self.context.take(),
+            commands: std::mem::take(&mut self.commands),
             ..Self::default()
         };
     }
@@ -315,12 +342,45 @@ mod tests {
     }
 
     #[test]
-    fn nothing_but_the_context_outlives_the_turn_or_the_program() {
+    fn what_the_agent_offers_is_what_it_said_last() {
+        let command = |name: &str| SlashCommand {
+            name: name.into(),
+            description: String::new(),
+            hint: None,
+        };
+        let live = after(&[
+            Update::Commands(vec![command("tidy"), command("release")]),
+            Update::Commands(vec![command("release")]),
+        ]);
+        assert_eq!(live.commands, [command("release")]);
+    }
+
+    #[test]
+    fn words_run_a_command_if_they_begin_with_a_slash_and_its_name() {
+        let read = SlashCommand::read;
+        assert_eq!(read("/release"), Some(("release", "")));
+        assert_eq!(read("/release 1.2 today"), Some(("release", "1.2 today")));
+        assert_eq!(
+            read("/skill:tidy\nonly tests"),
+            Some(("skill:tidy", "only tests"))
+        );
+        for prose in ["Run /release", "/ release", "/", "", "/usr/bin is full"] {
+            assert_eq!(read(prose), None, "{prose}");
+        }
+    }
+
+    #[test]
+    fn only_the_context_and_the_commands_outlive_the_turn_and_the_program() {
         let context = Context {
             model: "opus".into(),
             used: 100,
             window: None,
         };
+        let commands = vec![SlashCommand {
+            name: "release".into(),
+            description: "Release a version".into(),
+            hint: Some("<version>".into()),
+        }];
         let ended = Update::Entry(Entry::Ended {
             outcome: Outcome::Interrupted,
             usage: None,
@@ -328,6 +388,7 @@ mod tests {
         for end in [ended, Update::Signal(Signal::Exited)] {
             let live = after(&[
                 Update::Context(context.clone()),
+                Update::Commands(commands.clone()),
                 Update::Running(running("a", "")),
                 Update::Asking(inquiry("b")),
                 Update::Writing(text("Al")),
@@ -337,6 +398,7 @@ mod tests {
             ]);
             let expected = Live {
                 context: Some(context.clone()),
+                commands: commands.clone(),
                 ..Live::default()
             };
             assert_eq!(live, expected);
