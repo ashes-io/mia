@@ -89,7 +89,7 @@ impl Agent for Codex {
     ) -> Result<Box<dyn Connection>, OpenError> {
         let id = self.profile().id;
         let version = cli.version.unwrap_or(MINIMUM).to_string();
-        let reporter = |mode| Reporter::new(&id, mode, setup.resume.as_deref(), updates);
+        let reporter = |mode| Reporter::new(&id, mode, &setup, updates);
         let instructions = &setup.instructions;
         match view {
             View::Chat => {

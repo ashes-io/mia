@@ -88,7 +88,7 @@ impl Agent for Claude {
         updates: Updates,
     ) -> Result<Box<dyn Connection>, OpenError> {
         let id = self.profile().id;
-        let reporter = |mode| Reporter::new(&id, mode, setup.resume.as_deref(), updates);
+        let reporter = |mode| Reporter::new(&id, mode, &setup, updates);
         match view {
             View::Chat => {
                 let reporter = reporter(Mode::Chat)?;

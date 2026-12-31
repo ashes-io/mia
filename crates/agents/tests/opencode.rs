@@ -512,7 +512,7 @@ fn a_turn_streams_tools_and_answers_while_ignoring_invalid_approvals() {
             "toolCallID": "call_1",
             "action": "shell",
             "resources": ["cargo test"],
-            "save": ["cargo *"],
+            "save": ["cargo *", "cargo *"],
         }
     }));
     let seen = until(&updates, |u| matches!(u, Update::Asking(_)));
@@ -522,11 +522,11 @@ fn a_turn_streams_tools_and_answers_while_ignoring_invalid_approvals() {
     let Subject::Tool { approvals, .. } = subject else {
         panic!("{subject:#?}");
     };
-    assert!(
-        approvals
-            .iter()
-            .any(|a| a.effect == Effect::AllowForSession)
-    );
+    let for_session = approvals
+        .iter()
+        .find(|a| a.effect == Effect::AllowForSession)
+        .unwrap();
+    assert_eq!(for_session.scope.as_deref(), Some("cargo *"));
 
     bench.peer.drain_requests();
     conn.answer(&id, Response::Approval("not_an_option".into()));

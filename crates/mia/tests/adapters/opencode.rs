@@ -332,7 +332,7 @@ fn an_edit_is_shown_where_it_was_made_in_the_file() {
         panic!("{entries:#?}");
     };
     assert_eq!((*end, &**output), (ToolEnd::Succeeded, ""));
-    assert_eq!(call.title, file.to_str().unwrap());
+    assert_eq!(call.title, "numbers.txt");
     let [hunk] = &call.changes[0].hunks[..] else {
         panic!("{call:#?}");
     };

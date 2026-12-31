@@ -237,7 +237,7 @@ fn folds(row: &Row) -> bool {
 }
 
 /// The rows of a turn that is over. What others said in it stays, and so does everything if
-/// nothing would be folded away.
+/// nothing would be folded away, or if the agent neither did nor said anything.
 fn fold(rows: Vec<Row>) -> Vec<Row> {
     let mut folded = Vec::new();
     let stretches = rows.chunk_by(|one, next| folds(one) && folds(next));
@@ -247,7 +247,8 @@ fn fold(rows: Vec<Row>) -> Vec<Row> {
             is_open: false,
         };
         let shown = turn.shown();
-        if stretch.iter().all(folds) && shown != stretch {
+        let has_work = |row: &Row| matches!(row, Row::Said(_) | Row::Steps(_));
+        if stretch.iter().all(folds) && stretch.iter().any(has_work) && shown != stretch {
             folded.push(Row::Turn(turn));
             folded.extend(shown);
         } else {
@@ -505,6 +506,20 @@ mod tests {
         let rows = after(&[user("Hello"), text("Hello."), act, ended()]);
         let acts = Row::Steps(vec![Step::Act(2)]);
         let expected = [Row::Entry(0), Row::Said(1), acts, Row::Entry(3), Row::Now];
+        assert_eq!(rows.all(), expected);
+    }
+
+    #[test]
+    fn a_remark_before_the_first_word_is_no_work_to_fold() {
+        let remark = Entry::Notice(Notice::Remark("There is no sandbox".into()));
+        let rows = after(&[remark, user("Hello"), text("Hello."), ended()]);
+        let expected = [
+            Row::Aside(0),
+            Row::Entry(1),
+            Row::Said(2),
+            Row::Entry(3),
+            Row::Now,
+        ];
         assert_eq!(rows.all(), expected);
     }
 

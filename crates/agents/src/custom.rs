@@ -82,7 +82,7 @@ impl Agent for CustomAgent {
         view: View,
         updates: Updates,
     ) -> Result<Box<dyn Connection>, OpenError> {
-        let reporter = |mode| Reporter::new(&self.id, mode, setup.resume.as_deref(), updates);
+        let reporter = |mode| Reporter::new(&self.id, mode, &setup, updates);
         match (view, self.mode) {
             (View::Chat, Mode::Chat) => {
                 let reporter = reporter(Mode::Chat)?;

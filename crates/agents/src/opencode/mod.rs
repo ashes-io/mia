@@ -140,7 +140,7 @@ impl Agent for OpenCode {
         } else {
             Mode::Chat
         };
-        let reporter = Reporter::new(&id, mode, setup.resume.as_deref(), updates)?;
+        let reporter = Reporter::new(&id, mode, &setup, updates)?;
 
         let config = session_config(&setup, is_terminal)?;
         let mut command = cli.session_command(&setup);
