@@ -483,7 +483,7 @@ impl Language {
                     .into()
             }),
         };
-        let job = bot.map(|bot| bot.job.clone());
+        let job = bot.map(|bot| self.job_of(bot).to_owned());
         let project = workbench.project_name(session.project);
         let terminal = (session.mode == Mode::Terminal).then(|| self.mode(Mode::Terminal).into());
         let who = who.or(job);

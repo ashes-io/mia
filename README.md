@@ -77,9 +77,10 @@ On Windows, download `mia-*-windows-x86_64.zip` from the releases, unpack it and
 
 1. Start Mia from the menu of your desktop, or with `mia` in a terminal. `mia <folder>` adds that folder as a project.
 2. Trust the project. No agent starts in a folder before you do, because agents run hooks and servers that they find there.
-3. Write your goal in the project's room, and pick a work mode if you want one. Mia spawns the specialist bots the work needs from built-in or custom templates, which you can tune in the settings.
+3. Write down on Start what is to be done. Below the field you choose the project, how it is worked on, what may be done without asking, and the agent with its model; what is there already will do. Mia finds or spawns the bots that the work needs. If you want one agent and nobody between, press **Direct session…**.
+4. Do something else. A coral mark says that somebody needs you, a blue dot that something has finished, and `Ctrl J` leads from one to the next.
 
-`Ctrl K` finds everything and does most things.
+`Ctrl K` finds everything and does most things. `Ctrl N` begins something new. In a field, `/` offers the commands of the agent, and `@` its files and everybody you can speak to.
 
 Mia is a service that works and a window that shows it. If you close the window while something goes on, or lose it with your display, the work goes on, and starting Mia again brings the window back. With nothing left to do, Mia ends by itself.
 

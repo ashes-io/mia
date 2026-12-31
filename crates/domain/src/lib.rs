@@ -130,6 +130,7 @@ pub use schedule::{Cron, CronError, Due, Schedule, Weekly};
 pub use secret::{KeyringError, Secret};
 pub use session::{
     Dialog, Obstacle, Outcome, Role, Session, SessionInstructions, SessionState, Signal, Spent,
+    title_of,
 };
 pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
 pub use setup::Setup;

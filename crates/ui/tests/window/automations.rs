@@ -43,11 +43,12 @@ fn alone() -> Workbench {
     workbench
 }
 
-/// The plan of the only automation that the user has created.
-fn created(user: &User) -> (Space, Plan) {
+/// The plan of the only automation that the user has created, for whoever leads in the project.
+fn created(user: &User) -> Plan {
     match &user.asked()[..] {
-        [Command::Automation(AutomationCommand::Create { space, plan, .. })] => {
-            (*space, plan.clone())
+        [Command::Automation(AutomationCommand::CreateIn { project, plan, .. })] => {
+            assert_eq!(*project, id(1));
+            plan.clone()
         }
         other => panic!("one automation is created, and not {other:#?}"),
     }
@@ -59,25 +60,52 @@ async fn about_to_create(cx: &mut TestAppContext) -> User<'_> {
     user.resize(1400., 2400.);
     user.click("Automations");
     user.click("New automation");
-    user.type_in("Morning look");
-    user.fill("What it is to do", "Look at the open pull requests.");
+    user.type_in("Look at the open pull requests.");
     user
 }
 
 #[gpui_kit::test]
-async fn a_name_and_a_task_are_enough_for_an_automation(cx: &mut TestAppContext) {
+async fn a_task_is_enough_for_an_automation(cx: &mut TestAppContext) {
     let mut user = about_to_create(cx).await;
+    // What saves it is the only thing to press.
+    let buttons = user.names(Role::Button);
+    assert!(!buttons.contains(&"New automation".into()), "{buttons:#?}");
     user.click("Create it");
-    let (space, plan) = created(&user);
-    assert_eq!(space, sample::space(sample::CELIA));
+    let plan = created(&user);
     let expected = Plan {
-        name: "Morning look".into(),
+        name: "Look at the open pull requests.".into(),
         wake: at(cron("0 9 * * 1-5")),
         instructions: "Look at the open pull requests.".into(),
         run_in: RunIn::Home,
         precheck: None,
     };
     assert_eq!(plan, expected);
+}
+
+#[gpui_kit::test]
+async fn an_automation_needs_no_bot_but_can_be_for_a_certain_one(cx: &mut TestAppContext) {
+    let mut workbench = alone();
+    workbench.bots.clear();
+    let mut user = User::of(workbench, cx).await;
+    user.resize(1400., 2400.);
+    user.click("Automations");
+    user.click("New automation");
+    user.type_in("Look at the open pull requests.");
+    user.fill("Name", "Morning look");
+    user.click("Create it");
+    assert_eq!(created(&user).name, "Morning look");
+
+    let mut user = about_to_create(cx).await;
+    user.click("Project or bot");
+    // The bots come after the projects.
+    user.press("down");
+    user.press("enter");
+    user.click("Create it");
+    let asked = user.asked();
+    let [Command::Automation(AutomationCommand::Create { space, .. })] = &asked[..] else {
+        panic!("{asked:#?}");
+    };
+    assert_eq!(*space, sample::space(sample::CELIA));
 }
 
 #[gpui_kit::test]
@@ -89,7 +117,7 @@ async fn a_schedule_can_be_described_without_cron(cx: &mut TestAppContext) {
     user.click("Leave it out");
     user.click("In a new session");
     user.click("Create it");
-    let (_, plan) = created(&user);
+    let plan = created(&user);
     assert_eq!(plan.wake, strictly(cron("0 9 * * 1")));
     assert_eq!(plan.run_in, RunIn::NewSession);
 }
@@ -104,7 +132,7 @@ async fn an_interval_is_a_number_and_a_unit(cx: &mut TestAppContext) {
     user.fill("Every", "3");
     user.click("hours");
     user.click("Create it");
-    let (_, plan) = created(&user);
+    let plan = created(&user);
     assert_eq!(plan.wake, at(Schedule::Every { minutes: 180 }));
 }
 
@@ -117,7 +145,7 @@ async fn whoever_knows_cron_can_write_it(cx: &mut TestAppContext) {
     assert!(user.sees("“32” makes no sense here"));
     user.fill("Cron expression", "0 9 1 * *");
     user.click("Create it");
-    let (_, plan) = created(&user);
+    let plan = created(&user);
     assert_eq!(plan.wake, at(cron("0 9 1 * *")));
 }
 
@@ -132,7 +160,7 @@ async fn a_bot_can_wait_for_something_on_github(cx: &mut TestAppContext) {
     user.fill("Only with the label", "bug");
     user.fill("Only the number", "#214");
     user.click("Create it");
-    let (_, plan) = created(&user);
+    let plan = created(&user);
     let watch = Watch {
         project: id(1),
         events: [EventKind::PullRequestReviewed, EventKind::IssueLabeled].into(),
@@ -162,7 +190,7 @@ async fn a_precheck_decides_whether_the_bot_is_woken(cx: &mut TestAppContext) {
     assert!(user.sees("The command is missing"));
     user.fill("Command", "test -e todo.md");
     user.click("Create it");
-    let (_, plan) = created(&user);
+    let plan = created(&user);
     let precheck = Precheck {
         command: "test -e todo.md".into(),
         project: id(1),
@@ -176,13 +204,12 @@ async fn what_is_missing_is_said_when_the_user_wants_to_save(cx: &mut TestAppCon
     user.resize(1400., 2400.);
     user.click("Automations");
     user.click("New automation");
-    assert!(!user.sees("It needs a name"));
+    assert!(!user.sees("Say what the bot is to do"));
     user.click("Create it");
-    assert!(user.sees("It needs a name"));
-    assert_eq!(user.asked(), []);
-    user.fill("Name", "Morning look");
-    assert!(!user.sees("It needs a name"));
     assert!(user.sees("Say what the bot is to do"));
+    assert_eq!(user.asked(), []);
+    user.fill("What it is to do", "Look at the open pull requests.");
+    assert!(!user.sees("Say what the bot is to do"));
 }
 
 #[gpui_kit::test]

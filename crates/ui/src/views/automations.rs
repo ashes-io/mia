@@ -7,8 +7,8 @@ use gpui_kit::{
 };
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Automation, AutomationCommand, AutomationId, BotId, Outcome, Planner, Presence, Run, RunIn,
-    RunResult, Wake, Workbench,
+    Automation, AutomationCommand, AutomationId, Outcome, Planner, Presence, Run, RunIn, RunResult,
+    Wake, Workbench,
 };
 
 use self::editor::Editor;
@@ -119,26 +119,24 @@ impl Automations {
     fn nothing(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let workbench = self.desk.read(cx).workbench();
-        let has_bots = !workbench.bots.is_empty();
-        let trusted = workbench.projects.iter().find(|p| p.trusted).map(|p| p.id);
+        let has_projects = workbench.projects.iter().any(|project| project.trusted);
+        let can_begin = has_projects || !workbench.bots.is_empty();
         let title = l.no_automations_yet();
-        let hint = match has_bots {
-            true => l.what_an_automation_is(),
-            false => l.no_bot_to_wake(),
+        let (hint, begin) = match can_begin {
+            true => (
+                l.what_an_automation_is(),
+                main_button("new-automation", l.new_automation()),
+            ),
+            false => (
+                l.an_automation_needs_a_project(),
+                main_button("add-project", l.add_a_project()),
+            ),
         };
         let desk = self.desk.clone();
-        let begin = match (has_bots, trusted) {
-            (true, _) => main_button("new-automation", l.new_automation()),
-            (false, Some(_)) => main_button("open-project", l.open_project()),
-            (false, None) => main_button("add-project", l.add_a_project()),
-        };
         let begin = begin.on_click(move |_, _, cx| {
-            desk.update(cx, |desk, cx| match (has_bots, trusted) {
-                (true, _) => desk.begin_automation(None, cx),
-                (false, Some(project)) => {
-                    desk.open(crate::window::pane::Content::Room { project }, cx);
-                }
-                (false, None) => desk.go(Page::Projects, cx),
+            desk.update(cx, |desk, cx| match can_begin {
+                true => desk.begin_automation(None, cx),
+                false => desk.go(Page::Projects, cx),
             });
         });
         div()
@@ -181,12 +179,16 @@ impl Render for Automations {
         let detail = shown.map(|subject| self.detail(subject, window, cx));
         let list = (has_room || detail.is_none()).then(|| self.list(shown, cx));
         let begins = workbench.automations.iter().filter(|it| !it.paused).count();
-        let desk = self.desk.clone();
-        let new = main_button("new-automation", cx.language().new_automation())
-            .icon(Icon::Add.regular())
-            .on_click(move |_, _, cx| {
-                desk.update(cx, |desk, cx| desk.begin_automation(None, cx));
-            });
+        // While one is being written, what saves it is the button to press.
+        let is_writing = matches!(shown, Some(Subject::NewAutomation(_)));
+        let new = (!is_writing).then(|| {
+            let desk = self.desk.clone();
+            main_button("new-automation", cx.language().new_automation())
+                .icon(Icon::Add.regular())
+                .on_click(move |_, _, cx| {
+                    desk.update(cx, |desk, cx| desk.begin_automation(None, cx));
+                })
+        });
         let l = cx.language();
         div()
             .v_flex()
@@ -197,7 +199,7 @@ impl Render for Automations {
                     l.begin_by_themselves(begins),
                     &self.desk,
                 )
-                .child(new),
+                .children(new),
             )
             .child(
                 div()
@@ -681,13 +683,9 @@ fn editor(
     cx: &mut App,
 ) -> Entity<Editor> {
     let workbench = desk.read(cx).workbench().clone();
-    let (automation, bot): (_, Option<BotId>) = match subject {
+    let (automation, bot) = match subject {
         Subject::Automation(id) => (workbench.automation(id), None),
-        // With one bot there is nobody to choose.
-        Subject::NewAutomation(bot) => match &workbench.bots[..] {
-            [only] => (None, Some(only.id)),
-            _ => (None, bot),
-        },
+        Subject::NewAutomation(bot) => (None, bot),
     };
     cx.new(|cx| Editor::new(automation, bot, desk, window, cx))
 }

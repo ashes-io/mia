@@ -8,6 +8,7 @@ divide = 分割。Shiftを押しながらで上下に分割
 fill-the-area = 領域全体に広げる
 back-to-its-place = 元の位置に戻す
 close-pane = ペインを閉じる
+open-beside = 横に並べて開く
 go-to-pane = このペインへ移動
 side-panel = サイドパネル
 only-this-mode = { $agent }にはこのモードしかありません

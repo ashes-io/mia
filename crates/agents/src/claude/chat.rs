@@ -10,8 +10,8 @@ use std::{
 use jiff::Timestamp;
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Approval, Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage, Picture,
-    Response, Retry, Running, Signal, SlashCommand, Subject, Update, Usage,
+    Approval, Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage, PermissionMode,
+    Picture, Response, Retry, Running, Signal, SlashCommand, Subject, Update, Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -175,7 +175,13 @@ impl Connection for Chat {
             }
             Response::Approval(id) if id == ALLOW => json!({"behavior": "allow"}),
             Response::Approval(id) if id == ALLOW_FOR_SESSION => {
-                json!({"behavior": "allow", "updatedPermissions": lasting(&request)})
+                let lasting = lasting(&request);
+                if lasting.iter().any(lets_edit_freely) {
+                    let freely = PermissionMode::AcceptEdits;
+                    lock(&self.settings).permission = freely;
+                    self.reporter.tell(Update::Permission(freely));
+                }
+                json!({"behavior": "allow", "updatedPermissions": lasting})
             }
             _ => json!({"behavior": "deny", "message": "The user denied this."}),
         };
@@ -534,6 +540,8 @@ fn approvals(request: &PermissionRequest) -> Vec<Approval> {
             let content = rule["ruleContent"].as_str();
             Some(content.map_or_else(|| tool.into(), |content| format!("{tool}({content})")))
         })
+        // The rule by which Claude Code allows every change of a file.
+        .chain(rules.iter().any(lets_edit_freely).then(|| "Edit".into()))
         .collect();
     let mut approvals = vec![approval(ALLOW, Effect::AllowOnce, None)];
     if !names.is_empty() && !request.suppress_always_allow_rule {
@@ -549,13 +557,21 @@ fn approvals(request: &PermissionRequest) -> Vec<Approval> {
 fn lasting(request: &PermissionRequest) -> Vec<Value> {
     let suggestions = request.permission_suggestions.iter();
     suggestions
-        .filter(|update| update["type"] == "addRules" && update["behavior"] == "allow")
+        .filter(|update| {
+            let allows = update["type"] == "addRules" && update["behavior"] == "allow";
+            allows || lets_edit_freely(update)
+        })
         .cloned()
         .map(|mut update| {
             update["destination"] = json!("session");
             update
         })
         .collect()
+}
+
+fn lets_edit_freely(update: &Value) -> bool {
+    let mode = permission_mode(PermissionMode::AcceptEdits);
+    update["type"] == "setMode" && update["mode"] == mode
 }
 
 fn control_request(id: &str, request: Value) -> Value {

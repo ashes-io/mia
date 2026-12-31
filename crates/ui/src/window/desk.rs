@@ -358,10 +358,19 @@ pub fn session_menu(
     l: Language,
     cx: &App,
 ) -> PopupMenu {
-    let workbench = desk.read(cx).workbench();
+    let state = desk.read(cx);
+    let workbench = state.workbench();
     let Some(known) = workbench.session(session) else {
         return menu;
     };
+    let panes = state.panes();
+    if state.shown().is_some() && panes.pane_of(&session.into()).is_none() {
+        let desk = desk.clone();
+        let beside = PopupMenuItem::new(l.open_beside());
+        menu = menu.item(beside.on_click(move |_, _, cx| {
+            desk.update(cx, |desk, cx| desk.open_beside(session, cx));
+        }));
+    }
     let bot = known
         .space()
         .and_then(|space| Some((space, workbench.bot(space.bot)?)));

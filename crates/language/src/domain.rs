@@ -166,10 +166,27 @@ impl Language {
 
     /// The position of a bot as it stands right behind its name, or nothing if it has none.
     pub fn behind_name(self, bot: &Bot) -> String {
-        match bot.position.trim() {
+        match self.position_of(bot) {
             "" => String::new(),
             position => self.in_brackets(position),
         }
+    }
+
+    /// The position of a bot, in this language if it still is that of its template.
+    pub fn position_of(self, bot: &Bot) -> &str {
+        let template = bot.template.as_deref();
+        let same = template.filter(|id| Self::is_builtin_position(id, &bot.position));
+        let known = same.and_then(|id| self.builtin_position(id));
+        known.unwrap_or(bot.position.trim())
+    }
+
+    /// What a bot is for, in this language if it still is what its template says.
+    pub fn job_of(self, bot: &Bot) -> &str {
+        let same = |id: &&str| Self::all().any(|l| l.builtin_job(id) == Some(&*bot.job));
+        let known = bot.template.as_deref().filter(same);
+        known
+            .and_then(|id| self.builtin_job(id))
+            .unwrap_or(&bot.job)
     }
 
     /// One of the spaces of a bot, where all of them stand side by side.

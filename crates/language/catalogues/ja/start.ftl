@@ -1,5 +1,5 @@
 what-to-do-today = 今日は何をしますか？
-how-to-begin = やりたいことを書けば、Miaがふさわしいボットを見つけます。
+how-to-begin = 書けば、Miaがふさわしいボットを見つけます。
 example-of-a-wish = 例：チェックアウトのページを2列にして、スマートフォンでは1列にする
 what-is-to-be-done = すること
 begin = 開始

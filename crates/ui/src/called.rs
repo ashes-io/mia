@@ -23,7 +23,6 @@ impl Called {
     /// A bot's name with its localized built-in template position when applicable.
     pub fn home_bot(bot: &Bot, template: Option<&str>, l: Language) -> Self {
         if let Some(pos) = template
-            .or(bot.template.as_deref())
             .filter(|id| mia_language::Language::is_builtin_position(id, &bot.position))
             .and_then(|id| l.builtin_position(id))
         {
@@ -160,6 +159,31 @@ mod tests {
             browser: false,
             template: None,
         }
+    }
+
+    #[test]
+    fn what_a_bot_has_from_its_template_is_told_in_the_language_of_the_user() {
+        let l = Language::EN;
+        let job = l.builtin_job("tech-lead").unwrap();
+        let mut lead = Bot {
+            job: job.into(),
+            template: Some("tech-lead".into()),
+            ..bot("Florence", l.builtin_position("tech-lead").unwrap())
+        };
+        assert_eq!(
+            Called::bot(&lead, Language::ZH_HANT).spoken(),
+            "Florence（技術領隊）"
+        );
+        assert_ne!(Language::ZH_HANT.job_of(&lead), job);
+        assert_eq!(l.job_of(&lead), job);
+
+        // What the user has written stays.
+        (lead.position, lead.job) = ("Captain".into(), "Steers.".into());
+        assert_eq!(
+            Called::bot(&lead, Language::ZH_HANT).spoken(),
+            "Florence（Captain）"
+        );
+        assert_eq!(Language::ZH_HANT.job_of(&lead), "Steers.");
     }
 
     #[test]

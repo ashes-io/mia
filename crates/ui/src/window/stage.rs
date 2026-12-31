@@ -22,8 +22,8 @@ use super::{
     panes::{Border, Layout, PaneId, Panes, Room, Target},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Measures as _, Surfaces as _, TextSize as _, pt,
-    radius, spoken,
+    ActiveLanguage as _, ActivePalette as _, Icon, Measures as _, Surfaces as _, TextSize as _,
+    hint, pt, radius, spoken,
     views::{self, MissionView, PageView, RoomView, SessionView},
 };
 
@@ -465,6 +465,7 @@ impl Stage {
                     .entry(pane)
                     .or_insert_with(|| {
                         let input = cx.new(|cx| InputState::new(window, cx));
+                        hint(&input, |l| l.filter_sessions(), window, cx);
                         cx.observe(&input, |_, _, cx| cx.notify()).detach();
                         input
                     })

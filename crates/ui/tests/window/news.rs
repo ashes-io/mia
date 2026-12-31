@@ -46,6 +46,17 @@ fn sessions(user: &mut User) -> Vec<String> {
     })
 }
 
+/// Opens the menu of a session in the side column.
+fn open_menu(user: &mut User, title: &str) {
+    let row = user.see(|window| {
+        let rows = window.within("of-projects").find_all_by_role(Role::Button);
+        let is_it = |name: &str| name.split(", ").next() == Some(title);
+        let row = rows.iter().find(|it| it.label().is_some_and(is_it));
+        row.unwrap().bounds().center()
+    });
+    user.click_at(MouseButton::Right, row);
+}
+
 /// Those of them that are said to have news.
 fn with_news(user: &mut User) -> Vec<String> {
     user.see(|window| {
@@ -98,13 +109,10 @@ async fn a_session_gets_another_title_from_its_menu(cx: &mut TestAppContext) {
     user.press("enter");
     assert_eq!(user.asked(), [title("Decoder").into()]);
 
-    let row = user.see(|window| {
-        let rows = window.within("of-projects").find_all_by_role(Role::Button);
-        let is_it = |name: &str| name.starts_with("Fix the decoder, ");
-        let row = rows.iter().find(|it| it.label().is_some_and(is_it));
-        row.unwrap().bounds().center()
-    });
-    user.click_at(MouseButton::Right, row);
+    open_menu(&mut user, "Fix the decoder");
+    let entries = user.names(Role::MenuItem);
+    // It has a pane already.
+    assert!(!entries.contains(&"Open beside".into()), "{entries:#?}");
     user.choose("Rename");
     user.fill("Title", "  ");
     user.click("Save");
@@ -180,4 +188,13 @@ async fn one_key_leads_to_what_waits_and_then_to_what_is_new(cx: &mut TestAppCon
 
     user.press("ctrl-n");
     assert!(user.sees("What is to be done"));
+}
+
+#[gpui_kit::test]
+async fn a_session_is_opened_beside_another_from_its_menu(cx: &mut TestAppContext) {
+    let mut user = User::of(two_at_work(), cx).await;
+    user.open("Fix the decoder");
+    open_menu(&mut user, "Write the docs");
+    user.choose("Open beside");
+    assert!(user.sees("Border between two panes"));
 }
