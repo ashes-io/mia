@@ -2653,6 +2653,7 @@ fn landed_missions_inbox(l: Language) -> State {
         brief: None,
         script: None,
         args: Default::default(),
+        permission: None,
     };
     let mut second = Mission::new(
         id(RECEIPTS_MISSION),
@@ -3296,6 +3297,7 @@ fn room_threads_state(l: Language) -> State {
             brief: None,
             script: None,
             args: Default::default(),
+            permission: None,
         },
         wt("checkout"),
         sample::ago(12),
@@ -3313,6 +3315,7 @@ fn room_threads_state(l: Language) -> State {
             brief: None,
             script: None,
             args: Default::default(),
+            permission: None,
         },
         wt("webhooks"),
         sample::ago(3),

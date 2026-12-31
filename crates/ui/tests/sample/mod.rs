@@ -408,6 +408,7 @@ pub fn halted(l: Language) -> Workbench {
             brief: None,
             script: None,
             args: Default::default(),
+            permission: None,
         };
         Mission::new(
             id(item),

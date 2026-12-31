@@ -253,7 +253,7 @@ What an **Agent** has done with one of Mia's own tools, such as creating an **It
 _Avoid_: Action, deed
 
 **Permission mode**:
-What an **Agent** may do in a **Session** without an **Approval**: Ask, Accept edits or Full access.
+What an **Agent** may do in a **Session** without an **Approval**: Ask, Accept edits or Full access. The user can choose one for all **Members** of a **Mission** at once.
 _Avoid_: Sandbox, trust level
 
 **Automation**:

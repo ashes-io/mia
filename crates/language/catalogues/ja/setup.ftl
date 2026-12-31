@@ -2,6 +2,7 @@ add-files = ファイルを追加
 agent = エージェント
 model-is = モデル：{ $model }
 permission-is = 権限：{ $permission }
+all-members-of-the-mission = このミッションの全員
 starts-again-with-this = エージェントは手が空きしだい、この設定で再起動します。会話は残ります。
 context-is-full = コンテキスト使用率 { NUMBER($percent) }%
 or-say-what-you-think = または考えを書く

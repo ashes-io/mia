@@ -28,7 +28,9 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, Sign, Surfaces as _,
     TextSize as _, button, main_button,
     mission::{Everybody, LineUp, MissionBounds},
-    pt, radius, section_label, sign, small_button, small_heading, spoken,
+    pt, radius, section_label,
+    setup::permission_of_members,
+    sign, small_button, small_heading, spoken,
     team::People,
     text_field,
     window::{
@@ -111,7 +113,27 @@ impl MissionPanel {
             .v_flex()
             .gap(pt(6.))
             .child(small_heading(l.limits()))
-            .child(div().flex().child(popover))
+            .child(
+                div()
+                    .h_flex()
+                    .flex_wrap()
+                    .gap(pt(6.))
+                    .child(popover)
+                    .child(self.permission(mission, cx)),
+            )
+    }
+
+    /// What everybody in it may do without asking.
+    fn permission(&self, mission: &Mission, cx: &App) -> AnyElement {
+        let workbench = self.desk.read(cx).workbench();
+        let (id, terms) = (mission.id, &mission.terms);
+        let chosen = workbench.permission_of_members(terms, mission.space, mission.session);
+        let desk = self.desk.clone();
+        let set = move |permission, cx: &mut App| {
+            let command = MissionCommand::SetPermission(id, permission);
+            desk.update(cx, |desk, cx| desk.send(command, cx));
+        };
+        permission_of_members(chosen, set, cx)
     }
 
     fn team_section(

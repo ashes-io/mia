@@ -103,6 +103,8 @@ async fn a_mission_begins_as_the_user_has_changed_it(cx: &mut TestAppContext) {
     user.click(&limits_btn);
     user.fill("Members at once", "2");
     user.press("escape");
+    user.click("Permission: Edits files freely");
+    user.click("Full access");
     assert_eq!(user.asked(), [], "nobody else knows of it yet");
 
     user.click_in("proposal", "Begin");
@@ -115,6 +117,7 @@ async fn a_mission_begins_as_the_user_has_changed_it(cx: &mut TestAppContext) {
         (terms.formation, terms.limits.members),
         (Formation::Swarm, Some(2))
     );
+    assert_eq!(terms.permission, Some(PermissionMode::FullAccess));
     let team = terms.team.expect("an entry was changed for this mission");
     let row = team.row(&Duty::Explore).unwrap();
     let codex = Who::Agent(AgentChoice {

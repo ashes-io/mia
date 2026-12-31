@@ -973,7 +973,8 @@ impl RoomView {
                     let about = origin.filter(|label| *label != asker.spoken());
                     let mut card =
                         asking::card(&self.desk, *session, inquiry, Shown::InPlace, window, cx)
-                            .asker(*portrait, asker.clone(), about);
+                            .asker(*portrait, asker.clone(), about)
+                            .setting(asking::permission(&self.desk, *session, inquiry, cx));
                     if *numbered {
                         card = card.numbered();
                     }

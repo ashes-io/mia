@@ -698,6 +698,74 @@ fn the_user_cancels_a_mission_and_decides_on_what_was_joined() {
 }
 
 #[test]
+fn the_user_says_once_what_the_members_of_a_mission_may_do() {
+    let bench = Bench::new();
+    let led = bench.led();
+    let id = bench.mission().id;
+    led.adds("One", "explore", None).unwrap();
+    let (one, _) = bench.next_member();
+    let before = one.setup.settings.permission;
+    assert_eq!(before, PermissionMode::AcceptEdits);
+    let approval = |id: &str, effect| Approval {
+        id: id.into(),
+        effect,
+        scope: None,
+    };
+    let inquiry = Inquiry {
+        id: InquiryId("run".into()),
+        subject: Subject::Tool {
+            call: ToolCall {
+                id: "1".into(),
+                kind: ToolKind::Run,
+                title: "cargo test".into(),
+                input: String::new(),
+                changes: Vec::new(),
+            },
+            reason: None,
+            approvals: vec![
+                approval("yes", Effect::AllowOnce),
+                approval("no", Effect::Deny),
+            ],
+        },
+    };
+    one.tell(Update::Asking(inquiry.clone()));
+    one.tell(Update::Signal(Signal::Asking(Dialog::Approval)));
+    let asks = SessionState::Asking(Dialog::Approval);
+    bench.sees(|it| it.sessions.iter().any(|it| it.state == asks));
+
+    let everything = PermissionMode::FullAccess;
+    bench.does(MissionCommand::SetPermission(id, everything));
+    let Asked::Change(settings) = one.is_asked() else {
+        panic!("its settings change");
+    };
+    assert_eq!(settings.permission, everything);
+    // What it has asked before needs no answer of the user any more.
+    let allowed = Response::Approval("yes".into());
+    assert_eq!(one.is_asked(), Asked::Answer(inquiry.id, allowed));
+
+    led.adds("Two", "explore", None).unwrap();
+    let (two, _) = bench.next_member();
+    assert_eq!(two.setup.settings.permission, everything);
+    // Whoever leads works elsewhere, so what it may do is a matter of its own.
+    let home = bench.mission().session.unwrap();
+    let may = |bench: &Bench, id| bench.now().session(id).unwrap().permission;
+    assert_eq!(may(&bench, home), PermissionMode::Ask);
+    let selection = bench.now().session(home).unwrap().agent.selection.clone();
+    bench.does(SessionCommand::Change {
+        session: home,
+        selection,
+        permission: PermissionMode::AcceptEdits,
+    });
+    assert_eq!(may(&bench, home), PermissionMode::AcceptEdits);
+    let members = bench.mission().members;
+    assert!(
+        members
+            .iter()
+            .all(|it| may(&bench, it.session) == everything)
+    );
+}
+
+#[test]
 fn raising_a_limit_lets_a_mission_go_on_and_more_members_begin() {
     let bench = Bench::new();
     let led = bench.led();

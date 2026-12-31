@@ -434,6 +434,7 @@ mod tests {
             }),
             script: None,
             args: Default::default(),
+            permission: None,
         };
         let mut mission = Mission::new(id(100), space, id(1), terms, worktree(), NOW);
         mission.members = vec![
@@ -512,6 +513,7 @@ mod tests {
             brief: None,
             script: None,
             args: Default::default(),
+            permission: None,
         };
         let mut mission = Mission::new(id(100), space, id(1), terms, worktree(), NOW);
         mission.members = vec![member(20, Duty::Build, None), member(21, Duty::Build, None)];

@@ -811,6 +811,7 @@ mod tests {
             brief: None,
             script: None,
             args: Default::default(),
+            permission: None,
         };
         let mut mission = Mission::new(id(10), space, id(100), terms, worktree, now);
         let worker = |n: u128, title: &str, state: SessionState| Session {

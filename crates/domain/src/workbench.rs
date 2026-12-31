@@ -2060,6 +2060,7 @@ mod tests {
             brief: None,
             script: None,
             args: Default::default(),
+            permission: None,
         };
         let portrait = Portrait::for_new_bot(None, &[]);
         let mut active_mission = Mission::new(
@@ -2259,6 +2260,7 @@ mod tests {
             brief: None,
             script: None,
             args: Default::default(),
+            permission: None,
         };
         let teamwork = Mission::new(id(500), in_proj, id(10), teamwork_terms, worktree, at(1));
 

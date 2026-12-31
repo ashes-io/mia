@@ -41,6 +41,7 @@ pub struct DecisionCard {
     detail: Option<SharedString>,
     evidence: Option<AnyElement>,
     also: Vec<(SharedString, Vec<Answer>, OnAnswer)>,
+    setting: Option<AnyElement>,
     wide: bool,
     bare: bool,
     above_field: bool,
@@ -102,6 +103,7 @@ impl DecisionCard {
             detail: None,
             evidence: None,
             also: Vec::new(),
+            setting: None,
             wide: false,
             bare: false,
             above_field: false,
@@ -179,6 +181,13 @@ impl DecisionCard {
         on_answer: impl Fn(usize, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.also.push((about.into(), answers, Rc::new(on_answer)));
+        self
+    }
+
+    /// What the user can change so that such a question does not come again. It is no answer, so it
+    /// stands apart from them.
+    pub fn setting(mut self, setting: Option<AnyElement>) -> Self {
+        self.setting = setting;
         self
     }
 
@@ -271,6 +280,13 @@ impl RenderOnce for DecisionCard {
                 body.child(div().flex_none().child(asked(question, cx)))
                     .child(evidence)
                     .child(below(pt(12.)).flex_none().child(answers))
+                    .children(self.setting.map(|it| {
+                        below(pt(8.))
+                            .pl(pt(15.))
+                            .flex_none()
+                            .items_start()
+                            .child(it)
+                    }))
             }
             Matter::Questions(reply) => {
                 let count = reply.read(cx).questions().len();

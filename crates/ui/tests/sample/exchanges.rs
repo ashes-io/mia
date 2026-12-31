@@ -305,6 +305,7 @@ pub fn judged(l: Language) -> Workbench {
         brief: None,
         script: None,
         args: Default::default(),
+        permission: None,
     };
     let mut mission = Mission::new(
         id(90),

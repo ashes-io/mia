@@ -5,8 +5,8 @@ use std::sync::Arc;
 use gpui_kit::{Modifiers, Role, TestAppContext, test::TestWindowExt as _};
 use mia_domain::{
     Act, AgentChoice, AgentId, CallState, Command, Dialog, Duty, Entry, Formation, Gate, Hurdle,
-    MissionCommand, Named, NoReport, Outcome, Party, Selection, SessionId, SessionState, Team,
-    TeamRow, TemplateSettings, Verdict, Who, Workbench,
+    MissionCommand, Named, NoReport, Outcome, Party, PermissionMode, Selection, SessionId,
+    SessionState, Team, TeamRow, TemplateSettings, Verdict, Who, Workbench,
 };
 use mia_ui::Language;
 use serde_json::json;
@@ -484,6 +484,12 @@ async fn a_member_that_needs_the_user_has_a_card_and_asks_in_its_own_name(cx: &m
         "{cards:?}"
     );
     assert!(user.sees("May Field run this command?"));
+
+    // So that nobody in it asks any more, without a way to each of them.
+    user.click("Permission: Edits files freely");
+    user.click("Full access");
+    let everything = MissionCommand::SetPermission(sample::id(COUPONS), PermissionMode::FullAccess);
+    assert_eq!(user.asked(), [everything.into()]);
 }
 
 #[gpui_kit::test]
@@ -660,6 +666,13 @@ async fn the_user_steers_a_mission_its_limits_and_its_members(cx: &mut TestAppCo
         )),
         "{asked:?}"
     );
+
+    user.press("escape");
+    user.click_in("side", "Permission: Edits files freely");
+    assert!(user.sees("All who work on this mission"));
+    user.click("Full access");
+    let everything = MissionCommand::SetPermission(sample::id(COUPONS), PermissionMode::FullAccess);
+    assert_eq!(user.asked().last(), Some(&everything.into()));
 
     // Open a running member beside the mission, stop it, and hand its work over to another agent.
     let field = beginning(&mut user, "Field, ").remove(0);

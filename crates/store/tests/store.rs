@@ -204,6 +204,7 @@ fn mission(n: u128) -> Mission {
         brief: None,
         script: None,
         args: Default::default(),
+        permission: None,
     };
     let worktree = session(1, SessionState::Unknown).worktree.unwrap();
     let mut mission = Mission::new(id(n), space(), id(10), terms, worktree, began);
@@ -310,6 +311,7 @@ fn proposal(n: u128) -> Proposal {
         }),
         script: Some("print(\"\u{0}✓\")".into()),
         args: [("least".into(), json!(0.1))].into_iter().collect(),
+        permission: None,
         ..mission(n).terms
     };
     Proposal {

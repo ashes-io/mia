@@ -109,6 +109,7 @@ pub fn dialog(
     let inquiry = closeup.and_then(|it| it.read(cx).live().inquiries.first().cloned());
     if let Some(inquiry) = inquiry {
         let card = asking::card(desk, id, &inquiry, Shown::InList, window, cx);
+        let card = card.setting(asking::permission(desk, id, &inquiry, cx));
         let now = desk.read(cx).now();
         let card = asked(card.since(session.since, now), cx);
         return Some(card.on_open(move |_, cx| open(cx)));

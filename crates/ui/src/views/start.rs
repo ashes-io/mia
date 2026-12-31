@@ -326,7 +326,7 @@ impl Start {
                     cx,
                 );
             };
-            permission_choice(setup.permission, offered, change, cx)
+            permission_choice(setup.permission, offered, None, change, cx)
         };
         let chosen = words_of(&setup.agent.selection, None, &models);
         let trigger = agent_chip(id, profile.as_ref(), &chosen, Room::Enough, cx);

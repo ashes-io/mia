@@ -10,8 +10,8 @@ use mia_domain::{
     Act, AgentChoice, CommitId, Course, Delivery, Duty, Ending, Extent, Fate, Gate, Hurdle, Item,
     ItemId, ItemState, Kind, Landing, LandingState, Limits, Loss, Manner, Member, Message, Mission,
     MissionCommand, MissionId, MissionLimits, MissionState, NoReport, Nudge, Outcome, Part, Party,
-    Refused, Role, Scope, Session, SessionId, SessionState, Space, Stage, Standstill, Terms, Usage,
-    Verdict, Worktree,
+    PermissionMode, Refused, Role, Scope, Session, SessionId, SessionState, Space, Stage,
+    Standstill, Terms, Usage, Verdict, Worktree,
 };
 use mia_git::{Error, Git};
 
@@ -78,7 +78,12 @@ impl Core {
     pub fn mission_command(&mut self, command: MissionCommand, receipt: Receipt) {
         use MissionCommand::*;
         let id = match &command {
-            Continue(id) | Stop(id) | Cancel(id) | SetTeam(id, _) | SetLimits(id, _) => Some(*id),
+            Continue(id)
+            | Stop(id)
+            | Cancel(id)
+            | SetTeam(id, _)
+            | SetLimits(id, _)
+            | SetPermission(id, _) => Some(*id),
             Reassign { member, .. } => {
                 let mission = self.ledger.workbench().mission_of(*member);
                 mission.map(|mission| mission.id)
@@ -110,6 +115,10 @@ impl Core {
                 self.set_mission_limits(id, limits);
                 Ok(())
             }
+            SetPermission(_, permission) => {
+                self.let_members_do(id, permission);
+                Ok(())
+            }
             Reassign { member, runs } => self.reassign(member, runs),
             Cancel(_) if self.is_joining(id) || self.worktrees.is_closing(id) => {
                 Err(Refused::AtWork)
@@ -122,6 +131,16 @@ impl Core {
             }
         };
         self.acknowledge(done, receipt);
+    }
+
+    fn let_members_do(&mut self, id: MissionId, permission: PermissionMode) {
+        let Some(mission) = self.ledger.edit::<Mission>(id) else {
+            return;
+        };
+        mission.terms.permission = Some(permission);
+        let members = mission.members.iter();
+        let wanted = members.map(|member| (member.session, permission)).collect();
+        self.let_workers_do(wanted);
     }
 
     /// Interrupts all members, and lets nobody begin until the user wants it.

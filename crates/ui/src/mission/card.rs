@@ -22,8 +22,9 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, LiveLines, LiveText,
     Measures as _, Surfaces as _, TextSize as _,
     bot::Paper,
-    button, icon_button, main_button, note, problem_note, pt, radius, rows, small_button,
-    small_heading, spoken,
+    button, icon_button, main_button, note, problem_note, pt, radius, rows,
+    setup::permission_of_members,
+    small_button, small_heading, spoken,
     team::People,
     text_field,
     views::{open_keep_workflow_dialog, settings::Problem},
@@ -390,6 +391,22 @@ impl ProposalCard {
         )
     }
 
+    /// What everybody in it may do without asking, said before the first of them asks.
+    fn permission(&self, cx: &mut Context<Self>) -> AnyElement {
+        let workbench = self.desk.read(cx).workbench();
+        let begun_by = workbench.proposal(self.id).map(|it| it.session);
+        let chosen = workbench.permission_of_members(&self.terms, self.space, begun_by);
+        let this = cx.weak_entity();
+        let set = move |permission, cx: &mut App| {
+            let set = |card: &mut Self, cx: &mut Context<Self>| {
+                card.terms.permission = Some(permission);
+                card.changed(cx);
+            };
+            this.update(cx, set).ok();
+        };
+        permission_of_members(chosen, set, cx)
+    }
+
     /// How far it may go, and the buttons that begin it or give it up.
     fn foot(&self, l: Language, cx: &mut Context<Self>) -> Div {
         let limits = l.row(&l.mission_limits(&self.terms.limits));
@@ -417,9 +434,17 @@ impl ProposalCard {
             .flex_wrap()
             .gap(pt(6.))
             .child(limits)
-            .child(div().flex_1())
-            .child(dismiss)
-            .child(begin)
+            .child(self.permission(cx))
+            .child(
+                // They stay side by side where there is little room.
+                div()
+                    .h_flex()
+                    .flex_grow(1.)
+                    .justify_end()
+                    .gap(pt(6.))
+                    .child(dismiss)
+                    .child(begin),
+            )
     }
 
     /// Finds out how wide it is, which is known only once it has been drawn.

@@ -287,6 +287,7 @@ mod tests {
                 brief: None,
                 script: None,
                 args: Default::default(),
+                permission: None,
             },
             worktree(),
             at(1),

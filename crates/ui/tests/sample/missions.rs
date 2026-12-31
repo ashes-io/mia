@@ -43,6 +43,7 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
         brief: None,
         script: None,
         args: Default::default(),
+        permission: None,
     };
     let worktree = Worktree {
         repository: "/work/shop-web/.git".into(),
@@ -409,6 +410,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
         }),
         script: None,
         args: Default::default(),
+        permission: None,
     };
     let worktree = Worktree {
         repository: "/work/shop-web/.git".into(),
@@ -828,6 +830,7 @@ pub fn workflow_mission(l: Language) -> Workbench {
         brief: None,
         script: Some(script),
         args: Default::default(),
+        permission: None,
     };
     let worktree = Worktree {
         repository: "/work/shop-web/.git".into(),
