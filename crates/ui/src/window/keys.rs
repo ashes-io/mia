@@ -188,8 +188,22 @@ impl Shortcut {
         }
     }
 
+    /// The usual ones, unless the user has chosen others for it, or these for something else.
     pub fn keys(self, chosen: &Chosen) -> Keys {
-        chosen.get(&self).cloned().unwrap_or_else(|| self.usual())
+        if let Some(keys) = chosen.get(&self) {
+            return keys.clone();
+        }
+        let is_free = |chord: &Chord| {
+            let mut taken = chosen
+                .values()
+                .flat_map(|it| it.short.iter().chain(&it.anywhere));
+            !taken.any(|it| it == chord)
+        };
+        let Keys { short, anywhere } = self.usual();
+        Keys {
+            short: short.filter(is_free),
+            anywhere: anywhere.filter(is_free),
+        }
     }
 
     /// Whether these keys can be its keys.
@@ -513,6 +527,14 @@ mod tests {
         let heard = press(ALL_KEYS, &[other, Chosen::default()], cx);
         assert_eq!(heard[0], "search");
         assert_eq!(heard[4], "search");
+    }
+
+    #[test]
+    fn usual_keys_give_way_to_what_the_user_has_chosen_for_something_else() {
+        let mine = chosen([(Shortcut::Search, "ctrl-j", "")]);
+        let next = Shortcut::NextForYou.keys(&mine);
+        assert_eq!(next.short, None);
+        assert_eq!(next.anywhere, Shortcut::NextForYou.usual().anywhere);
     }
 
     #[gpui_kit::test]

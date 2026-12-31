@@ -758,10 +758,10 @@ async fn a_shortcut_gets_the_keys_that_the_user_presses(cx: &mut TestAppContext)
 
     user.click("Search and commands, Keys: Ctrl K");
     assert!(user.sees("Search and commands, Keys: Press the keys…"));
-    user.press("ctrl-j");
-    assert!(user.sees("Search and commands, Keys: Ctrl J"));
+    user.press("ctrl-u");
+    assert!(user.sees("Search and commands, Keys: Ctrl U"));
     assert!(!searches_with("ctrl-k", &mut user), "nobody has them now");
-    assert!(searches_with("ctrl-j", &mut user));
+    assert!(searches_with("ctrl-u", &mut user));
 
     // Keys that mean something already stay what they are.
     for (keys, problem) in [
@@ -776,20 +776,20 @@ async fn a_shortcut_gets_the_keys_that_the_user_presses(cx: &mut TestAppContext)
             "These keys do something in texts, lists, pages or terminals already",
         ),
     ] {
-        user.click("Search and commands, Keys: Ctrl J");
+        user.click("Search and commands, Keys: Ctrl U");
         user.press(keys);
         assert_eq!(user.names(Role::Alert), [problem]);
-        assert!(user.sees("Search and commands, Keys: Ctrl J"));
+        assert!(user.sees("Search and commands, Keys: Ctrl U"));
     }
 
-    user.click("Search and commands, Keys: Ctrl J");
+    user.click("Search and commands, Keys: Ctrl U");
     user.press("escape");
-    assert!(user.sees("Search and commands, Keys: Ctrl J"));
+    assert!(user.sees("Search and commands, Keys: Ctrl U"));
     assert_eq!(user.names(Role::Alert), [""; 0]);
 
     user.pause();
     let kept = &user.kept("window").unwrap()["keys"];
-    let expected = json!({"Search": {"short": "ctrl-j", "anywhere": "ctrl-shift-k"}});
+    let expected = json!({"Search": {"short": "ctrl-u", "anywhere": "ctrl-shift-k"}});
     assert_eq!(*kept, expected);
 
     user.click("Usual keys for Search and commands");
