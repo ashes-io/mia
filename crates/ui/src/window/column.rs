@@ -837,6 +837,7 @@ impl Render for Column {
         let in_settings = self.desk.read(cx).page() == Some(Page::Settings);
         let column = div()
             .id("column")
+            .walked_by_arrows()
             .role(Role::Region)
             .aria_label(match in_settings {
                 true => l.page(Page::Settings),

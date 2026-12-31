@@ -338,8 +338,18 @@ pub(crate) fn focus_ring(cx: &App) -> Vec<BoxShadow> {
     inner_edge(cx.palette().blue.sign, px(1.5))
 }
 
-/// Shows where the keyboard is.
+/// Shows where the keyboard is, and lets it move.
 pub trait KeyboardRing: InteractiveElement + Sized {
+    /// Lets the arrow keys go from one thing in a list to the next.
+    fn walked_by_arrows(self) -> Self {
+        self.on_key_down(|event, window, cx| match event.keystroke.key.as_str() {
+            _ if event.keystroke.modifiers.modified() => {}
+            "down" => window.focus_next(cx),
+            "up" => window.focus_prev(cx),
+            _ => {}
+        })
+    }
+
     /// Draws a blue ring just inside the element's edge, where no scrolling parent can cut it
     /// off, while the element has focus and the user is on the keyboard.
     fn keyboard_ring(self, cx: &App) -> Self {

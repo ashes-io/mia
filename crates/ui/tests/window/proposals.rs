@@ -232,6 +232,17 @@ async fn nobody_agrees_to_a_brief_that_they_do_not_see(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+async fn reading_what_is_proposed_begins_at_its_top(cx: &mut TestAppContext) {
+    let mut user = proposed(Formation::Workflow, cx).await;
+    user.resize(1240., 480.);
+    let shows_goal = |user: &mut User| user.find("Change the goal").visible();
+    assert!(!shows_goal(&mut user), "the conversation is at its end");
+    user.press("ctrl-1");
+    user.click("Read the script");
+    assert!(shows_goal(&mut user));
+}
+
+#[gpui_kit::test]
 async fn a_formation_that_needs_a_script_has_the_bot_write_it_first(cx: &mut TestAppContext) {
     let mut user = proposed(Formation::Orchestrator, cx).await;
     user.click(

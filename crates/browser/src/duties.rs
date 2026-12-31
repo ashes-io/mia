@@ -51,6 +51,10 @@ impl Run {
     pub fn carry_out(self: &Arc<Self>, task: Task) {
         let run = self.clone();
         match task {
+            Task::Uncovered(page) => {
+                self.house.followers.tell(Event::Drawn(page));
+                self.carry_out(Task::Tell(page));
+            }
             Task::Tell(page) => {
                 let owner = self.state().pages.get(&page).map(|page| page.owner);
                 if let Some(owner) = owner {

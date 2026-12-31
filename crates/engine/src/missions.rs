@@ -23,6 +23,7 @@ use crate::{
     messages::held,
     proposals::describe_brief,
     staff::{Found, Handoff, JobSender, Preference},
+    templates::gist,
     tools::Told,
     workers::open_jobs,
     workflows::last_words,
@@ -272,7 +273,7 @@ impl Core {
             who,
             template,
         } = new;
-        let hint = format!("{name} {task}");
+        let hint = gist(&name, &task);
         let place =
             move |core: &Self| core.new_place(lead, &name, &duty, item, template.clone(), &hint);
         self.fill(lead, place, who, task, answer);
@@ -287,7 +288,7 @@ impl Core {
         task: String,
         answer: Responder<ToolResult>,
     ) {
-        let hint = format!("{name} {task}");
+        let hint = gist(&name, &task);
         let place = move |core: &Self| {
             let mission = core.led_mission(lead)?;
             let workbench = core.ledger.workbench();
@@ -524,9 +525,9 @@ impl Core {
         } = place;
         let takes_over = after.map(|(old, _)| old);
         let hint = if task_hint.trim().is_empty() {
-            format!("{name} {task}")
+            gist(&name, &task)
         } else {
-            format!("{task_hint} {task}")
+            gist(&task_hint, &task)
         };
         let drafted = self.draft_member(
             crate::staff::MemberSpec {

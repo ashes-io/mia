@@ -1,6 +1,6 @@
 conversations = 会話
 nobody-has-written-yet = まだだれも書いていません
-what-messages-are = ボットとワーカーのやり取りがここに表示されます。
+what-messages-are = ボットやワーカーのやり取りが表示されます。
 stop-all-of-this = すべて停止しますか？
 what-stopping-does = 進行中の作業は中断され、ワーカーは停止し、未読のメッセージは取り消されます。終わった作業は残ります。
 stop-it = すべて止める

@@ -3,7 +3,7 @@
 # The field to write in, and what waits there.
 what-to-say = 消息
 mention-someone = 提及对象
-commands-of-the-agent = agent 的命令
+commands-of-the-agent = agent的命令
 with-what-can-be-completed = { $invitation }   / 命令 · @ 名字和文件
 write-to = 发送消息给{ $name }…
 write-to-a-worker-of = 发送消息给{ $name }的worker…

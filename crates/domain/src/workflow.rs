@@ -71,6 +71,18 @@ pub struct ScriptJob {
     pub entry: Option<String>,
 }
 
+impl ScriptJob {
+    /// What it goes by: its name, or else how it begins.
+    pub fn title(&self) -> &str {
+        self.name.as_deref().unwrap_or_else(|| self.beginning())
+    }
+
+    /// The first line of what is asked.
+    pub fn beginning(&self) -> &str {
+        self.prompt.trim().lines().next().unwrap_or_default().trim()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum CallState {
     /// Nobody has given a result yet.

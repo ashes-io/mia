@@ -51,10 +51,7 @@ impl MissionView {
             Sign::Planned
         } else if failed && workflow.error.is_some() {
             Sign::Failed
-        } else if !group.calls.is_empty()
-            && done == group.calls.len()
-            && (!is_last_begun || workflow.output.is_some())
-        {
+        } else if done == group.calls.len() && (!is_last_begun || workflow.output.is_some()) {
             Sign::Done
         } else {
             Sign::AtWork
@@ -78,16 +75,12 @@ impl MissionView {
             )
             .children(count.map(|words| spoken(words).second().text_color(p.faint)));
 
-        let cards: Vec<_> = if group.calls.is_empty() {
-            vec![flat_placeholder(l.waits_for_a_place(), cx).into_any_element()]
-        } else {
-            group
-                .calls
-                .into_iter()
-                .enumerate()
-                .map(|(call_nth, call)| self.call_card((nth, call_nth), call, scene, cx))
-                .collect()
-        };
+        let cards: Vec<_> = group
+            .calls
+            .into_iter()
+            .enumerate()
+            .map(|(call_nth, call)| self.call_card((nth, call_nth), call, scene, cx))
+            .collect();
         let body = arrange_cards(cards, self.has_room);
         div()
             .v_flex()
@@ -131,27 +124,35 @@ impl MissionView {
             }
             (CallState::Open, None) => (Sign::Planned, l.waits_for_a_place().to_owned(), false),
         };
-        let about = first_line(&call.job.prompt);
-        let who_name = one.map(|one| l.session(one.session, scene.workbench));
-        let spoken_label = [Some(about.clone()), who_name, Some(result_line.clone())]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(", ");
+        let (name, asked) = (call.job.name.clone(), call.job.beginning().to_owned());
+        let who = one.map(|one| l.session(one.session, scene.workbench));
+        let parts = [
+            name.clone(),
+            Some(asked.clone()),
+            who,
+            Some(result_line.clone()),
+        ];
+        let spoken_label = parts.into_iter().flatten().collect::<Vec<_>>().join(", ");
+        let ink = if is_begun { p.ink } else { p.soft };
+        // Where it has a name, that says what it is about, and what is asked only adds to it.
+        let asked = spoken(asked)
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .code()
+            .text_color(if name.is_some() { p.faint } else { ink });
+        let name = name.map(|name| {
+            let name = spoken(name).min_w_0().truncate();
+            name.list().font_weight(STRONG).text_color(ink)
+        });
 
         let top = div()
             .h_flex()
             .w_full()
             .gap(pt(8.))
             .child(sign(call_sign, pt(13.), cx))
-            .child(
-                spoken(about)
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .code()
-                    .text_color(if is_begun { p.ink } else { p.soft }),
-            )
+            .children(name)
+            .child(asked)
             .children(one.map(|one| portrait(one.portrait, pt(15.))));
         let bottom = spoken(result_line)
             .w_full()
@@ -268,21 +269,6 @@ fn declared_phases(script: &str) -> Vec<&str> {
     names
 }
 
-fn flat_placeholder(words: &str, cx: &App) -> Div {
-    let p = cx.palette();
-    div()
-        .h_flex()
-        .w_full()
-        .gap(pt(8.))
-        .px(pt(11.))
-        .py(pt(9.))
-        .well(cx)
-        .label()
-        .text_color(p.faint)
-        .child(sign(Sign::Planned, pt(13.), cx))
-        .child(spoken(words.to_owned()))
-}
-
 fn arrange_cards(cards: Vec<AnyElement>, two_columns: bool) -> Div {
     if !two_columns || cards.len() <= 1 {
         return div().v_flex().gap(pt(8.)).children(cards);
@@ -312,19 +298,31 @@ fn first_line(text: &str) -> String {
         .to_owned()
 }
 
+/// A result as words, as far as they can stand in one line.
 fn summarize_value(value: &Value, l: Language) -> String {
+    const MOST: usize = 300;
+    let words: String = in_words(value).chars().take(MOST).collect();
+    match words.is_empty() {
+        true => l.done().to_owned(),
+        false => words,
+    }
+}
+
+fn in_words(value: &Value) -> String {
+    let says_something = |words: &String| !words.is_empty();
     match value {
-        Value::Null => l.done().to_owned(),
-        Value::String(text) => {
-            let line = first_line(text);
-            if line.is_empty() {
-                l.done().to_owned()
-            } else {
-                line
-            }
+        Value::Null => String::new(),
+        Value::String(text) => first_line(text),
+        Value::Bool(_) | Value::Number(_) => value.to_string(),
+        Value::Array(entries) => {
+            let entries = entries.iter().map(in_words).filter(says_something);
+            entries.collect::<Vec<_>>().join(", ")
         }
-        Value::Bool(flag) => flag.to_string(),
-        Value::Number(num) => num.to_string(),
-        other => first_line(&other.to_string()),
+        Value::Object(fields) => {
+            let fields = fields.iter().map(|(name, it)| (name, in_words(it)));
+            let fields = fields.filter(|(_, words)| says_something(words));
+            let fields = fields.map(|(name, words)| format!("{name}: {words}"));
+            fields.collect::<Vec<_>>().join(", ")
+        }
     }
 }

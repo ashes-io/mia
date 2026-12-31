@@ -322,7 +322,7 @@ pub fn proposal(desk: &Entity<Desk>, proposal: MissionId, cx: &App) -> Option<De
     let workbench = state.workbench();
     let proposal = workbench.proposal(proposal)?;
     let l = cx.language();
-    let (id, session) = (proposal.id, proposal.session);
+    let id = proposal.id;
     let wanted = state.wanted(proposal);
     let formation = wanted.terms.formation;
     let done_means = wanted.done_means.clone();
@@ -333,10 +333,10 @@ pub fn proposal(desk: &Entity<Desk>, proposal: MissionId, cx: &App) -> Option<De
         Some(NeedsApproval::Script) => l.read_the_script(),
     };
     let on_answer = {
-        let desk = desk.clone();
+        let (desk, proposal) = (desk.clone(), proposal.clone());
         move |nth, _: &mut Window, cx: &mut App| {
             desk.update(cx, |desk, cx| match nth {
-                0 if needed.is_some() => desk.open(session, cx),
+                0 if needed.is_some() => desk.read_proposal(&proposal, cx),
                 0 => desk.send(wanted.clone().begin(id), cx),
                 _ => {
                     let words = Words::default();
@@ -368,8 +368,11 @@ pub fn proposal(desk: &Entity<Desk>, proposal: MissionId, cx: &App) -> Option<De
         }
     };
     let card = card.since(proposal.since, state.now()).detail(detail);
-    let desk = desk.clone();
-    Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(session, cx))))
+    let (desk, proposal) = (desk.clone(), proposal.clone());
+    let read = move |_: &mut Window, cx: &mut App| {
+        desk.update(cx, |desk, cx| desk.read_proposal(&proposal, cx));
+    };
+    Some(card.on_open(read))
 }
 
 /// Whether to send messages again that may or may not have reached someone.

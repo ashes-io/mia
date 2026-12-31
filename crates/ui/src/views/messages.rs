@@ -99,6 +99,7 @@ impl Messages {
         div().v_flex().size_full().child(
             div()
                 .id("conversations")
+                .walked_by_arrows()
                 .role(Role::List)
                 .aria_label(l.conversations())
                 .test_support()

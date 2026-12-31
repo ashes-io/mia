@@ -14,8 +14,8 @@ use mia_domain::{
 use self::editor::Editor;
 use super::{has_room_for_both, head, side_by_side};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Banner, Icon, Row, Sign, Stands, Surfaces as _,
-    TextSize as _, Tones, button,
+    ActiveLanguage as _, ActivePalette as _, Banner, Icon, KeyboardRing as _, Row, Sign, Stands,
+    Surfaces as _, TextSize as _, Tones, button,
     conversation::{Prose, ProseBook},
     empty_state, form_name, height, icon_button, main_button, problem_note, pt, section_label,
     sign, small_button, small_heading, spoken,
@@ -103,6 +103,7 @@ impl Automations {
         div().v_flex().size_full().child(
             div()
                 .id("automations")
+                .walked_by_arrows()
                 .role(Role::List)
                 .aria_label(l.automations())
                 .test_support()

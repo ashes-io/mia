@@ -87,15 +87,24 @@ impl View {
         self.run.display.resize(self.window, size);
     }
 
-    /// What the page looks like now.
+    /// What the page looks like now, or did before it showed a dialog: the browser draws one of its
+    /// own over it.
     pub fn screen(&self) -> Screen {
         let mut seen = lock(&self.seen);
-        if self.is_in_front()
+        let is_covered = seen.picture.is_some() && self.shows_dialog();
+        if !is_covered
+            && self.is_in_front()
             && let Some(screen) = self.run.display.screen(self.window)
         {
             *seen = screen;
         }
         seen.clone()
+    }
+
+    fn shows_dialog(&self) -> bool {
+        let state = self.run.state();
+        let page = state.pages.get(&self.page);
+        page.is_some_and(|page| page.page.dialog.is_some())
     }
 
     pub fn input(&self, input: Input) {

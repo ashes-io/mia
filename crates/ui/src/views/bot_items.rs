@@ -518,11 +518,7 @@ impl Render for BotItems {
             .test_support()
             .relative()
             .size_full()
-            .on_key_down(|event, window, cx| match event.keystroke.key.as_str() {
-                "down" => window.focus_next(cx),
-                "up" => window.focus_prev(cx),
-                _ => {}
-            })
+            .walked_by_arrows()
             .child(
                 ScrollBounce::new("bounce", &self.list, lines.size_full().px(pt(6.)))
                     .enabled(false),

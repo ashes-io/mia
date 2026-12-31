@@ -19,6 +19,7 @@ use crate::{
     missions::{Place as MissionPlace, find_duty},
     shelf::Shelf,
     staff::{Found, JobSender, Preference, SlotKey},
+    templates::gist,
 };
 
 impl Core {
@@ -139,7 +140,8 @@ impl Core {
         let changes = mission
             .member(member)
             .is_some_and(|it| mission.manner(it) == Manner::Changes);
-        self.begin_afresh(id, space, host, member, changes)?;
+        let part = changes.then(|| job.title().to_owned());
+        self.begin_afresh(id, space, host, member, part)?;
         let item = self.known(member).ok().and_then(Session::item);
         let to = Party::Worker(member);
         let cause = Cause::new(new_id());
@@ -155,7 +157,7 @@ impl Core {
         space: Space,
         host: Option<SessionId>,
         member: SessionId,
-        changes: bool,
+        part: Option<String>,
     ) -> Result<(), String> {
         self.reopen_job(member);
         if let Some(old) = self.existing(member).ok().and_then(|it| it.worktree.take()) {
@@ -163,10 +165,7 @@ impl Core {
             let tree = old.clone();
             self.clear_away(member, old, move |git| git.loss(&tree));
         }
-        if changes {
-            let title = self
-                .known(member)
-                .map_or_else(|_| String::new(), |it| it.title.clone());
+        if let Some(title) = part {
             let item = self.part_for_script(id, space, host, title)?;
             if let Ok(session) = self.existing(member) {
                 let parent = session.parent().or(host);
@@ -204,11 +203,11 @@ impl Core {
         let place = MissionPlace {
             mission: id,
             duty: duty.clone(),
-            name: job.name.as_ref().unwrap_or(&job.prompt).clone(),
+            name: job.title().to_owned(),
             item: None,
             after: None,
             template: None,
-            task_hint: job.prompt.clone(),
+            task_hint: gist(job.title(), &job.prompt),
         };
         let preference = job
             .entry
@@ -257,22 +256,21 @@ impl Core {
         let changes = duty.manner(&mission.terms.duties) == Manner::Changes;
         // Whatever changes something is an item of the mission, by which its work is joined.
         let item = changes.then(new_id);
-        let name = job.name.as_ref().unwrap_or(&job.prompt);
         let drafted = self.draft_member(
             crate::staff::MemberSpec {
                 mission: id,
-                name,
+                name: job.title(),
                 duty,
                 item,
                 takes_over: None,
                 template: None,
-                task_hint: &job.prompt,
+                task_hint: &gist(job.title(), &job.prompt),
             },
             found,
         )?;
         let member = drafted.session.id;
         if let Some(item) = item {
-            self.add_part_for_script(id, space, host, item, drafted.session.title.clone())?;
+            self.add_part_for_script(id, space, host, item, job.title().to_owned())?;
         }
         self.enroll_member(id, drafted, JobSender::Mia(None), task(job), item, None)?;
         Ok(member)

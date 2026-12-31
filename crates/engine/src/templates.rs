@@ -717,6 +717,14 @@ fn template_matches_label(tpl: &BotTemplate, query: &str) -> bool {
         .any(|label| is_same_name(label, query))
 }
 
+/// What a job is about, for which its name and its first paragraph speak. What follows says much
+/// besides, such as what to leave alone.
+pub fn gist(name: &str, job: &str) -> String {
+    let job = job.trim();
+    let first = job.split_once("\n\n").map_or(job, |(first, _)| first);
+    format!("{name} {first}")
+}
+
 fn affinity_score(tpl: &BotTemplate, hint: &str) -> u32 {
     let lower = hint.to_lowercase();
     if lower.trim().is_empty() {

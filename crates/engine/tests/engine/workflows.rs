@@ -78,7 +78,9 @@ phase("Find")
 files = agent("Name the files.", duty="explore", schema={"type": "array"})
 phase("Mend")
 def mend(file):
-    return agent("Mend %s." % file, duty="build")
+    if file == "a.txt":
+        return agent("Mend %s." % file, duty="build", name="First file")
+    return agent("Mend %s.\nAnd test it." % file, duty="build")
 for line in parallel(files, mend):
     print(line)
 "#,
@@ -103,6 +105,15 @@ for line in parallel(files, mend):
     let mission = bench.sees_mission(MissionState::Over(Ending::Reached));
     let workflow = mission.workflow.unwrap();
     assert_eq!(workflow.phases, ["Find", "Mend"]);
+    // Its items, and with them its commits, say what was done, and not who has done it.
+    let mut items: Vec<_> = bench
+        .now()
+        .items
+        .iter()
+        .map(|it| it.title.clone())
+        .collect();
+    items.sort();
+    assert_eq!(items, ["Fast decoder", "First file", "Mend b.txt."]);
     let project = bench.folder.path().join("decoder");
     let files = git(&project, &["ls-tree", "--name-only", "main"]);
     assert_eq!(files, "README.md\na.txt\nb.txt");

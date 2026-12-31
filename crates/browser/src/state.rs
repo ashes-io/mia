@@ -80,6 +80,8 @@ pub enum Task {
     LedOut(PageId, String),
     /// The user has asked for a menu on the page.
     OpenMenu(PageId, Menu),
+    /// The dialog is gone that lay over the page, which may have been drawn before that was known.
+    Uncovered(PageId),
     /// Something else about the page is different.
     Tell(PageId),
     /// A page of this session has gone.

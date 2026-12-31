@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{borrow::Cow, fmt};
 
 use serde_json::json;
 
@@ -8,6 +8,8 @@ pub struct Outline {
     text: String,
     /// How many more characters fit.
     left: usize,
+    /// How many of them one text may take, so that a long one does not hide what comes after it.
+    share: usize,
     is_cut_off: bool,
 }
 
@@ -26,9 +28,11 @@ pub struct Thing<'a> {
 impl Outline {
     /// An empty one with room for so many characters, or for a usual number of them.
     pub fn new(limit: Option<usize>) -> Self {
+        let left = limit.unwrap_or(20_000);
         Self {
             text: String::new(),
-            left: limit.unwrap_or(20_000),
+            left,
+            share: (left / 10).max(200),
             is_cut_off: false,
         }
     }
@@ -36,6 +40,13 @@ impl Outline {
     /// Adds a line. False if there is no room for it. Then nothing more is added either, and there
     /// is no need to look for it.
     pub fn add(&mut self, depth: usize, thing: &Thing) -> bool {
+        let name = start(thing.name, self.share);
+        let value = thing.value.map(|it| start(it, self.share));
+        let thing = Thing {
+            name: &name,
+            value: value.as_deref(),
+            ..thing.clone()
+        };
         let line = format!("{}- {thing}\n", "  ".repeat(depth));
         let length = line.chars().count();
         self.is_cut_off |= length > self.left;
@@ -52,6 +63,17 @@ impl Outline {
 
     pub fn is_cut_off(&self) -> bool {
         self.is_cut_off
+    }
+}
+
+/// A text, or the start of a longer one, which then says how much is missing.
+fn start(text: &str, most: usize) -> Cow<'_, str> {
+    match text.chars().count() {
+        length if length > most => {
+            let start: String = text.chars().take(most).collect();
+            format!("{start}… and {} more characters", length - most).into()
+        }
+        _ => text.into(),
     }
 }
 
@@ -102,6 +124,30 @@ mod tests {
         );
         assert_eq!(outline.text(), expected);
         assert!(!outline.is_cut_off());
+    }
+
+    #[test]
+    fn a_long_text_leaves_room_for_what_comes_after_it() {
+        let script = "é".repeat(30_000);
+        let field = Thing {
+            role: "textbox",
+            name: "Script",
+            value: Some(&script),
+            ..Thing::default()
+        };
+        let button = Thing {
+            role: "button",
+            name: "Run",
+            ..Thing::default()
+        };
+        let mut outline = Outline::new(None);
+        assert!(outline.add(0, &field) && outline.add(0, &button));
+        let text = outline.text();
+        assert!(text.contains("éé… and 28000 more characters\""), "{text}");
+        assert!(text.ends_with("- button \"Run\"\n"), "{text}");
+        // Whoever makes more room reads more of it.
+        let mut wide = Outline::new(Some(400_000));
+        assert!(wide.add(0, &field) && wide.text().contains(&script));
     }
 
     #[test]
