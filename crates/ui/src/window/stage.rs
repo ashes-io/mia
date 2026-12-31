@@ -295,6 +295,25 @@ impl Stage {
         });
     }
 
+    /// Gives the answer with this number to what the active pane asks. In a terminal the agent asks
+    /// for itself.
+    pub fn give_answer(&self, number: usize, cx: &mut App) {
+        let asked = match self.active.1 {
+            Some((Content::Session(session), Some(Mode::Chat))) => {
+                self.desk.read(cx).question(session, cx)
+            }
+            Some((Content::Room { project }, _)) => {
+                let room = self.rooms.get(&project);
+                room.and_then(|room| room.read(cx).first_open_question(cx))
+            }
+            _ => None,
+        };
+        if let Some(asked) = asked {
+            self.desk
+                .update(cx, |desk, cx| desk.answer_by_number(&asked, number, cx));
+        }
+    }
+
     /// Goes to the next pane in the order in which one reads, or to the one before. False if
     /// there is none.
     pub fn step(&self, step: isize, cx: &mut App) -> bool {

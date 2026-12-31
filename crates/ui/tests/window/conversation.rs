@@ -669,6 +669,40 @@ async fn a_number_gives_an_answer(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn a_number_answers_wherever_the_keyboard_is_in_the_window(cx: &mut TestAppContext) {
+    let talk = sample::publish(Language::EN);
+    let mut user = looking_at(SessionState::Asking(Dialog::Approval), talk, cx).await;
+    user.resize(1400., 900.);
+    user.press("ctrl-shift-b");
+    user.click("Files");
+    user.press("alt-2");
+    let answer = SessionCommand::Answer {
+        session: id(SESSION),
+        inquiry: InquiryId("publish".into()),
+        response: Response::Approval("session".into()),
+    };
+    assert_eq!(user.asked(), [answer.into()]);
+}
+
+#[gpui_kit::test]
+async fn a_number_answers_nothing_that_is_out_of_sight(cx: &mut TestAppContext) {
+    let talk = sample::publish(Language::EN);
+    let mut user = looking_at(SessionState::Asking(Dialog::Approval), talk, cx).await;
+    // The search lies over the session, the inbox takes its place, and in the terminal the agent
+    // asks for itself.
+    user.press("ctrl-k");
+    user.press("alt-1");
+    user.press("escape");
+    user.press("ctrl-1");
+    user.press("alt-1");
+    user.press("escape");
+    user.turn(|session| session.mode = Mode::Terminal);
+    user.press("ctrl-f6");
+    user.press("alt-1");
+    assert_eq!(user.asked(), []);
+}
+
+#[gpui_kit::test]
 async fn the_numbers_go_on_from_one_question_to_the_next(cx: &mut TestAppContext) {
     let live = Live {
         inquiries: vec![sample::questions(Language::EN)],

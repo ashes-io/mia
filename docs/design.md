@@ -306,7 +306,7 @@ Everything can be reached without a mouse, and focus is always visible as a ring
 | `Ctrl \`, `Ctrl Shift \` | divide the pane to the right, or downwards | `Ctrl Shift \` to the right |
 | `Alt` with an arrow | the pane in that direction | `Ctrl Shift` with it |
 | `Alt Shift` with an arrow | move the pane in that direction | `Ctrl Alt Shift` with it |
-| `Alt 1` … `Alt 9` | the answer with that number | |
+| `Alt 1` … `Alt 9` | the answer with that number in the active pane, as long as nothing lies over it | |
 | `Ctrl Shift Enter` | let the pane fill the content area, and back | the same |
 | `Ctrl F` | find in the session, or in the open file of a review | `Ctrl Shift F` |
 | `F7`, `Shift F7` | the next or previous change of the review beside the session, opening Changes if there are any, and on into the next file | |

@@ -24,8 +24,8 @@ use crate::{
     asking, circle,
     closeup::Change,
     conversation::{
-        Flow, GiveAnswer, KEYS, SPEAKS, bubble, pictured, project_room_mention_candidates,
-        project_room_mentions, prose, speaker, with_links_and_mentions,
+        Flow, SPEAKS, bubble, pictured, project_room_mention_candidates, project_room_mentions,
+        prose, speaker, with_links_and_mentions,
     },
     empty_state, icon_button, main_icon_button,
     mission::{ProposalCard, task_mode_choice},
@@ -184,7 +184,7 @@ impl RoomView {
     }
 
     /// First open question (tool approval or decision) in this project (or active thread) for `Alt 1..9`.
-    fn first_open_question(&self, cx: &App) -> Option<asking::Asked> {
+    pub fn first_open_question(&self, cx: &App) -> Option<asking::Asked> {
         let state = self.desk.read(cx);
         let workbench = state.workbench();
         for session in workbench.project_sessions(self.project) {
@@ -196,13 +196,6 @@ impl RoomView {
             }
         }
         None
-    }
-
-    fn give_answer(&mut self, GiveAnswer(number): &GiveAnswer, cx: &mut Context<Self>) {
-        if let Some(asked) = self.first_open_question(cx) {
-            self.desk
-                .update(cx, |desk, cx| desk.answer_by_number(&asked, *number, cx));
-        }
     }
 
     fn say(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1257,8 +1250,6 @@ impl Render for RoomView {
             .role(Role::Region)
             .aria_label(project.name.clone())
             .test_support()
-            .key_context(KEYS)
-            .on_action(cx.listener(|this, answer, _, cx| this.give_answer(answer, cx)))
             .track_focus(&self.focus)
             .v_flex()
             .size_full()

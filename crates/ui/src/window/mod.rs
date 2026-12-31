@@ -99,6 +99,11 @@ actions!(
 #[action(namespace = mia, no_json)]
 struct GoTo(usize);
 
+/// Gives the answer with this number to what the active pane asks.
+#[derive(Action, Clone, PartialEq)]
+#[action(namespace = mia, no_json)]
+struct GiveAnswer(usize);
+
 /// Goes to the pane that lies there.
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = mia, no_json)]
@@ -121,7 +126,6 @@ const STAGE_WIDTH: f32 = 400.;
 const MARGIN: f32 = 8.;
 
 pub(crate) fn init(cx: &mut App) {
-    crate::conversation::init(cx);
     keys::init(cx);
 }
 
@@ -452,6 +456,16 @@ impl Parts {
                 window.refresh();
                 return;
             }
+        }
+    }
+
+    /// Gives the answer with this number in the active pane, unless something lies over it: nobody
+    /// allows what they cannot see.
+    fn give_answer(&self, number: usize, window: &mut Window, cx: &mut App) {
+        let is_in_sight = self.desk.read(cx).page().is_none() && self.covering.is_none();
+        if is_in_sight && !window.has_active_dialog(cx) {
+            self.stage
+                .update(cx, |stage, cx| stage.give_answer(number, cx));
         }
     }
 
@@ -861,6 +875,13 @@ impl Render for MainWindow {
                     }
                 })
             }))
+            .on_action(
+                cx.listener(|this, GiveAnswer(number): &GiveAnswer, window, cx| {
+                    if let Ok(parts) = &this.content {
+                        parts.give_answer(*number, window, cx);
+                    }
+                }),
+            )
             .on_action(cx.listener(|this, _: &NextPart, window, cx| {
                 if let Ok(parts) = &this.content {
                     parts.walk(1, window, cx);

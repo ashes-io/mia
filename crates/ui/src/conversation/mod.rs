@@ -70,21 +70,6 @@ use crate::{
 /// above.
 const NEAR_THE_START: usize = 6;
 
-/// Gives the answer with this number to what the agent has stopped for.
-#[derive(Action, Clone, PartialEq)]
-#[action(namespace = mia, no_json)]
-pub(crate) struct GiveAnswer(pub usize);
-
-pub(crate) const KEYS: &str = "Conversation";
-
-pub(crate) fn init(cx: &mut App) {
-    let keys = [
-        "alt-1", "alt-2", "alt-3", "alt-4", "alt-5", "alt-6", "alt-7", "alt-8", "alt-9",
-    ];
-    let give = |(key, number)| KeyBinding::new(key, GiveAnswer(number), Some(KEYS));
-    cx.bind_keys(keys.into_iter().zip(1..).map(give));
-}
-
 pub struct Conversation {
     desk: Entity<Desk>,
     session: SessionId,
@@ -368,14 +353,6 @@ impl Conversation {
             .into_any_element()
     }
 
-    fn give_answer(&mut self, GiveAnswer(number): &GiveAnswer, cx: &mut Context<Self>) {
-        self.desk.update(cx, |desk, cx| {
-            if let Some(asked) = desk.question(self.session, cx) {
-                desk.answer_by_number(&asked, *number, cx);
-            }
-        });
-    }
-
     /// Below everything that was said: how far the agent is with what it has set itself.
     fn now(&self, cx: &App) -> AnyElement {
         let is_running = self.state(cx).is_some_and(|it| it.state.is_running());
@@ -492,8 +469,6 @@ impl Render for Conversation {
             .role(Role::Region)
             .aria_label(l.the_conversation())
             .test_support()
-            .key_context(KEYS)
-            .on_action(cx.listener(|this, answer, _, cx| this.give_answer(answer, cx)))
             .track_focus(&self.focus)
             .v_flex()
             .size_full()
