@@ -75,6 +75,14 @@ impl Core {
         self.template_language().effective_templates(&settings)
     }
 
+    /// Enabled templates (`effective_templates` with user-disabled built-in templates filtered
+    /// out). `tech-lead` is always included.
+    pub fn enabled_templates(&self) -> Vec<BotTemplate> {
+        let settings: TemplateSettings = self.setting(TemplateSettings::NAME);
+        self.template_language()
+            .effective_enabled_templates(&settings)
+    }
+
     pub fn template_by_id(&self, id: &str) -> Option<BotTemplate> {
         let wanted = id.trim();
         self.effective_templates()
@@ -110,6 +118,7 @@ impl Core {
         seed: u128,
     ) -> BotTemplate {
         let effective = self.effective_templates();
+        let enabled = self.enabled_templates();
         if let Some(req) = requested.map(str::trim).filter(|it| !it.is_empty()) {
             if let Some(exact) = effective.iter().find(|tpl| is_same_name(&tpl.id, req)) {
                 return exact.clone();
@@ -124,22 +133,27 @@ impl Core {
 
         let candidates: Vec<&BotTemplate> = match duty {
             Some(wanted) => {
-                let matching: Vec<_> = effective.iter().filter(|tpl| tpl.duty == *wanted).collect();
+                let matching: Vec<_> = enabled.iter().filter(|tpl| tpl.duty == *wanted).collect();
                 if !matching.is_empty() {
                     matching
                 } else {
-                    let MissionSettings { duties, .. } = self.setting(MissionSettings::NAME);
-                    let manner = wanted.manner(&duties);
-                    effective
-                        .iter()
-                        .filter(|tpl| tpl.duty.manner(&duties) == manner && tpl.id != "tech-lead")
-                        .collect()
+                    let all_matching: Vec<_> =
+                        effective.iter().filter(|tpl| tpl.duty == *wanted).collect();
+                    if !all_matching.is_empty() {
+                        all_matching
+                    } else {
+                        let MissionSettings { duties, .. } = self.setting(MissionSettings::NAME);
+                        let manner = wanted.manner(&duties);
+                        enabled
+                            .iter()
+                            .filter(|tpl| {
+                                tpl.duty.manner(&duties) == manner && tpl.id != "tech-lead"
+                            })
+                            .collect()
+                    }
                 }
             }
-            None => effective
-                .iter()
-                .filter(|tpl| tpl.id != "tech-lead")
-                .collect(),
+            None => enabled.iter().filter(|tpl| tpl.id != "tech-lead").collect(),
         };
         let pool = if candidates.is_empty() {
             effective.iter().collect()
@@ -607,9 +621,9 @@ impl Core {
         if after_at.is_empty() {
             return None;
         }
-        let effective = self.effective_templates();
+        let enabled = self.enabled_templates();
         let mut best_tpl: Option<(usize, String)> = None;
-        for tpl in &effective {
+        for tpl in &enabled {
             for label in template_labels(tpl) {
                 let label = label.trim();
                 if !label.is_empty()
@@ -624,12 +638,13 @@ impl Core {
     }
 
     /// Concise `<templates>` catalogue injected into Home and Mission Lead instructions so Leads
-    /// know all built-in and custom template IDs available for `start_worker` and `add_member`.
+    /// know all enabled built-in and custom template IDs available for `start_worker` and
+    /// `add_member`.
     pub fn describe_templates(&self) -> String {
         let MissionSettings { duties, .. } = self.setting(MissionSettings::NAME);
         let sanitize = |s: &str| s.replace(['{', '}'], "");
         let lines: Vec<String> = self
-            .effective_templates()
+            .enabled_templates()
             .into_iter()
             .map(|tpl| {
                 format!(
@@ -799,6 +814,22 @@ fn builtin_keywords(id: &str) -> &'static [&'static str] {
             "调查",
             "研究",
         ],
+        "spec-analyst" => &[
+            "spec",
+            "specification",
+            "prd",
+            "requirement",
+            "requirements",
+            "acceptance criteria",
+            "user story",
+            "scope",
+            "rfc",
+            "需求",
+            "规格",
+            "验收标准",
+            "范围",
+            "产品",
+        ],
         "issue-sorter" => &["issue", "triage", "duplicate", "label", "工单", "整理"],
         "frontend-engineer" => &[
             "frontend",
@@ -807,14 +838,22 @@ fn builtin_keywords(id: &str) -> &'static [&'static str] {
             "view",
             "layout",
             "style",
+            "css",
+            "html",
             "theme",
             "button",
             "dialog",
             "pane",
             "window",
-            "gpui",
             "component",
             "responsive",
+            "react",
+            "vue",
+            "svelte",
+            "mobile",
+            "ios",
+            "android",
+            "flutter",
             "前端",
             "界面",
             "样式",
@@ -822,6 +861,35 @@ fn builtin_keywords(id: &str) -> &'static [&'static str] {
             "布局",
             "交互",
             "主题",
+            "页面",
+            "弹窗",
+            "移动端",
+        ],
+        "backend-engineer" => &[
+            "backend",
+            "api",
+            "rest",
+            "graphql",
+            "grpc",
+            "rpc",
+            "http",
+            "endpoint",
+            "route",
+            "controller",
+            "middleware",
+            "sql",
+            "migration",
+            "postgres",
+            "mysql",
+            "orm",
+            "crud",
+            "webhook",
+            "后端",
+            "接口",
+            "路由",
+            "迁移",
+            "服务端",
+            "鉴权",
         ],
         "systems-engineer" => &[
             "system",
@@ -835,14 +903,54 @@ fn builtin_keywords(id: &str) -> &'static [&'static str] {
             "daemon",
             "service",
             "lock",
-            "worktree",
+            "runtime",
+            "kernel",
             "系统",
             "并发",
             "存储",
             "数据库",
             "底层",
+            "守护进程",
         ],
-        "builder" => &["implement", "feature", "refactor", "实现", "开发", "修复"],
+        "devops-engineer" => &[
+            "devops",
+            "ci",
+            "cd",
+            "pipeline",
+            "github actions",
+            "docker",
+            "dockerfile",
+            "container",
+            "kubernetes",
+            "k8s",
+            "helm",
+            "terraform",
+            "deploy",
+            "deployment",
+            "nginx",
+            "systemd",
+            "packaging",
+            "installer",
+            "运维",
+            "流水线",
+            "容器",
+            "部署",
+            "镜像",
+            "打包脚本",
+            "环境",
+        ],
+        "builder" => &[
+            "implement",
+            "feature",
+            "refactor",
+            "fix",
+            "patch",
+            "hotfix",
+            "实现",
+            "开发",
+            "修复",
+            "重构",
+        ],
         "design-critic" => &[
             "design",
             "contrast",
@@ -878,6 +986,19 @@ fn builtin_keywords(id: &str) -> &'static [&'static str] {
             "回归",
             "端到端",
         ],
+        "acceptance-auditor" => &[
+            "acceptance",
+            "audit",
+            "compliance",
+            "checklist",
+            "verify requirements",
+            "requirement",
+            "验收",
+            "合规",
+            "核对",
+            "逐条",
+            "需求核查",
+        ],
         "security-auditor" => &[
             "security",
             "secret",
@@ -905,12 +1026,13 @@ fn builtin_keywords(id: &str) -> &'static [&'static str] {
             "changelog",
             "manual",
             "guide",
+            "documentation",
             "文档",
             "说明",
             "手册",
         ],
         "release-manager" => &[
-            "release", "version", "package", "publish", "semver", "发布", "版本", "打包",
+            "release", "version", "package", "publish", "semver", "tag", "发布", "版本", "打包",
         ],
         _ => &[],
     }

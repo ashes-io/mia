@@ -97,6 +97,7 @@ pub enum Spot {
     #[serde(alias = "Teams")]
     Templates,
     NewTemplate,
+    DuplicateTemplate(String),
     Template(String),
     NewDuty,
     /// One that the user has added.

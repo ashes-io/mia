@@ -90,17 +90,21 @@ impl Language {
             "tech-lead" => self.tech_lead(),
             "architect" => self.architect(),
             "researcher" => self.researcher(),
+            "spec-analyst" => self.spec_analyst(),
             "issue-sorter" => self.issue_sorter(),
             "builder" => self.builder(),
             "frontend-engineer" => self.frontend_engineer(),
+            "backend-engineer" => self.backend_engineer(),
             "systems-engineer" => self.systems_engineer(),
+            "devops-engineer" => self.devops_engineer(),
+            "docs-keeper" => self.docs_keeper(),
+            "release-manager" => self.release_manager(),
             "reviewer" => self.reviewer(),
             "design-critic" => self.design_critic(),
             "qa-engineer" => self.qa_engineer(),
             "bug-hunter" => self.bug_hunter(),
+            "acceptance-auditor" => self.acceptance_auditor(),
             "security-auditor" => self.security_auditor(),
-            "docs-keeper" => self.docs_keeper(),
-            "release-manager" => self.release_manager(),
             _ => return None,
         })
     }
@@ -111,17 +115,21 @@ impl Language {
             "tech-lead" => self.tech_lead_job(),
             "architect" => self.architect_job(),
             "researcher" => self.researcher_job(),
+            "spec-analyst" => self.spec_analyst_job(),
             "issue-sorter" => self.issue_sorter_job(),
             "builder" => self.builder_job(),
             "frontend-engineer" => self.frontend_engineer_job(),
+            "backend-engineer" => self.backend_engineer_job(),
             "systems-engineer" => self.systems_engineer_job(),
+            "devops-engineer" => self.devops_engineer_job(),
+            "docs-keeper" => self.docs_keeper_job(),
+            "release-manager" => self.release_manager_job(),
             "reviewer" => self.reviewer_job(),
             "design-critic" => self.design_critic_job(),
             "qa-engineer" => self.qa_engineer_job(),
             "bug-hunter" => self.bug_hunter_job(),
+            "acceptance-auditor" => self.acceptance_auditor_job(),
             "security-auditor" => self.security_auditor_job(),
-            "docs-keeper" => self.docs_keeper_job(),
-            "release-manager" => self.release_manager_job(),
             _ => return None,
         })
     }
@@ -130,6 +138,15 @@ impl Language {
     /// user agent/model overrides applied, and built-in English identities preserved verbatim.
     pub fn effective_templates(self, settings: &TemplateSettings) -> Vec<BotTemplate> {
         settings.effective_with(|tpl| {
+            let position = self.builtin_position(tpl.id).unwrap_or(tpl.position);
+            let job = self.builtin_job(tpl.id).unwrap_or(tpl.job);
+            (position, job)
+        })
+    }
+
+    /// All enabled built-in and custom role templates localized for this language.
+    pub fn effective_enabled_templates(self, settings: &TemplateSettings) -> Vec<BotTemplate> {
+        settings.effective_enabled_with(|tpl| {
             let position = self.builtin_position(tpl.id).unwrap_or(tpl.position);
             let job = self.builtin_job(tpl.id).unwrap_or(tpl.job);
             (position, job)
@@ -625,11 +642,21 @@ mod tests {
             let jobs: HashSet<_> = effective.iter().map(|t| t.job.as_str()).collect();
             assert_eq!(
                 positions.len(),
-                14,
+                18,
                 "duplicate position in {}",
                 language.tag()
             );
-            assert_eq!(jobs.len(), 14, "duplicate job in {}", language.tag());
+            assert_eq!(jobs.len(), 18, "duplicate job in {}", language.tag());
+            assert!(
+                language.roles_ready_on_demand(18).contains("18"),
+                "roles_ready_on_demand missing count in {}",
+                language.tag()
+            );
+            let mut with_disabled = TemplateSettings::default();
+            with_disabled.set_enabled("docs-keeper", false);
+            let enabled = language.effective_enabled_templates(&with_disabled);
+            assert_eq!(enabled.len(), 17);
+            assert!(!enabled.iter().any(|t| t.id == "docs-keeper"));
             for (tpl, builtin) in effective.iter().zip(BUILTIN_TEMPLATES) {
                 assert_eq!(tpl.identity, builtin.identity);
                 assert!(tpl.identity.is_ascii());

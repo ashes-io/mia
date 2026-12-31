@@ -10,7 +10,7 @@ use mia_domain::{
 
 use crate::{
     Language,
-    bot::{effective_templates, template_settings_in},
+    bot::{effective_enabled_templates, template_settings_in},
     words_field::MentionCandidate,
 };
 
@@ -334,7 +334,7 @@ pub fn project_room_mention_candidates(
         .and_then(|kept| serde_json::from_value::<MissionSettings>(kept.clone()).ok())
         .map(|s| s.duties)
         .unwrap_or_default();
-    let templates = effective_templates(&template_settings_in(workbench), l);
+    let templates = effective_enabled_templates(&template_settings_in(workbench), l);
     for template in templates {
         let duty = l.duty(&template.duty, &own_duties);
         push_unique(MentionCandidate {
@@ -375,7 +375,7 @@ pub fn project_room_mentions(
         }
     }
 
-    let templates = effective_templates(&template_settings_in(workbench), l);
+    let templates = effective_enabled_templates(&template_settings_in(workbench), l);
     for template in templates {
         let matching_session = project_sessions.iter().copied().rfind(|s| {
             s.template.as_deref() == Some(template.id.as_str())
@@ -1109,5 +1109,32 @@ mod tests {
             !gen_candidates.contains(&"GhostWorker".to_owned()),
             "{gen_candidates:?}"
         );
+    }
+
+    #[test]
+    fn disabled_builtin_templates_are_excluded_from_room_mentions_and_candidates() {
+        let mut workbench = sample_board();
+        let shop = id(50);
+        let mut settings = mia_domain::TemplateSettings::default();
+        settings.set_enabled("frontend-engineer", false);
+        workbench.settings.insert(
+            mia_domain::TemplateSettings::NAME.into(),
+            serde_json::to_value(settings).unwrap(),
+        );
+
+        let handles: Vec<_> = project_room_mention_candidates(Some(shop), &workbench, Language::EN)
+            .into_iter()
+            .map(|c| c.handle)
+            .collect();
+        assert!(handles.contains(&"Backend engineer".to_owned()));
+        assert!(
+            !handles.contains(&"Frontend engineer".to_owned()),
+            "disabled built-in must stay out of mention candidates: {handles:?}"
+        );
+
+        let text = "Ask @Frontend engineer and @Backend engineer";
+        let found = project_room_mentions(text, shop, &workbench, Language::EN);
+        let slices: Vec<_> = found.iter().map(|m| &text[m.range.clone()]).collect();
+        assert_eq!(slices, vec!["@Backend engineer"]);
     }
 }

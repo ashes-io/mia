@@ -985,7 +985,7 @@ fn generalist_templates_win_without_specialist_keywords_and_ascii_keywords_respe
     let _ = lead.begins();
 
     // In a workflow mission without explicit template IDs, neutral prompts default to each duty's
-    // generalist template (`researcher`, `reviewer`, `qa-engineer`, `security-auditor`), while
+    // generalist template (`researcher`, `reviewer`, `qa-engineer`, `acceptance-auditor`), while
     // domain-specific prompts select the matching specialist template.
     lead.calls(
         "create_item",
@@ -998,8 +998,13 @@ agent("Check persistence logic changes for user accounts.", duty="review")
 agent("Verify all cases hold end-to-end.", duty="challenge")
 agent("Verify all checks pass cleanly without new warnings.", duty="audit")
 agent("Triage duplicate issue labels.", duty="explore")
+agent("Clarify PRD requirements and acceptance criteria.", duty="explore")
+agent("Add REST API endpoint and SQL migration.", duty="build")
+agent("Fix GitHub Actions Docker CI pipeline.", duty="build")
+agent("Update README changelog documentation.", duty="build")
+agent("Prepare semver release package.", duty="build")
 agent("Check UI layout contrast and typography.", duty="review")
-agent("Prepare semver release package.", duty="audit")
+agent("Audit auth token trust boundaries and secret leaks.", duty="audit")
 "#;
     lead.calls(
         "begin_mission",
@@ -1013,10 +1018,15 @@ agent("Prepare semver release package.", duty="audit")
         "researcher",
         "reviewer",
         "qa-engineer",
-        "security-auditor",
+        "acceptance-auditor",
         "issue-sorter",
-        "design-critic",
+        "spec-analyst",
+        "backend-engineer",
+        "devops-engineer",
+        "docs-keeper",
         "release-manager",
+        "design-critic",
+        "security-auditor",
     ];
     for (idx, wanted_tpl) in expected.into_iter().enumerate() {
         let member_actor = bench.stage.enter();
@@ -1137,4 +1147,183 @@ fn archiving_a_project_coordinator_or_specialist_spawns_fresh_sessions_and_ignor
         .collect();
     assert_eq!(active_auditors.len(), 1);
     assert_ne!(active_auditors[0].id, first_auditor_id);
+}
+
+#[test]
+fn disabled_builtin_templates_are_excluded_from_catalog_routing_and_mentions_and_docs_lands_under_build()
+ {
+    let bench = Bench::new();
+    set_window_language(&bench, "zh-Hans");
+
+    let mut tpl_settings = TemplateSettings::default();
+    tpl_settings.set_enabled("frontend-engineer", false);
+    tpl_settings.set_enabled("security-auditor", false);
+    tpl_settings.set_enabled("tech-lead", false);
+    bench.does(Command::Set {
+        name: TemplateSettings::NAME.into(),
+        value: json!(tpl_settings),
+    });
+
+    let project = bench.repository("service");
+    let project_path = bench.folder.path().join("service");
+
+    // Disabled built-in `@安全审计员` does not spawn a disabled specialist; it routes to tech-lead.
+    bench.does(ProjectCommand::Say {
+        project,
+        words: "@安全审计员 检查配置".into(),
+    });
+    let lead = bench.stage.enter();
+    assert_eq!(lead.does(), "@安全审计员 检查配置");
+    let wb = bench.now();
+    assert_eq!(wb.bots.len(), 1);
+    assert_eq!(wb.sessions[0].template.as_deref(), Some("tech-lead"));
+
+    let instructions = &lead.setup.instructions;
+    assert!(
+        instructions.contains("`backend-engineer`"),
+        "{instructions}"
+    );
+    assert!(instructions.contains("`devops-engineer`"), "{instructions}");
+    assert!(instructions.contains("`spec-analyst`"), "{instructions}");
+    assert!(
+        instructions.contains("`acceptance-auditor`"),
+        "{instructions}"
+    );
+    assert!(
+        !instructions.contains("`frontend-engineer`"),
+        "disabled frontend-engineer must stay out of <templates>: {instructions}"
+    );
+    assert!(
+        !instructions.contains("`security-auditor`"),
+        "disabled security-auditor must stay out of <templates>: {instructions}"
+    );
+
+    // Auto-matching a UI worker skips disabled `frontend-engineer`, and Mia-specific words
+    // (`gpui`, `worktree`) do not force repo-specific routing.
+    bench.does(ProjectCommand::Say {
+        project,
+        words: "启动工作节点".into(),
+    });
+    lead.begins();
+    lead.calls(
+        "start_worker",
+        json!({
+            "project": "service",
+            "task": "Rebuild responsive CSS button layout",
+        }),
+    )
+    .unwrap();
+    lead.calls(
+        "start_worker",
+        json!({
+            "project": "service",
+            "task": "Clean up gpui worktree helper",
+        }),
+    )
+    .unwrap();
+    let w1 = bench.stage.enter();
+    let w2 = bench.stage.enter();
+    let worker_tpls: Vec<_> = bench
+        .now()
+        .sessions
+        .iter()
+        .filter(|s| s.is_worker())
+        .filter_map(|s| s.template.clone())
+        .collect();
+    assert!(
+        !worker_tpls.iter().any(|id| id == "frontend-engineer"),
+        "disabled frontend-engineer must not be auto-selected: {worker_tpls:?}"
+    );
+    assert!(
+        !worker_tpls.iter().any(|id| id == "systems-engineer"),
+        "removed repo-specific `worktree` keyword must not trigger systems-engineer: {worker_tpls:?}"
+    );
+    for actor in [w1, w2] {
+        actor.begins();
+        actor
+            .calls("report", json!({"succeeded": true, "text": "Done."}))
+            .unwrap();
+        actor.ends(Outcome::Completed);
+        actor.leaves();
+    }
+    lead.ends(Outcome::Completed);
+    let _ = lead.begins();
+
+    // `docs-keeper` belongs to `Duty::Build` (`Manner::Changes`), so a mission member assigned to
+    // update docs commits and lands cleanly onto `main`.
+    lead.calls(
+        "create_item",
+        json!({"title": "Docs sync", "done_means": "README.md updated on main."}),
+    )
+    .unwrap();
+    lead.calls(
+        "begin_mission",
+        json!({"item": 1, "formation": "orchestrator"}),
+    )
+    .unwrap();
+    let lead = if bench.now().proposals.is_empty() {
+        let renewed = bench.renewed(lead);
+        let _ = renewed.begins();
+        renewed
+    } else {
+        lead.ends(Outcome::Completed);
+        bench.does(as_proposed(&bench.now().proposals[0]));
+        let renewed = bench.stage.enter();
+        let _ = renewed.begins();
+        renewed
+    };
+    lead.calls(
+        "add_part",
+        json!({"title": "Update guide", "done_means": "README.md exists.", "owns": ["README.md"]}),
+    )
+    .unwrap();
+    lead.calls(
+        "add_member",
+        json!({
+            "name": "docs",
+            "duty": "build",
+            "item": 2,
+            "task": "Update README documentation guide.",
+        }),
+    )
+    .unwrap();
+    lead.ends(Outcome::Completed);
+
+    let docs_actor = bench.stage.enter();
+    let docs_session = bench.now().missions[0]
+        .members
+        .iter()
+        .find_map(|m| bench.now().session(m.session).cloned())
+        .expect("docs mission member");
+    assert_eq!(docs_session.template.as_deref(), Some("docs-keeper"));
+    let docs_folder = docs_actor.setup.folder.path().to_owned();
+    docs_actor.begins();
+    write(&docs_folder, &[("README.md", "# Service guide\n")]);
+    docs_actor
+        .calls(
+            "report",
+            json!({"succeeded": true, "text": "Updated README.md."}),
+        )
+        .unwrap();
+    docs_actor.ends(Outcome::Completed);
+    docs_actor.leaves();
+
+    let _ = lead.begins();
+    lead.calls("update_item", json!({"item": 2, "state": "done"}))
+        .unwrap();
+    bench.sees_done(2);
+    let ended = lead.calls("end_mission", json!({"reached": true})).unwrap();
+    assert!(ended.contains("merged"), "{ended}");
+    lead.ends(Outcome::Completed);
+    lead.leaves();
+
+    bench.sees(|wb| {
+        wb.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
+    assert_eq!(
+        git(&project_path, &["show", "main:README.md"]),
+        "# Service guide"
+    );
 }

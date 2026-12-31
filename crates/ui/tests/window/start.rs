@@ -95,7 +95,18 @@ async fn a_work_mode_can_be_chosen_for_the_task_and_templates_are_one_click_away
 
     // Built-in specialist role pills stand below the start field, and Manage role templates leads
     // directly to Settings -> Bot templates.
-    for role in ["Tech lead", "Architect", "Researcher", "Frontend engineer"] {
+    assert!(
+        user.everything()
+            .contains("18 specialist roles spawn automatically as needed")
+    );
+    for role in [
+        "Tech lead",
+        "Architect",
+        "Researcher",
+        "Frontend engineer",
+        "Backend engineer",
+        "Reviewer",
+    ] {
         assert!(user.everything().contains(role), "missing role pill {role}");
     }
     user.click("Manage role templates");

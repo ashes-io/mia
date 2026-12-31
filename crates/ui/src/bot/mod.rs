@@ -13,6 +13,9 @@ pub use self::{
     paper::Paper,
     setup::{Setup, look_again, model_part, models_or_note, obstacle_note, setup_lines, way_lines},
     spaces::pause_in,
-    templates::{change_templates, effective_templates, template_settings, template_settings_in},
+    templates::{
+        change_templates, effective_enabled_templates, effective_templates, template_settings,
+        template_settings_in,
+    },
     who::{Who, one_line},
 };
