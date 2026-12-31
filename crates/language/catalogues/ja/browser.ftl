@@ -69,6 +69,7 @@ download-did-not-work = ダウンロードに失敗しました：{ $reason }
 download-cannot-be-stored = ダウンロードしたファイルを保存できません：{ $reason }
 save-download = 保存…
 choose-on-service = サービス側のコンピューターで選ぶ
+choose-on-this-computer = このコンピューターで選ぶ
 up-one-folder = 上へ
 choose-this-folder = このフォルダーを選ぶ
 empty-folder = 空のフォルダー

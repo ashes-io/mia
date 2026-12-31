@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use mia_domain::{
     AgentChoice, AgentId, AgentPreferences, AgentSettings, CustomAgent, Installation, ModelSpec,
-    Obstacle, Profile, Refused, Variable,
+    Obstacle, Profile, Refused, Setup, Variable,
 };
 
 use super::{
@@ -23,7 +23,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, LiveText, Measures as _, TextSize as _,
-    bot::{Setup, look_again, model_part, obstacle_note, way_lines},
+    bot::{look_again, model_part, obstacle_note, way_lines},
     button, form, height, hint, problem_note, pt, spoken,
     window::{
         MEDIUM,

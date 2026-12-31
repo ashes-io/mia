@@ -885,7 +885,7 @@ async fn what_a_deleted_worker_has_left_goes_only_once_the_user_knows_what_is_lo
 async fn a_first_start_leads_to_a_project_and_then_to_its_room(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
     assert!(user.sees("What is there to do today?"));
-    user.click_in("start", "Add a project");
+    user.click_in("column", "Add a project");
     assert!(user.sees("The folders your bots may work in"));
 
     let projects = english().projects;

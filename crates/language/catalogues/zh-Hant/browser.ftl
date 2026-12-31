@@ -77,6 +77,7 @@ download-cannot-be-stored = 無法儲存下載的檔案：{ $reason }
 
 save-download = 儲存…
 choose-on-service = 在服務所在電腦上選擇
+choose-on-this-computer = 在這台電腦上選擇
 up-one-folder = 上一層
 choose-this-folder = 選擇此資料夾
 empty-folder = 空資料夾

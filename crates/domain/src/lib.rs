@@ -44,6 +44,7 @@ mod schedule;
 mod secret;
 mod session;
 mod settings;
+mod setup;
 mod shared_list;
 mod space;
 mod team;
@@ -131,6 +132,7 @@ pub use session::{
     Dialog, Obstacle, Outcome, Role, Session, SessionInstructions, SessionState, Signal, Spent,
 };
 pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
+pub use setup::Setup;
 pub use shared_list::SharedList;
 pub use space::{Contents, Space};
 pub use team::{

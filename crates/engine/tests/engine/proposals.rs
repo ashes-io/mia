@@ -5,8 +5,9 @@ use serde_json::json;
 
 use crate::{agent::*, bench::*, landing::git};
 
-const SWARM: WishedMission = WishedMission {
-    formation: Formation::Swarm,
+/// Its brief is for the user to agree to.
+const TEAMWORK: WishedMission = WishedMission {
+    formation: Formation::Teamwork,
     team: None,
 };
 
@@ -32,11 +33,9 @@ impl Bench {
             steer: false,
         });
         let told = home.begins();
-        assert_eq!(
-            told.contains("in the formation `swarm`"),
-            wish.is_some(),
-            "{told}"
-        );
+        let named = wish.map(|it| format!("in the formation `{}`", it.formation.name()));
+        assert_eq!(told.contains("in the formation"), wish.is_some(), "{told}");
+        assert!(told.contains(&named.unwrap_or_default()), "{told}");
         let goal = json!({"title": "Fast decoder", "done_means": "It takes half the time."});
         home.calls("create_item", goal).unwrap();
         Asked { home, space }
@@ -61,7 +60,9 @@ impl Bench {
 
 impl Asked {
     fn proposes(&self) -> Result<String, String> {
-        self.home.calls("begin_mission", json!({"item": 1}))
+        let brief = [json!({"text": "Decoding is fast.", "check": "`bench` says 10 ms."})];
+        let mission = json!({"item": 1, "requirements": brief});
+        self.home.calls("begin_mission", mission)
     }
 
     /// Goes on as whoever leads the mission that has just begun.
@@ -100,13 +101,33 @@ fn a_bot_that_decides_by_itself_begins_at_once() {
 }
 
 #[test]
-fn a_mission_in_the_formation_that_the_user_has_chosen_begins_when_they_agree() {
+fn a_mission_in_the_formation_that_the_user_has_chosen_begins_at_once() {
     let bench = Bench::new();
-    let asked = bench.wished(Some(SWARM));
+    let asked = bench.wished(Some(WishedMission {
+        formation: Formation::Swarm,
+        team: None,
+    }));
+    asked.proposes().unwrap();
+    let workbench = bench.now();
+    assert!(workbench.proposals.is_empty());
+    assert_eq!(workbench.missions[0].terms.formation, Formation::Swarm);
+    let (home, told) = asked.leads(&bench);
+    assert!(
+        told.contains("#1 Fast decoder") && told.contains("half the time"),
+        "{told}"
+    );
+    let part = json!({"title": "Codec", "done_means": "Its tests pass."});
+    home.calls("add_part", part).unwrap();
+}
+
+#[test]
+fn a_mission_with_a_brief_begins_when_the_user_agrees() {
+    let bench = Bench::new();
+    let asked = bench.wished(Some(TEAMWORK));
     let other = json!({"item": 1, "formation": "orchestrator"});
     let refused = asked.home.calls("begin_mission", other).unwrap_err();
     assert!(
-        refused.contains("has chosen the formation `swarm`"),
+        refused.contains("has chosen the formation `teamwork`"),
         "{refused}"
     );
     assert!(bench.now().proposals.is_empty());
@@ -129,19 +150,14 @@ fn a_mission_in_the_formation_that_the_user_has_chosen_begins_when_they_agree() 
     };
     assert_eq!((mission.id, &mission.terms), (proposal.id, &proposal.terms));
     assert!(workbench.proposals.is_empty());
-    let (home, told) = asked.leads(&bench);
-    assert!(
-        told.contains("#1 Fast decoder") && told.contains("half the time"),
-        "{told}"
-    );
-    let part = json!({"title": "Codec", "done_means": "Its tests pass."});
-    home.calls("add_part", part).unwrap();
+    let (_, told) = bench.next_lead();
+    assert!(told.contains("Decoding is fast."), "{told}");
 }
 
 #[test]
 fn a_mission_begins_with_what_the_user_has_changed() {
     let bench = Bench::new();
-    let asked = bench.wished(Some(SWARM));
+    let asked = bench.wished(Some(TEAMWORK));
     asked.proposes().unwrap();
     let proposal = bench.proposal();
     let mut terms = proposal.terms.clone();
@@ -178,7 +194,7 @@ fn a_mission_begins_with_the_team_that_the_user_has_seen() {
             elsewhere: false,
         }],
     };
-    let asked = bench.wished(Some(SWARM));
+    let asked = bench.wished(Some(TEAMWORK));
     asked.proposes().unwrap();
     let mut proposal = bench.proposal();
     assert_eq!(proposal.terms.team, None);
@@ -222,7 +238,7 @@ fn a_brief_waits_for_the_user_also_if_the_bot_has_chosen_the_formation() {
 #[test]
 fn another_proposal_takes_the_place_of_the_one_that_the_user_looks_at() {
     let bench = Bench::new();
-    let asked = bench.wished(Some(SWARM));
+    let asked = bench.wished(Some(TEAMWORK));
     asked.proposes().unwrap();
     let seen = bench.proposal();
     asked.proposes().unwrap();
@@ -235,7 +251,7 @@ fn another_proposal_takes_the_place_of_the_one_that_the_user_looks_at() {
 #[test]
 fn a_bot_hears_what_the_user_wants_instead_of_its_proposal() {
     let bench = Bench::new();
-    let asked = bench.wished(Some(SWARM));
+    let asked = bench.wished(Some(TEAMWORK));
     asked.proposes().unwrap();
     asked.home.ends(Outcome::Completed);
     let dismiss = |words| ProposalCommand::Dismiss {
@@ -254,7 +270,7 @@ fn a_bot_hears_what_the_user_wants_instead_of_its_proposal() {
 #[test]
 fn a_proposal_is_still_there_after_a_restart() {
     let bench = Bench::new();
-    let asked = bench.wished(Some(SWARM));
+    let asked = bench.wished(Some(TEAMWORK));
     asked.proposes().unwrap();
     let proposal = bench.proposal();
     asked.home.ends(Outcome::Completed);
@@ -262,13 +278,13 @@ fn a_proposal_is_still_there_after_a_restart() {
     assert_eq!(later.proposal(), proposal);
     later.agrees_to(&proposal).unwrap();
     let told = later.stage.enter().begins();
-    assert!(told.contains("#1 Fast decoder"), "{told}");
+    assert!(told.contains("Decoding is fast."), "{told}");
 }
 
 #[test]
 fn a_mission_does_not_begin_for_a_bot_that_is_paused_or_gone() {
     let bench = Bench::new();
-    let asked = bench.wished(Some(SWARM));
+    let asked = bench.wished(Some(TEAMWORK));
     asked.proposes().unwrap();
     let (proposal, bot) = (bench.proposal(), asked.space.bot);
     let pause = |paused| BotCommand::Pause { bot, paused };
@@ -321,23 +337,24 @@ fn a_mission_waits_for_what_only_the_user_can_mend() {
 }
 
 #[test]
-fn nothing_is_proposed_for_what_is_closed_or_while_a_mission_goes_on() {
+fn nothing_is_proposed_for_what_is_closed() {
     let bench = Bench::new();
-    let asked = bench.wished(Some(SWARM));
+    let asked = bench.wished(Some(TEAMWORK));
     asked.proposes().unwrap();
     let canceled = json!({"item": 1, "state": "canceled"});
     asked.home.calls("update_item", canceled).unwrap();
     assert!(bench.now().proposals.is_empty());
     asked.proposes().unwrap_err();
+}
 
-    let goal = json!({"title": "Small decoder", "done_means": "It takes half the space."});
-    asked.home.calls("create_item", goal).unwrap();
-    let second = json!({"item": 2});
-    asked.home.calls("begin_mission", second.clone()).unwrap();
-    bench.agrees_to(&bench.proposal()).unwrap();
-    let refused = asked.home.calls("begin_mission", second).unwrap_err();
+#[test]
+fn no_mission_begins_while_another_goes_on() {
+    let bench = Bench::new();
+    let asked = bench.wished(None);
+    asked.proposes().unwrap();
+    let refused = asked.proposes().unwrap_err();
     assert!(
-        refused.contains("the mission for #2 goes on here"),
+        refused.contains("the mission for #1 goes on here"),
         "{refused}"
     );
 }
@@ -345,7 +362,7 @@ fn nothing_is_proposed_for_what_is_closed_or_while_a_mission_goes_on() {
 #[test]
 fn archiving_or_deleting_the_proposing_session_forgets_its_open_proposal() {
     let bench = Bench::new();
-    let asked = bench.wished(Some(SWARM));
+    let asked = bench.wished(Some(TEAMWORK));
     asked.proposes().unwrap();
     let home_id = bench.home_in(asked.space);
     assert_eq!(bench.now().proposals.len(), 1);
@@ -358,7 +375,7 @@ fn archiving_or_deleting_the_proposing_session_forgets_its_open_proposal() {
     assert!(bench.now().proposals.is_empty());
 
     let bench = Bench::new();
-    let second = bench.wished(Some(SWARM));
+    let second = bench.wished(Some(TEAMWORK));
     second.proposes().unwrap();
     let second_home = bench.home_in(second.space);
     assert_eq!(bench.now().proposals.len(), 1);

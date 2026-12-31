@@ -571,6 +571,7 @@ fn start_project_session_spawns_dedicated_bot_with_project_memory_or_opens_paral
             id: new_id(),
             project: untrusted,
             words: "Do work".into(),
+            setup: None,
         }),
         Err(Obstacle::NotTrusted.into())
     );
@@ -589,6 +590,7 @@ fn start_project_session_spawns_dedicated_bot_with_project_memory_or_opens_paral
             wish: Some(wish),
             ..Words::from("Implement LZ4 framing")
         },
+        setup: None,
     });
     let first = bench.stage.enter();
     assert!(
@@ -621,6 +623,7 @@ fn start_project_session_spawns_dedicated_bot_with_project_memory_or_opens_paral
         id: second_id,
         project,
         words: "Benchmark Zstd decompression".into(),
+        setup: None,
     });
     let second = bench.stage.enter();
     assert!(second.begins().contains("Benchmark Zstd decompression"));
@@ -637,6 +640,7 @@ fn start_project_session_spawns_dedicated_bot_with_project_memory_or_opens_paral
         id: parallel_id,
         project,
         words: prompt.clone().into(),
+        setup: None,
     });
     let parallel = bench.stage.enter();
     assert_eq!(parallel.begins(), prompt);
@@ -713,7 +717,7 @@ fn project_say_honors_mention_with_wish_and_spawns_isolated_line_when_target_is_
     let auditor_bot = wb.bot(auditor_session.bot().unwrap()).unwrap().clone();
     let auditor_space = auditor_session.space().unwrap();
 
-    // Start an active mission on the auditor's primary Home (`wish` requires proposal approval).
+    // Start an active mission on the auditor's primary Home.
     auditor
         .calls(
             "create_item",
@@ -723,12 +727,6 @@ fn project_say_honors_mention_with_wish_and_spawns_isolated_line_when_target_is_
     auditor
         .calls("begin_mission", json!({"item": 1, "formation": "swarm"}))
         .unwrap();
-    let auditor_proposal = bench
-        .now()
-        .proposal_of_session(auditor_session.id)
-        .expect("wish-driven begin_mission opens a proposal")
-        .clone();
-    bench.does(as_proposed(&auditor_proposal));
     let auditor = bench.renewed(auditor);
     let _ = auditor.begins();
     assert!(bench.now().mission_of_session(auditor_session.id).is_some());

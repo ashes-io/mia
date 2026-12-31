@@ -90,6 +90,11 @@ impl Agents {
         )
     }
 
+    /// Whether it is known that the agent cannot be used.
+    pub fn is_missing(&mut self, agent: &AgentId, cx: &mut Context<Self>) -> bool {
+        matches!(self.installation(agent, cx), Some(Err(_)))
+    }
+
     /// The models of the agent, the one it uses by itself first. `None` until they are known.
     pub fn models(
         &mut self,

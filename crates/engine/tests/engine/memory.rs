@@ -401,6 +401,7 @@ fn auto_spawned_dedicated_bots_and_workers_inherit_role_memory_across_tasks() {
         id: task1,
         project: project_a,
         words: "@security-auditor Audit decoder parsing".into(),
+        setup: None,
     });
     let auditor1 = bench.stage.enter();
     auditor1.begins();
@@ -437,6 +438,7 @@ fn auto_spawned_dedicated_bots_and_workers_inherit_role_memory_across_tasks() {
         id: task2,
         project: project_a,
         words: "@security-auditor Audit decoder framing".into(),
+        setup: None,
     });
     let auditor2 = bench.stage.enter();
     let prompt2 = &auditor2.setup.instructions;
@@ -463,6 +465,7 @@ fn auto_spawned_dedicated_bots_and_workers_inherit_role_memory_across_tasks() {
         id: task3,
         project: project_b,
         words: "@security-auditor Audit encoder framing".into(),
+        setup: None,
     });
     let auditor3 = bench.stage.enter();
     let prompt3 = &auditor3.setup.instructions;
@@ -478,6 +481,7 @@ fn auto_spawned_dedicated_bots_and_workers_inherit_role_memory_across_tasks() {
         id: lead_task,
         project: project_a,
         words: "Coordinate security audit".into(),
+        setup: None,
     });
     let lead = bench.stage.enter();
     lead.begins();

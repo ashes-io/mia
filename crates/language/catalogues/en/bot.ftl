@@ -37,6 +37,8 @@ agent-is-too-old = Too old
 agent-does-not-run = Does not run
 how-to-install-it = How to install it
 install-it = { $agent } is not installed. Install it and sign in there once; until then nothing can start with it.
+how-to-install = How to install { $agent }
+no-agent-yet = Mia works through agents such as these, and has found none. Choose one to see how to install it, and sign in to it once.
 no-such-program = There is no program { $program } that Mia could start.
 
 # What is lost with a bot, or with a project that bots work in. $things are those that follow, as

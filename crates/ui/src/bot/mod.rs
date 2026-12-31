@@ -11,7 +11,10 @@ mod who;
 pub use self::{
     files::{Files, ProjectMemorySaved, show_instructions},
     paper::Paper,
-    setup::{Setup, look_again, model_part, models_or_note, obstacle_note, setup_lines, way_lines},
+    setup::{
+        OnChange, agent_hurdle, agent_menu, look_again, model_part, models_or_note, obstacle_note,
+        setup_lines, usual_setup, way_lines,
+    },
     spaces::pause_in,
     templates::{
         change_templates, effective_enabled_templates, effective_templates, template_settings,

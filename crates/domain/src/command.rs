@@ -8,7 +8,7 @@ use crate::{
     ItemId, KeyringError, Leftover, Loss, MemoryId, MemoryKind, MemoryScope, MemoryTier, MessageId,
     MissionId, MissionLimits, Mode, Named, NoPicture, Obstacle, PageId, Party, PermissionMode,
     Permit, Picture, PictureId, Plan, ProjectId, Response, ScriptError, Selection, SessionId,
-    Snapshot, Space, Team, Terms, Words, any_path,
+    Setup, Snapshot, Space, Team, Terms, Words, any_path,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -350,6 +350,10 @@ pub enum ProjectCommand {
         id: SessionId,
         project: ProjectId,
         words: Words,
+        /// How the new bot is run. `None` follows its template. A bot that is there already keeps
+        /// its agent.
+        #[serde(default)]
+        setup: Option<Setup>,
     },
     /// Replaces a project's shared memory file (or one of its topics), or creates it.
     WriteMemory {

@@ -1327,3 +1327,40 @@ fn disabled_builtin_templates_are_excluded_from_catalog_routing_and_mentions_and
         "# Service guide"
     );
 }
+
+#[test]
+fn a_task_is_run_the_way_the_user_wants() {
+    let bench = Bench::new();
+    let project = bench.repository("decoder");
+    let starts = |words: &str, agent, permission| {
+        let id = new_id();
+        let started = bench.tries(ProjectCommand::StartSession {
+            id,
+            project,
+            words: words.into(),
+            setup: Some(Setup {
+                agent: agent_of(agent),
+                mode: None,
+                permission,
+            }),
+        });
+        started.map(|()| bench.now().session(id).unwrap().clone())
+    };
+    let all = PermissionMode::FullAccess;
+    let session = starts("Make it faster", OTHER, all).unwrap();
+    assert_eq!(session.agent, agent_of(OTHER));
+    assert_eq!(session.permission, all);
+    let workbench = bench.now();
+    let bot = workbench.bot(session.bot().unwrap()).unwrap();
+    assert_eq!((&bot.agent, bot.permission), (&agent_of(OTHER), all));
+
+    // Whoever is there already keeps their agent.
+    let ask = PermissionMode::Ask;
+    let line = starts(&format!("@{} Go on", bot.name), SCRIPTED, ask).unwrap();
+    assert_eq!(line.agent, agent_of(OTHER));
+    assert_eq!(line.permission, ask);
+
+    let unknown = Obstacle::UnknownAgent("nobody's".into());
+    assert_eq!(starts("Try it", "nobody's", ask), Err(unknown.into()));
+    assert_eq!(bench.now().bots.len(), 1);
+}

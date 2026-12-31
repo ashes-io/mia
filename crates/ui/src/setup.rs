@@ -5,6 +5,7 @@ use std::{
     cell::RefCell,
     fs,
     path::{Path, PathBuf},
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -21,8 +22,9 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    AgentChoice, Context as Fill, MissionCommand, Mode, ModelSpec, OptionKind, OptionValue,
-    PermissionMode, Refused, Selection, Session, SessionCommand, SessionId, SessionState,
+    AgentChoice, AgentId, Context as Fill, MissionCommand, Mode, ModelSpec, OptionKind,
+    OptionValue, PermissionMode, Profile, Refused, Selection, Session, SessionCommand, SessionId,
+    SessionState,
 };
 
 use crate::{
@@ -96,28 +98,14 @@ impl Setup {
         room: Room,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let l = cx.language();
         let choice = &session.agent;
         let agents = self.desk.read(cx).agents().read(cx);
         let profile = agents.profile(&choice.agent);
-        let name = profile.map_or(&choice.agent.0, |it| &it.name).clone();
-        let tile = profile.map(|it| agent_tile(it.tile, pt(14.)));
+        let profile = profile.cloned();
         let models = self.models(session, cx).and_then(Result::ok);
         let in_use = self.fill.as_ref().map(|fill| &fill.model);
         let chosen = words_of(&choice.selection, in_use, &models.unwrap_or_default());
-        let all = joined(std::iter::once(&name).chain(&chosen));
-        let shown = match room {
-            Room::Little if tile.is_some() && !chosen.is_empty() => joined(&chosen),
-            _ => all.clone(),
-        };
-        let trigger = pictured_chip("agent", tile, shown, cx)
-            .accessibility_label(l.model_is(&all))
-            .child(Icon::Down.regular().size(pt(12.)).flex_none())
-            .max_w_full();
-        let trigger = match room {
-            Room::Little => trigger.tooltip(all),
-            Room::Enough => trigger,
-        };
+        let trigger = agent_chip(&choice.agent, profile.as_ref(), &chosen, room, cx);
         let setup = cx.entity();
         let session = session.clone();
         let content = {
@@ -299,62 +287,26 @@ impl Setup {
         )
     }
 
-    /// What the agent may do without asking. Full access stands out, because nothing holds the
-    /// agent back then.
+    /// What the agent may do without asking.
     pub fn permission(
         &self,
         session: &Session,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let l = cx.language();
         let chosen = session.permission;
         let agents = self.desk.read(cx).agents().read(cx);
         let known = agents.profile(&session.agent.agent);
         let offered = known.and_then(|agent| agent.capabilities(session.mode));
         let offered = offered.map_or(vec![chosen], |it| it.permissions.clone());
-        let trigger = chip("permission", l.permission(chosen), cx)
-            .icon(Icon::Permission.regular())
-            .accessibility_label(l.permission_is(l.permission(chosen)));
-        let trigger: Button = match chosen {
-            // Seen at a glance.
-            PermissionMode::FullAccess => trigger.primary().text_color(cx.palette().main.on),
-            _ => trigger,
-        };
         let setup = cx.entity();
         let session = session.clone();
-        trigger.dropdown_menu_with_anchor(
-            Anchor::BottomLeft,
-            crate::live_menu(move |menu, l, _, _| {
-                offered.iter().fold(menu, |menu, &permission| {
-                    let (setup, session) = (setup.clone(), session.clone());
-                    let item = PopupMenuItem::element(move |_, cx| {
-                        let l = cx.language();
-                        div()
-                            .v_flex()
-                            .py(pt(4.))
-                            .child(l.permission(permission))
-                            .child(
-                                div()
-                                    .label()
-                                    .text_color(cx.palette().faint)
-                                    .child(l.what_it_allows(permission)),
-                            )
-                    });
-                    menu.item(
-                        item.accessibility_label(l.permission(permission))
-                            .checked(permission == chosen)
-                            .on_click(move |_, _, cx| {
-                                if permission != chosen {
-                                    setup.update(cx, |setup, cx| {
-                                        let selection = session.agent.selection.clone();
-                                        setup.change(&session, selection, permission, cx);
-                                    });
-                                }
-                            }),
-                    )
-                })
-            }),
-        )
+        let change = move |permission, cx: &mut App| {
+            setup.update(cx, |setup, cx| {
+                let selection = session.agent.selection.clone();
+                setup.change(&session, selection, permission, cx);
+            });
+        };
+        permission_choice(chosen, offered, change, cx)
     }
 
     /// How much room is left in the agent's context: a small ring, and words once it gets tight.
@@ -536,6 +488,83 @@ impl Render for Setup {
             .children(self.fill(cx))
             .into_any_element()
     }
+}
+
+/// Shows an agent and what is `chosen` for it, to be opened. Where there is little `room` its tile
+/// has to stand for its name.
+pub(crate) fn agent_chip(
+    agent: &AgentId,
+    profile: Option<&Profile>,
+    chosen: &[String],
+    room: Room,
+    cx: &App,
+) -> Button {
+    let name = profile.map_or(&agent.0, |it| &it.name);
+    let all = joined(std::iter::once(name).chain(chosen));
+    let shown = match room {
+        Room::Little if profile.is_some() && !chosen.is_empty() => joined(chosen),
+        _ => all.clone(),
+    };
+    let tile = profile.map(|it| agent_tile(it.tile, pt(14.)));
+    let chip = pictured_chip("agent", tile, shown, cx)
+        .accessibility_label(cx.language().model_is(&all))
+        .child(Icon::Down.regular().size(pt(12.)).flex_none())
+        .max_w_full();
+    match room {
+        Room::Little => chip.tooltip(all),
+        Room::Enough => chip,
+    }
+}
+
+/// Chooses among what is `offered` for an agent to do without asking. Full access stands out,
+/// because nothing holds the agent back then.
+pub(crate) fn permission_choice(
+    chosen: PermissionMode,
+    offered: Vec<PermissionMode>,
+    on_change: impl Fn(PermissionMode, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let l = cx.language();
+    let trigger = chip("permission", l.permission(chosen), cx)
+        .icon(Icon::Permission.regular())
+        .accessibility_label(l.permission_is(l.permission(chosen)));
+    let trigger: Button = match chosen {
+        // Seen at a glance.
+        PermissionMode::FullAccess => trigger.primary().text_color(cx.palette().main.on),
+        _ => trigger,
+    };
+    let on_change = Rc::new(on_change);
+    let choice = trigger.dropdown_menu_with_anchor(
+        Anchor::BottomLeft,
+        crate::live_menu(move |menu, l, _, _| {
+            offered.iter().fold(menu, |menu, &permission| {
+                let on_change = on_change.clone();
+                let item = PopupMenuItem::element(move |_, cx| {
+                    let l = cx.language();
+                    div()
+                        .v_flex()
+                        .py(pt(4.))
+                        .child(l.permission(permission))
+                        .child(
+                            div()
+                                .label()
+                                .text_color(cx.palette().faint)
+                                .child(l.what_it_allows(permission)),
+                        )
+                });
+                menu.item(
+                    item.accessibility_label(l.permission(permission))
+                        .checked(permission == chosen)
+                        .on_click(move |_, _, cx| {
+                            if permission != chosen {
+                                on_change(permission, cx);
+                            }
+                        }),
+                )
+            })
+        }),
+    );
+    choice.into_any_element()
 }
 
 /// What is chosen, by the names that the agent gives it where they are known. Where the choice is

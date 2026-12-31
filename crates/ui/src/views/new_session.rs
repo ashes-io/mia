@@ -8,12 +8,12 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{NewSession, Project, ProjectCommand, ProjectId, Words, Workbench};
+use mia_domain::{NewSession, Project, ProjectCommand, ProjectId, Setup, Words, Workbench};
 use uuid::Uuid;
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Measures as _, Named, TextSize as _,
-    bot::{Setup, setup_lines},
+    bot::{setup_lines, usual_setup},
     button, form, main_button, pt, select, spoken,
     window::desk::{Desk, Page},
 };
@@ -94,7 +94,7 @@ impl Beginning {
 
     /// How its agent is run. `None` if mia knows no agent at all.
     fn setup(&self, cx: &mut App) -> Option<Setup> {
-        self.setup.clone().or_else(|| Setup::usual(&self.desk, cx))
+        self.setup.clone().or_else(|| usual_setup(&self.desk, cx))
     }
 
     fn session(&self, cx: &mut App) -> Option<NewSession> {
@@ -143,7 +143,13 @@ impl Beginning {
 
     /// What has to be done before anything can begin, with the button for it.
     fn hurdle(&self, cx: &App) -> Option<impl IntoElement + use<>> {
-        project_hurdle(&self.desk, self.project(self.desk.read(cx).workbench()), cx)
+        let desk = self.desk.clone();
+        let add = move |window: &mut Window, cx: &mut App| {
+            window.close_dialog(cx);
+            desk.update(cx, |desk, cx| desk.go(Page::Projects, cx));
+        };
+        let project = self.project(self.desk.read(cx).workbench());
+        project_hurdle(&self.desk, project, add, cx)
     }
 
     /// The lines of a [`form`] that change how the agent is run.
@@ -168,10 +174,12 @@ impl Beginning {
     }
 }
 
-/// Prompt and action button shown when no project exists yet or the chosen project is untrusted.
+/// Prompt and action button shown when no project exists yet, which `add` helps with, or the
+/// chosen project is untrusted.
 pub(super) fn project_hurdle(
     desk: &Entity<Desk>,
     project: Option<&Project>,
+    add: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Option<Div> {
     let l = cx.language();
@@ -193,10 +201,8 @@ pub(super) fn project_hurdle(
         }
         None => (
             l.no_project_yet(),
-            main_button("add-project", l.add_a_project()).on_click(move |_, window, cx| {
-                window.close_dialog(cx);
-                desk.update(cx, |desk, cx| desk.go(Page::Projects, cx));
-            }),
+            main_button("add-project", l.add_a_project())
+                .on_click(move |_, window, cx| add(window, cx)),
         ),
     };
     let words = spoken(words).list().text_color(cx.palette().soft);
