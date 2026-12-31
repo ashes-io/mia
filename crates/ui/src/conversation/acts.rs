@@ -3,8 +3,8 @@
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 use mia_domain::{
-    Act, AutomationId, ChainId, ItemId, ItemState, Kind, MessageId, MissionId, PageAct, Party,
-    SessionId, Workbench,
+    Act, AutomationId, ChainId, Fate, ItemId, ItemState, Kind, MessageId, MissionId, PageAct,
+    Party, SessionId, Workbench,
 };
 
 use super::{Conversation, find::Part, steps::in_card};
@@ -253,6 +253,13 @@ impl Teller<'_> {
             Act::Stopped(worker) => {
                 let worker = self.session(Party::Worker(*worker));
                 self.say(vec![worker], |l, at| l.did_stop(at[0]))
+            }
+            Act::Settled(worker, fate) => {
+                let worker = self.session(Party::Worker(*worker));
+                match fate {
+                    Fate::Merged => self.say(vec![worker], |l, at| l.did_merge(at[0])),
+                    _ => self.say(vec![worker], |l, at| l.did_discard(at[0])),
+                }
             }
             Act::Proposed(_, goal) => {
                 self.say(vec![self.item(*goal)], |l, at| l.did_propose_mission(at[0]))

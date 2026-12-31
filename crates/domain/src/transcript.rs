@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
 
 use crate::{
-    AutomationId, BotFile, ChainId, GitHubEvent, Inquiry, ItemId, ItemState, MessageId, MissionId,
-    Outcome, PageNews, Party, Response, SessionId, Words,
+    AutomationId, BotFile, ChainId, Fate, GitHubEvent, Inquiry, ItemId, ItemState, MessageId,
+    MissionId, Outcome, PageNews, Party, Response, SessionId, Words,
 };
 
 /// Something that happened in a session, as its transcript keeps it. A transcript only grows.
@@ -85,6 +85,8 @@ pub enum Act {
     /// Brought an item into this state. It may be in another by now.
     Moved(ItemId, ItemState),
     Stopped(SessionId),
+    /// Merged or discarded the changes of a worker.
+    Settled(SessionId, Fate),
     /// Proposed a mission for this item. It may have begun by now, or was dismissed.
     Proposed(MissionId, ItemId),
     /// Said this on the board of a mission.

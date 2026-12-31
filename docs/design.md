@@ -241,7 +241,7 @@ Every colour of a surface is opaque: what lies on something else has a value of 
 
 A filled coral pill, `#DB330D` with white on it, in the dark `#FF6B45` with `#240800`, says "waits for you" on a banner. Behind a dialog and the search everything is dimmed by a tenth, in the dark by four tenths.
 
-A failure that needs the user is shown in coral like any other decision. A failure that will resolve itself, such as a usage limit with a known end, is *waiting*. Destructive actions are ordinary buttons that ask once, naming what will be lost.
+A failure that needs the user is shown in coral like any other decision. A failure that will resolve itself, such as a usage limit with a known end or a failed turn that Mia lets the agent try again, is *waiting*. Destructive actions are ordinary buttons that ask once, naming what will be lost.
 
 ## Icons
 

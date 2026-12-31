@@ -498,6 +498,35 @@ fn what_a_bot_may_do_from_now_on_goes_for_its_workers_too() {
 }
 
 #[test]
+fn a_worker_whose_turn_has_failed_tries_again_before_the_user_has_to_see_to_it() {
+    let bench = Bench::new();
+    bench.at("2026-12-23T09:00:00Z");
+    let (_home, worker) = bench.bot_with_worker("Fix the parser");
+    let needs_user = |it: &Workbench, now: &str| {
+        let now = now.parse().unwrap();
+        !it.overview(None, now).needs_you.is_empty()
+    };
+    for (fails, tries) in [
+        ("2026-12-23T09:01:00Z", "2026-12-23T09:01:05Z"),
+        ("2026-12-23T09:02:00Z", "2026-12-23T09:02:30Z"),
+        ("2026-12-23T09:03:00Z", "2026-12-23T09:05:00Z"),
+    ] {
+        bench.at(fails);
+        worker.ends(failed());
+        a_while();
+        assert!(worker.is_left_alone());
+        assert!(!needs_user(&bench.now(), fails));
+        bench.at(tries);
+        assert!(worker.begins().contains("cut off"));
+    }
+    worker.ends(failed());
+    bench.sees(|it| needs_user(it, "2026-12-23T09:05:00Z"));
+    bench.at("2026-12-23T10:00:00Z");
+    a_while();
+    assert!(worker.is_left_alone());
+}
+
+#[test]
 fn a_worker_inherits_the_broader_permission_of_the_session_that_started_it() {
     let bench = Bench::new();
     bench.repository("decoder");

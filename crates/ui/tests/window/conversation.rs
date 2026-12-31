@@ -262,6 +262,8 @@ async fn what_was_done_in_mia_is_told_by_name(cx: &mut TestAppContext) {
         Act::Moved(id(16), ItemState::Waiting { on: "CI".into() }),
         Act::Moved(id(15), ItemState::NeedsYou(which)),
         Act::Read(Party::Worker(id(14))),
+        Act::Settled(id(14), Fate::Merged),
+        Act::Settled(id(14), Fate::Discarded),
         Act::Sent(MessageId(3)),
         Act::Unplanned("Morning".into()),
         Act::Noted(BotFile::ProjectMemory),
@@ -277,6 +279,8 @@ async fn what_was_done_in_mia_is_told_by_name(cx: &mut TestAppContext) {
         "#16 Release 0.9 waits for CI",
         "Asked you about #15 Sort out the error types: Which name?",
         "Looked at the work of Review pull request 214",
+        "Merged the changes of Review pull request 214",
+        "Discarded the changes of Review pull request 214",
         "Reported to Celia",
         "Deleted the automation Morning",
         "Updated Project memory",
@@ -892,6 +896,24 @@ async fn a_usage_limit_says_when_it_ends_and_needs_nobody(cx: &mut TestAppContex
     };
     assert!(labels.iter().any(says), "{labels:?}");
     assert!(!user.sees("The last turn failed"));
+}
+
+#[gpui_kit::test]
+async fn an_agent_that_tries_again_by_itself_says_so_and_needs_nobody(cx: &mut TestAppContext) {
+    let failed = SessionState::Idle(Some(Outcome::Failed {
+        reason: "Overloaded".into(),
+        retry_at: None,
+    }));
+    let talk = Script::since(9).after(0, user("Fix it"));
+    let mut user = looking_at(failed, talk.over(), cx).await;
+    user.turn(|session| session.try_again(Timestamp::now()));
+    assert!(user.sees("The last turn failed. It soon tries again by itself"));
+    assert!(!user.sees("Waits for you, One thing needs you"));
+    user.click("Go on");
+    let [Command::Session(SessionCommand::Say { words, .. })] = &user.asked()[..] else {
+        panic!("the user can have it go on at once");
+    };
+    assert_eq!(words.text, "Go on");
 }
 
 #[gpui_kit::test]

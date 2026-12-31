@@ -502,7 +502,7 @@ fn in_turn(session: &Session) -> bool {
 }
 
 fn is_limited(session: &Session, now: Timestamp) -> bool {
-    session.state.waits_until(now).is_some()
+    session.is_at_limit(now)
 }
 
 impl Focusable for Composer {

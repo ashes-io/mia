@@ -66,6 +66,7 @@ mod catalog;
 mod claude;
 mod cli;
 mod codex;
+mod complaint;
 mod custom;
 mod describe;
 mod opencode;

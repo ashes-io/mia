@@ -91,6 +91,7 @@ impl From<&Act> for Work {
             Act::Sent(_)
             | Act::Posted(..)
             | Act::Stopped(_)
+            | Act::Settled(..)
             | Act::Proposed(..)
             | Act::Began(_)
             | Act::Ended(_) => Self::HandingOver,

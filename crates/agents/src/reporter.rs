@@ -1,14 +1,15 @@
 use std::{
     collections::HashSet,
+    mem,
     sync::{LazyLock, Mutex, MutexGuard, PoisonError},
 };
 
 use mia_domain::{
-    AgentId, Crash, Entry, InquiryId, Live, Mode, Notice, Outcome, Passage, Response, Running,
-    Signal, Subject, ToolCall, ToolEnd, ToolKind, Update, Usage,
+    AgentId, Crash, Entry, InquiryId, Live, Mode, Notice, Outcome, Passage, Response, Retry,
+    Running, Signal, Subject, ToolCall, ToolEnd, ToolKind, Update, Usage,
 };
 
-use crate::{OpenError, Updates, catalog::ContextWindows};
+use crate::{OpenError, Updates, catalog::ContextWindows, complaint::in_words};
 
 /// Passes on what an adapter has to say, and puts it into the form that all agents share. An
 /// adapter tells what its agent said, as far as the agent said it; whatever follows from that is
@@ -27,6 +28,7 @@ use crate::{OpenError, Updates, catalog::ContextWindows};
 ///   failed is told.
 /// - What a tool printed has plain line endings, and is left out where the call was denied or its
 ///   file changes say it all.
+/// - Why a turn failed is told in words, also if the agent passes on the JSON of a service.
 /// - In a terminal, what the agent shows there itself is left out: the transcript, and the work
 ///   that goes on. Only an [`Entry::Ended`] that tells the usage is passed on.
 pub struct Reporter(Mutex<State>);
@@ -167,9 +169,12 @@ impl State {
         running.find(|running| running.call.id == id).cloned()
     }
 
-    fn tell(&mut self, update: Update) {
+    fn tell(&mut self, mut update: Update) {
         if self.signal == Some(Signal::Exited) {
             return;
+        }
+        if let Some(reason) = failure(&mut update) {
+            *reason = in_words(mem::take(reason));
         }
         match update {
             Update::Signal(signal) => self.signal(signal),
@@ -373,6 +378,19 @@ fn takes_response(subject: &Subject, response: &Response) -> bool {
             decisions.len() == answers.len()
         }
         _ => false,
+    }
+}
+
+/// Why something went wrong, if that is what an agent tells.
+fn failure(update: &mut Update) -> Option<&mut String> {
+    match update {
+        Update::Signal(Signal::Ended(Outcome::Failed { reason, .. }))
+        | Update::Entry(Entry::Ended {
+            outcome: Outcome::Failed { reason, .. },
+            ..
+        })
+        | Update::Retrying(Retry { reason, .. }) => Some(reason),
+        _ => None,
     }
 }
 

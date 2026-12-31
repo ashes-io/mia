@@ -1,4 +1,4 @@
-use jiff::{Timestamp, civil::Date};
+use jiff::{SignedDuration, Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -50,6 +50,9 @@ pub struct Session {
     /// When the usage limit ends that its agent has reached with the last turn here.
     #[serde(default)]
     pub limited_until: Option<Timestamp>,
+    /// How often in a row a turn has failed after which Mia let the agent try again.
+    #[serde(default)]
+    pub setbacks: usize,
     /// Portrait of the specialist or bot generated for this session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub portrait: Option<Portrait>,
@@ -91,6 +94,13 @@ impl Spent {
     }
 }
 
+/// How long Mia waits before an agent whose turn has failed tries again, each time in a row.
+const PAUSES: [SignedDuration; 3] = [
+    SignedDuration::from_secs(5),
+    SignedDuration::from_secs(30),
+    SignedDuration::from_mins(2),
+];
+
 impl Session {
     /// A session whose agent has not run yet.
     pub fn new(id: SessionId, role: Role, agent: AgentChoice, now: Timestamp) -> Self {
@@ -114,6 +124,7 @@ impl Session {
             page_requests: PageRequests::default(),
             wish: None,
             limited_until: None,
+            setbacks: 0,
             portrait: None,
             position: None,
             template: None,
@@ -134,8 +145,28 @@ impl Session {
                 Outcome::Failed { retry_at, .. } => *retry_at,
                 Outcome::Completed | Outcome::Interrupted => None,
             };
+            if !matches!(outcome, Outcome::Failed { retry_at: None, .. }) {
+                self.setbacks = 0;
+            }
         }
         self.enter(self.state.after(signal), now);
+    }
+
+    /// Lets the agent try again soon after a turn that failed for no reason it knows the end of.
+    /// Often it is a hiccup of the service behind it. After several in a row it is for the user.
+    pub fn try_again(&mut self, now: Timestamp) {
+        if let SessionState::Idle(Some(Outcome::Failed { retry_at, .. })) = &mut self.state
+            && retry_at.is_none()
+            && let Some(pause) = PAUSES.get(self.setbacks)
+        {
+            *retry_at = Some(now + *pause);
+            self.setbacks += 1;
+        }
+    }
+
+    /// Whether its agent has reached a usage limit whose end is known and still to come.
+    pub fn is_at_limit(&self, now: Timestamp) -> bool {
+        self.setbacks == 0 && self.state.waits_until(now).is_some()
     }
 
     /// The program is gone. What waits in the queue stays there unless it follows on something
@@ -313,8 +344,8 @@ pub enum Outcome {
     Failed {
         /// In the agent's words.
         reason: String,
-        /// When it is worth trying again, if the agent knows that. It has reached a usage limit,
-        /// for example, and nobody can do anything about it until then.
+        /// When it is worth trying again, if the agent knows that, or when Mia lets it. It has
+        /// reached a usage limit, for example, and nobody can do anything about it until then.
         #[serde(default)]
         retry_at: Option<Timestamp>,
     },
@@ -644,6 +675,32 @@ mod tests {
         assert!(!state.needs_user(at(4)));
         assert_eq!(state.waits_until(at(5)), None);
         assert!(state.needs_user(at(5)));
+    }
+
+    #[test]
+    fn an_agent_tries_again_a_few_times_after_ever_longer_pauses() {
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
+        };
+        let at = |second: i64| Timestamp::from_second(second).unwrap();
+        let mut session = Session::new(Uuid::from_u128(1).into(), Role::Direct, agent, at(0));
+        let mut fails = |second| {
+            session.hear(Signal::Ended(failed()), at(second));
+            session.try_again(at(second));
+            assert!(!session.is_at_limit(at(second)));
+            let until = session.state.waits_until(at(second));
+            (until, session.state.needs_user(at(second)))
+        };
+        assert_eq!(fails(0), (Some(at(5)), false));
+        assert_eq!(fails(10), (Some(at(40)), false));
+        assert_eq!(fails(60), (Some(at(180)), false));
+        assert_eq!(fails(200), (None, true));
+
+        session.hear(Signal::Ended(Outcome::Completed), at(300));
+        session.hear(Signal::Ended(failed()), at(400));
+        session.try_again(at(400));
+        assert_eq!(session.state.waits_until(at(400)), Some(at(405)));
     }
 
     #[test]

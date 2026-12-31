@@ -37,7 +37,7 @@ pub enum Hold {
     Starting,
     /// The user has to see to it first.
     CannotStart,
-    /// The agent has reached a limit whose end is known.
+    /// The agent has reached a limit whose end is known, or is about to try again.
     LimitReached,
 }
 

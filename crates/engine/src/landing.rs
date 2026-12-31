@@ -431,7 +431,7 @@ impl Core {
                         }
                         let branch = target.as_deref().unwrap_or("the target branch");
                         Ok((
-                            Act::Read(Party::Worker(worker_id)),
+                            Act::Settled(worker_id, Fate::Merged),
                             format!(
                                 "The changes of `{title}` are merged into `{branch}` as {commit}, \
                                  and its worktree is cleaned up."
@@ -509,7 +509,7 @@ impl Core {
         let Some(worktree) = worktree else {
             self.settle_landing(worker_id, Fate::Discarded);
             let told = Ok((
-                Act::Stopped(worker_id),
+                Act::Settled(worker_id, Fate::Discarded),
                 format!("The changes and worktree of `{title}` are discarded."),
             ));
             return self.answer_call(caller, told, answer);
@@ -546,7 +546,7 @@ impl Core {
                             core.end_program(worker_id, false);
                         }
                         Ok((
-                            Act::Stopped(worker_id),
+                            Act::Settled(worker_id, Fate::Discarded),
                             format!("The changes and worktree of `{title}` are discarded."),
                         ))
                     }

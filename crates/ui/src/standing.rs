@@ -70,7 +70,15 @@ impl Standing {
             let retry = Self::new(Sign::Waiting, words).reason(l.attempt_at(retry));
             return Some(retry.time(left));
         }
+        let go_on = SessionCommand::Say {
+            session: id,
+            words: l.go_on().into(),
+            steer: false,
+        };
         if let Some(until) = session.state.waits_until(now) {
+            if !session.is_at_limit(now) {
+                return Some(Self::new(Sign::Waiting, l.tries_again_soon()).way(l.go_on(), go_on));
+            }
             let left = l.left(until.duration_since(now));
             let words = l.limit_lasts_until(&l.soon(until, now, &TimeZone::system()), &left);
             return Some(Self::new(Sign::Waiting, words));
@@ -104,11 +112,6 @@ impl Standing {
                 Self::new(Sign::NeedsYou, words)
             }
             SessionState::Idle(Some(Outcome::Failed { .. })) => {
-                let go_on = SessionCommand::Say {
-                    session: id,
-                    words: l.go_on().into(),
-                    steer: false,
-                };
                 Self::new(Sign::Failed, l.turn_has_failed()).way(l.go_on(), go_on)
             }
             SessionState::CannotStart(obstacle) => {
