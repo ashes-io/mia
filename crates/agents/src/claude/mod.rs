@@ -157,7 +157,10 @@ fn arguments(setup: &Setup, hooks: Option<Value>) -> Vec<String> {
     }
     let mut settings = json!(selection.options);
     if let Some(project) = &setup.project {
-        // Adding the folder itself would ask about it on a terminal.
+        // This also brings the commands and skills of the project, but would ask on a terminal.
+        if hooks.is_none() {
+            add("--add-dir", project.path().to_string_lossy().into());
+        }
         let files = format!("Read(/{}/**)", in_a_rule(project.path()));
         settings["permissions"] = json!({"allow": [files]});
     }

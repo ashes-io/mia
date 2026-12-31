@@ -93,6 +93,8 @@ pub(crate) const OPENCODE: Subject = Subject {
             None => Value::Null,
         }
     },
+    command: Some(".opencode/commands/release.md"),
+    skill: (".agents/skills/release/SKILL.md", "release"),
     terminal: Some(OwnInterface {
         set_up: |_, _| {},
         accept: Key::Enter,
@@ -110,6 +112,24 @@ fn selection(model: &str, effort: &str) -> Selection {
 
 crate::every_scenario!(OPENCODE);
 crate::every_scenario_on_a_terminal!(OPENCODE);
+
+#[test]
+fn a_command_that_cannot_run_ends_the_turn() {
+    let bench = Bench::new(&OPENCODE);
+    let mut session = bench.open(bench.setup());
+    session.until(
+        |update| matches!(update, Update::Commands(all) if all.iter().any(|it| it.name == "goal")),
+    );
+
+    let id = session.say("/goal clear");
+    let updates = session.turn();
+    assert!(taken(&updates, id).is_some(), "{updates:#?}");
+    let failed = Outcome::Failed {
+        reason: "No goal is set.".into(),
+        retry_at: None,
+    };
+    assert_eq!(outcome(&updates), failed);
+}
 
 #[test]
 fn mail_that_comes_during_a_turn_is_read_in_it_and_not_as_the_users_words() {

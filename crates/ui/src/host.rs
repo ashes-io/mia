@@ -178,6 +178,17 @@ pub trait Host: 'static {
         Task::ready(Ok(()))
     }
 
+    /// The files of a project by their paths from its folder, without those that git ignores. A
+    /// worker has files of its own.
+    fn list_files(
+        &self,
+        _project: ProjectId,
+        _session: Option<SessionId>,
+        _cx: &mut App,
+    ) -> Task<Result<Vec<String>, Refused>> {
+        Task::ready(Ok(Vec::new()))
+    }
+
     /// Lists folders and executable programs on the service's machine (`~` = service home).
     fn list_folder(
         &self,

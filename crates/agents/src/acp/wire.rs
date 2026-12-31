@@ -90,6 +90,9 @@ pub enum SessionUpdate {
     ConfigOptionUpdate {
         config_options: Value,
     },
+    AvailableCommandsUpdate {
+        available_commands: Vec<AvailableCommand>,
+    },
     Notice {
         title: String,
         description: Option<String>,
@@ -100,6 +103,19 @@ pub enum SessionUpdate {
     },
     #[serde(other)]
     Other,
+}
+
+#[derive(Deserialize)]
+pub struct AvailableCommand {
+    pub name: String,
+    pub description: String,
+    pub input: Option<CommandInput>,
+}
+
+#[derive(Deserialize)]
+pub struct CommandInput {
+    #[serde(default)]
+    pub hint: String,
 }
 
 #[derive(Deserialize)]

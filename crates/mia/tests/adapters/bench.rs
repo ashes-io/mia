@@ -59,6 +59,11 @@ pub struct Subject {
     pub selections: [fn() -> Selection; 2],
     /// What a request says about the options of a selection.
     pub options: fn(&mock_api::Request) -> Value,
+    /// The file in which a project describes a command "release" for this CLI, if it has such.
+    pub command: Option<&'static str>,
+    /// The file in which a project describes a skill "release", and the name by which that is
+    /// offered.
+    pub skill: (&'static str, &'static str),
     pub terminal: Option<OwnInterface>,
 }
 

@@ -108,6 +108,8 @@ pub struct Backstage {
     pub clock_offset: Rc<Cell<jiff::SignedDuration>>,
     pub waiting: Rc<Cell<usize>>,
     pub remote_folders: Rc<RefCell<HashMap<PathBuf, Vec<FolderEntry>>>>,
+    /// The files of every project.
+    pub tree: Rc<RefCell<Vec<String>>>,
     pub expected_pairing_code: Rc<RefCell<Option<String>>>,
     pub browser: Scripted,
     /// Is there in place of the scripted one.
@@ -170,6 +172,7 @@ impl Default for Backstage {
             clock_offset: Rc::default(),
             waiting: Rc::default(),
             remote_folders: Rc::default(),
+            tree: Rc::default(),
             expected_pairing_code: Rc::default(),
             browser: Scripted::default(),
             real_browser: None,
@@ -685,6 +688,15 @@ impl Host for Backstage {
             self.switched_to.borrow_mut().push(EnvironmentTarget::Local);
         }
         Task::ready(Ok(()))
+    }
+
+    fn list_files(
+        &self,
+        _: ProjectId,
+        _: Option<SessionId>,
+        _: &mut App,
+    ) -> Task<Result<Vec<String>, Refused>> {
+        Task::ready(Ok(self.tree.borrow().clone()))
     }
 
     fn list_folder(

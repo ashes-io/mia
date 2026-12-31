@@ -289,6 +289,16 @@ impl Engine {
         self.ask_for(move |core, answer| core.list_folder(path, answer))
     }
 
+    /// The files of a project by their paths from its folder, without those that git ignores. A
+    /// worker has files of its own.
+    pub fn list_files(
+        &self,
+        project: ProjectId,
+        session: Option<SessionId>,
+    ) -> Answer<Vec<String>> {
+        self.ask_for(move |core, answer| core.list_files(project, session, answer))
+    }
+
     /// Reads the bytes of a completed browser download belonging to `session`.
     pub fn read_download(&self, session: SessionId, path: PathBuf) -> Answer<Vec<u8>> {
         let browser = self.browser.clone();

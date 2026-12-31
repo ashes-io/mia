@@ -123,6 +123,19 @@ pub struct Thread {
     pub forked_from_id: Option<String>,
 }
 
+/// A skill, which Codex reads when the user names it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Skill {
+    pub name: String,
+    /// What it is for. This is meant for the model, and long.
+    pub description: String,
+    /// The same for people.
+    pub short_description: Option<String>,
+    pub path: String,
+    pub enabled: bool,
+}
+
 #[derive(Deserialize)]
 pub struct Turn {
     pub id: String,

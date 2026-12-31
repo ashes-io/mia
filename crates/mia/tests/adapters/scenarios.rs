@@ -1,13 +1,14 @@
 //! What every agent has to do in the same way.
 
-use std::{fs, thread, time::Duration};
+use std::{fs, path::PathBuf, thread, time::Duration};
 
 use image::{Rgb, RgbImage};
 use mia_agents::{Author, OpenError, Settings};
 use mia_bridge::{Call, ToolResult};
 use mia_domain::{
     ChangeKind, Choice, Dialog, Effect, Entry, Inquiry, Line, Mode, Notice, OptionKind, Outcome,
-    Passage, PermissionMode, Response, Signal, Subject as About, ToolEnd, ToolKind, Update, Usage,
+    Passage, PermissionMode, Response, Signal, SlashCommand, Subject as About, ToolEnd, ToolKind,
+    Update, Usage,
 };
 use mock_api::{Answer, Failure, Message};
 use serde_json::json;
@@ -23,6 +24,9 @@ macro_rules! every_scenario {
             an_answer_is_streamed_and_then_recorded
             a_file_the_agent_writes_is_shown_as_a_change
             a_picture_is_seen
+            a_command_is_offered_and_run
+            a_skill_is_offered_and_run
+            a_skill_of_the_project_is_offered_to_a_bot_with_a_folder_of_its_own
             the_project_is_read_without_asking_and_changed_only_after_it
             an_allowed_tool_runs
             a_denied_tool_does_not_run
@@ -167,6 +171,52 @@ pub fn a_picture_is_seen_in(subject: &Subject, mode: Mode) {
         };
         assert!(is_seen, "{found:?} after {count} in {request:#?}");
     }
+}
+
+pub fn a_command_is_offered_and_run(subject: &Subject) {
+    if let Some(file) = subject.command {
+        is_offered_and_run(subject, "release", |bench| bench.folder.join(file));
+    }
+}
+
+pub fn a_skill_is_offered_and_run(subject: &Subject) {
+    let (file, name) = subject.skill;
+    is_offered_and_run(subject, name, |bench| bench.folder.join(file));
+}
+
+pub fn a_skill_of_the_project_is_offered_to_a_bot_with_a_folder_of_its_own(subject: &Subject) {
+    let (file, name) = subject.skill;
+    is_offered_and_run(subject, name, |bench| bench.project().path().join(file));
+}
+
+/// The model gets what this file says, or can at least open it. It also gets what the user adds.
+fn is_offered_and_run(subject: &Subject, name: &str, place: impl Fn(&Bench) -> PathBuf) {
+    let bench = Bench::new(subject);
+    bench.mock.agent.push(Answer::new().text("Released."));
+    let file = place(&bench);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let description = "name: release\ndescription: Releases a version.";
+    let task = "Write the notes for the version. $ARGUMENTS";
+    fs::write(&file, format!("---\n{description}\n---\n{task}\n")).unwrap();
+
+    let mut session = bench.try_open(Mode::Chat, bench.setup()).unwrap();
+    let is_it = |command: &SlashCommand| {
+        command.name == name && command.description.contains("Releases a version.")
+    };
+    session.until(|update| matches!(update, Update::Commands(all) if all.iter().any(is_it)));
+    let id = session.say(&format!("/{name} It is 1.2"));
+    let updates = session.turn();
+
+    assert!(taken(&updates, id).is_some(), "{updates:#?}");
+    assert_eq!(outcome(&updates), Outcome::Completed);
+    assert!(entries(&updates).contains(&text("Released.")));
+    let request = &bench.mock.agent.requests()[0];
+    let is_told = mentions(request, "Write the notes for the version.");
+    assert!(
+        is_told || mentions(request, file.to_str().unwrap()),
+        "{request:#?}"
+    );
+    assert!(mentions(request, "It is 1.2"), "{request:#?}");
 }
 
 pub fn a_file_the_agent_writes_is_shown_as_a_change(subject: &Subject) {

@@ -207,6 +207,15 @@ fn session_config(setup: &Setup, is_terminal: bool) -> io::Result<Value> {
             },
         },
     });
+    // OpenCode only looks for skills around the folder in which it works.
+    let project = setup.project.iter().flat_map(|project| {
+        let places = [".opencode/skills", ".agents/skills", ".claude/skills"];
+        places.map(|place| project.path().join(place))
+    });
+    let skills: Vec<_> = project.filter(|place| place.is_dir()).collect();
+    if !skills.is_empty() {
+        config["skills"] = json!(skills);
+    }
     if is_terminal {
         let plugin_dir = setup.private.join("mia");
         fs::create_dir_all(&plugin_dir)?;

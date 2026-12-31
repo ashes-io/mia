@@ -44,6 +44,22 @@ fn no_agent_starts_in_a_project_that_is_not_trusted() {
 }
 
 #[test]
+fn the_files_of_a_project_are_told_once_it_is_trusted() {
+    let bench = Bench::new();
+    let project = bench.repository("decoder");
+    fs::write(bench.folder.path().join("decoder/new.rs"), "").unwrap();
+    let files = bench.engine.list_files(project, None).wait().unwrap();
+    assert!(files.contains(&"new.rs".to_owned()), "{files:?}");
+
+    bench.does(ProjectCommand::Trust {
+        project,
+        trusted: false,
+    });
+    let refused = bench.engine.list_files(project, None).wait();
+    assert_eq!(refused, Err(Refused::Agent(Obstacle::NotTrusted)));
+}
+
+#[test]
 fn a_project_that_loses_its_trust_stops_its_sessions_until_it_is_trusted_again() {
     let bench = Bench::new();
     let (session, agent) = bench.session();

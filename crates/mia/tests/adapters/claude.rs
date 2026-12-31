@@ -5,8 +5,8 @@ use std::fs;
 use jiff::Timestamp;
 use mia_agents::Author;
 use mia_domain::{
-    Dialog, Effect, Entry, Line, Mode, Notice, OptionValue, Outcome, PermissionMode, Selection,
-    Signal, StepState, ToolEnd, Update,
+    Dialog, Effect, Entry, Line, Mode, Notice, OptionValue, Outcome, Passage, PermissionMode,
+    Selection, Signal, StepState, ToolEnd, Update,
 };
 use mia_terminal::{Key, KeyPress};
 use mock_api::{Answer, Failure};
@@ -46,6 +46,8 @@ pub(crate) const CLAUDE: Subject = Subject {
     tells_of_retries: true,
     selections: [|| selection("sonnet", "low"), || selection("opus", "max")],
     options: |request| request.options["output_config"]["effort"].clone(),
+    command: Some(".claude/commands/release.md"),
+    skill: (".claude/skills/release/SKILL.md", "release"),
     terminal: Some(OwnInterface {
         set_up: |home, folder| {
             let config = json!({
@@ -70,6 +72,22 @@ fn selection(model: &str, effort: &str) -> Selection {
 
 crate::every_scenario!(CLAUDE);
 crate::every_scenario_on_a_terminal!(CLAUDE);
+
+#[test]
+fn a_command_that_leaves_the_model_alone_tells_its_answer() {
+    let bench = Bench::new(&CLAUDE);
+    let mut session = bench.open(bench.setup());
+
+    let id = session.say("/context");
+    let updates = session.turn();
+    assert!(taken(&updates, id).is_some(), "{updates:#?}");
+    assert_eq!(outcome(&updates), Outcome::Completed);
+    let told = entries(&updates).into_iter().any(|entry| {
+        matches!(entry, Entry::Passage(Passage::Text(text)) if text.contains("Context Usage"))
+    });
+    assert!(told, "{updates:#?}");
+    assert!(bench.mock.agent.requests().is_empty());
+}
 
 #[test]
 fn the_steps_that_claude_code_names_are_told() {

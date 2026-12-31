@@ -7,6 +7,7 @@ mod automations;
 mod bots;
 mod browser;
 mod changes;
+mod completing;
 mod composer;
 mod conversation;
 mod environments;

@@ -11,7 +11,7 @@ use mia_domain::{
 use crate::{
     Language,
     bot::{effective_enabled_templates, template_settings_in},
-    words_field::MentionCandidate,
+    completion::MentionCandidate,
 };
 
 /// One `@` mention found in text.

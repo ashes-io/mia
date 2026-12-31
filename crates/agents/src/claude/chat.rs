@@ -11,7 +11,7 @@ use jiff::Timestamp;
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
     Approval, Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage, Picture,
-    Response, Retry, Running, Signal, Subject, Update, Usage,
+    Response, Retry, Running, Signal, SlashCommand, Subject, Update, Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -57,6 +57,33 @@ pub fn start(command: Command, leash: &Leash) -> Result<(Program, Output, Value)
     }
 }
 
+/// What has its own place in mia, or is of no use without Claude Code's own interface.
+const NOT_OFFERED: [&str; 10] = [
+    "__remote-workflow",
+    "agents",
+    "color",
+    "effort",
+    "fast",
+    "focus",
+    "heapdump",
+    "model",
+    "rename",
+    "workflow-launch-exec",
+];
+
+fn commands(greeting: Value) -> Vec<SlashCommand> {
+    let greeting = Greeting::deserialize(greeting).unwrap_or_default();
+    let offered = greeting.commands.into_iter();
+    offered
+        .filter(|command| !NOT_OFFERED.contains(&&*command.name))
+        .map(|command| SlashCommand {
+            name: command.name,
+            description: command.menu_description.unwrap_or(command.description),
+            hint: Some(command.argument_hint).filter(|hint| !hint.is_empty()),
+        })
+        .collect()
+}
+
 pub struct Chat {
     program: Arc<Program>,
     reporter: Arc<Reporter>,
@@ -74,8 +101,9 @@ impl Chat {
         leash: &Leash,
         reporter: Reporter,
     ) -> Result<Self, OpenError> {
-        let (program, output, _) = start(command, leash)?;
+        let (program, output, greeting) = start(command, leash)?;
         reporter.set_requested_model(settings.selection.model.as_deref());
+        reporter.tell(Update::Commands(commands(greeting)));
         reporter.tell(Update::Signal(Signal::Ready));
         let chat = Self {
             program: Arc::new(program),

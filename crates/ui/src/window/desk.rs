@@ -21,7 +21,7 @@ use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
     Command, Deed, DutyId, Item, ItemId, Matter, MissionId, Mode, Need, NewSession, PageId,
     Presence, ProjectId, Proposal, Refused, Session, SessionCommand, SessionId, SessionState,
-    Space, UserSettings, Words, Workbench,
+    SlashCommand, Space, UserSettings, Words, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -180,6 +180,15 @@ struct Memory {
     room_drafts: HashMap<ProjectId, Words>,
     /// The missions of proposals that the user has changed, but not begun.
     wanted: HashMap<MissionId, Wanted>,
+    offered: Vec<Offered>,
+}
+
+/// What an agent offered after a slash the last time that it ran in this project.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Offered {
+    agent: AgentId,
+    project: Option<ProjectId>,
+    commands: Vec<SlashCommand>,
 }
 
 impl Default for Memory {
@@ -207,6 +216,7 @@ impl Default for Memory {
             drafts: HashMap::new(),
             room_drafts: HashMap::new(),
             wanted: HashMap::new(),
+            offered: Vec::new(),
         }
     }
 }
@@ -227,6 +237,10 @@ impl Memory {
         self.room_drafts
             .retain(|id, _| workbench.project(*id).is_some());
         (self.wanted).retain(|id, _| workbench.proposal(*id).is_some());
+        self.offered.retain(|it| {
+            it.project
+                .is_none_or(|project| workbench.project(project).is_some())
+        });
         if let Some(Page::Profile(id)) = self.page
             && workbench.bot(id).is_none()
         {
@@ -1835,6 +1849,50 @@ impl Desk {
     pub fn learn_that_mia_goes_on(&mut self, cx: &mut Context<Self>) {
         self.memory.knows_mia_goes_on = true;
         self.changed(cx);
+    }
+
+    /// What this agent offers after a slash in this project, as far as it has ever run there.
+    pub fn commands(&self, agent: &AgentId, project: Option<ProjectId>) -> &[SlashCommand] {
+        let mut offered = self.memory.offered.iter();
+        let offered = offered.find(|it| it.agent == *agent && it.project == project);
+        offered.map_or(&[], |it| &it.commands)
+    }
+
+    /// Keeps what the agent of a session offers after a slash.
+    pub fn keep_commands(
+        &mut self,
+        session: SessionId,
+        commands: Vec<SlashCommand>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.workbench.session(session) else {
+            return;
+        };
+        let (agent, project) = (session.agent.agent.clone(), session.project);
+        let offered = &mut self.memory.offered;
+        offered.retain(|it| it.agent != agent || it.project != project);
+        offered.push(Offered {
+            agent,
+            project,
+            commands,
+        });
+        self.changed(cx);
+    }
+
+    /// The files that can be named in a project, or by a worker of it. None if they cannot be
+    /// found out, because then there is nothing that the user could do here.
+    pub fn list_files(
+        desk: &Entity<Self>,
+        project: Option<ProjectId>,
+        session: Option<SessionId>,
+        cx: &mut App,
+    ) -> Task<Vec<String>> {
+        let Some(project) = project else {
+            return Task::ready(Vec::new());
+        };
+        let host = desk.read(cx).host.clone();
+        let files = host.list_files(project, session, cx);
+        cx.spawn(async move |_| files.await.unwrap_or_default())
     }
 
     /// What the user has written in a session, but not sent.

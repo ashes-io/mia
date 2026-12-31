@@ -69,6 +69,8 @@ const fn codex(
             || selection("gpt-6-luna", "max"),
         ],
         options: |request| request.options["reasoning"]["effort"].clone(),
+        command: None,
+        skill: (".agents/skills/release/SKILL.md", "release"),
         terminal: Some(OwnInterface {
             set_up: |_, _| {},
             accept: Key::Enter,

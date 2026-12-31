@@ -49,6 +49,24 @@ pub enum Line {
     Other,
 }
 
+/// What Claude Code says about itself when it begins.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Greeting {
+    pub commands: Vec<Offered>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Offered {
+    pub name: String,
+    /// What it is for. That of a skill is meant for the model, and long.
+    pub description: String,
+    /// The same for people, if there is a difference.
+    pub menu_description: Option<String>,
+    pub argument_hint: String,
+}
+
 #[derive(Deserialize)]
 pub struct RateLimit {
     pub status: LimitStatus,

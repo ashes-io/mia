@@ -15,16 +15,18 @@ use std::{
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
     Answer, Approval, Context, Decision, Effect, Entry, InputId, Inquiry, InquiryId, Notice,
-    Outcome, Passage, Response, Retry, Running, Signal, Subject, ToolCall, ToolEnd, Update, Usage,
+    Outcome, Passage, Response, Retry, Running, Signal, SlashCommand, Subject, ToolCall, ToolEnd,
+    Update, Usage,
 };
 use mia_terminal::{Event as TermEvent, State as TermState, Status, Terminal};
+use serde::Deserialize as _;
 use serde_json::{Map, Value, json};
 
 use super::{
     Defaults, given,
     server::Client,
     tools::{self, Snapshot},
-    wire::{self, Event, FormRequest, PermissionRequest},
+    wire::{self, Event, FormRequest, Offered, PermissionRequest},
 };
 use crate::{
     Author, Connection, Input, Settings, Setup, program::Output, reporter::Reporter,
@@ -98,6 +100,7 @@ pub(crate) enum Action {
         form_id: String,
         answer: Map<String, Value>,
     },
+    ListCommands,
 }
 
 #[derive(Clone)]
@@ -158,6 +161,7 @@ struct Session {
     /// What is allowed in every conversation here.
     given: Vec<(String, String)>,
     session_allows: Vec<(String, String)>,
+    offered: Vec<Offered>,
     generation: u64,
     executing: bool,
     waiting_mail: VecDeque<Input>,
@@ -219,6 +223,7 @@ impl Conversation {
                 settings: setup.settings,
                 session_allows: given.clone(),
                 given,
+                offered: Vec::new(),
                 generation: 0,
                 executing: false,
                 waiting_mail: VecDeque::new(),
@@ -237,6 +242,7 @@ impl Conversation {
 
         let (actions_tx, actions_rx) = mpsc::channel::<Action>();
         spawn_worker(Arc::downgrade(&client), shared.clone(), actions_rx);
+        shared.dispatch(&actions_tx, vec![Action::ListCommands]);
 
         match &terminal {
             None => lock(&shared.session)
@@ -364,10 +370,27 @@ fn run_action(client: &Client, shared: &Shared, action: Action) {
                 return;
             }
             let reply = client.ask("POST", &path, Some(&body));
-            let cleanup = lock(&shared.session).note_posted(&session, input_id, generation, reply);
+            // Then it was a command, and not every one has something for the agent to do.
+            let is_run = matches!(&reply, Ok(reply) if wire::inbox_id(reply).is_none());
+            let is_idle = is_run && !client.is_running(&session);
+            let mut shown = lock(&shared.session);
+            let cleanup = match is_idle {
+                true => shown.settle(input_id, Outcome::Completed),
+                false => shown.note_posted(&session, input_id, generation, reply),
+            };
+            drop(shown);
             if let Some(cleanup) = cleanup {
                 run_action(client, shared, cleanup);
             }
+        }
+        Action::ListCommands => {
+            let list = |path| {
+                let mut answer = client.ask("GET", path, None).unwrap_or_default();
+                Vec::<Offered>::deserialize(answer["data"].take()).unwrap_or_default()
+            };
+            let mut offered = list("/api/command");
+            offered.extend(list("/api/skill"));
+            lock(&shared.session).offer(offered);
         }
         Action::DeleteInbox { session, inbox_id } => {
             let _ = client.call(
@@ -468,11 +491,25 @@ impl Session {
                 if !files.is_empty() {
                     body["files"] = Value::Array(files);
                 }
+                // OpenCode takes a slash for a part of the text.
+                let mut way = "prompt";
+                if let Some((name, rest)) = SlashCommand::read(&input.text)
+                    && let Some(offered) = self.offered.iter().find(|it| it.command() == name)
+                {
+                    match &offered.id {
+                        Some(id) => body["skills"] = json!([{"id": id}]),
+                        None => {
+                            way = "command";
+                            body["name"] = json!(name);
+                            body["text"] = json!(rest);
+                        }
+                    }
+                }
                 vec![Action::PostInput {
                     session: self.session.clone(),
                     input_id: input.id,
                     generation: self.generation,
-                    path: format!("/api/session/{}/prompt", self.session),
+                    path: format!("/api/session/{}/{way}", self.session),
                     body,
                 }]
             }
@@ -516,6 +553,31 @@ impl Session {
             .collect()
     }
 
+    fn offer(&mut self, offered: Vec<Offered>) {
+        let commands = offered.iter().map(|it| SlashCommand {
+            name: it.command().to_owned(),
+            description: it.description.clone(),
+            hint: None,
+        });
+        self.tell(Update::Commands(commands.collect()));
+        self.offered = offered;
+    }
+
+    /// Nothing more comes of this input.
+    fn settle(&mut self, input_id: InputId, outcome: Outcome) -> Option<Action> {
+        if !self.executing {
+            self.tell(Update::Signal(Signal::Working));
+            self.tell(Update::Taken(input_id));
+            self.finish_turn(outcome, None);
+            return None;
+        }
+        self.tell(Update::Taken(input_id));
+        if let Outcome::Failed { reason, .. } = outcome {
+            self.tell(Update::Entry(Entry::Notice(Notice::Remark(reason))));
+        }
+        None
+    }
+
     fn note_posted(
         &mut self,
         session: &str,
@@ -526,10 +588,9 @@ impl Session {
         let reply = match reply {
             Ok(reply) => reply,
             Err(error) => {
-                self.tell(Update::Entry(Entry::Notice(Notice::Remark(
-                    error.to_string(),
-                ))));
-                return None;
+                let reason = error.to_string();
+                let retry_at = None;
+                return self.settle(input_id, Outcome::Failed { reason, retry_at });
             }
         };
         let Some(inbox_id) = wire::inbox_id(&reply) else {
@@ -775,6 +836,7 @@ impl Session {
                     self.early_delivered.insert(inbox_id);
                 }
             }
+            Event::CommandsChanged => return vec![Action::ListCommands],
             Event::ExecutionStarted { session_id } if self.is_shown(&session_id) => {
                 self.executing = true;
                 self.turn.attempts = 0;

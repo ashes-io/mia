@@ -10,7 +10,7 @@ use std::{
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
     Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage, PermissionMode, Picture,
-    Response, Running, Signal, Subject, ToolEnd, Update, Usage,
+    Response, Running, Signal, SlashCommand, Subject, ToolEnd, Update, Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -442,6 +442,14 @@ impl Shared {
             })),
             SessionUpdate::ConfigOptionUpdate { config_options } => {
                 state.options.update(&config_options);
+            }
+            SessionUpdate::AvailableCommandsUpdate { available_commands } => {
+                let commands = available_commands.into_iter().map(|command| SlashCommand {
+                    name: command.name,
+                    description: command.description,
+                    hint: command.input.map(|input| input.hint),
+                });
+                self.tell(Update::Commands(commands.collect()));
             }
             SessionUpdate::Notice { title, description } => {
                 let words = [Some(title), description].into_iter().flatten();

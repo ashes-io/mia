@@ -171,6 +171,7 @@ struct Thread {
     id: String,
     model: String,
     defaults: Defaults,
+    skills: Vec<wire::Skill>,
 }
 
 impl Thread {
@@ -201,6 +202,7 @@ impl Thread {
             id,
             model: text(&opened["model"]),
             defaults,
+            skills: skills(server, setup),
         })
     }
 }
@@ -242,6 +244,21 @@ impl Defaults {
 fn config(server: &mut Server, folder: &Path) -> Result<wire::Config, OpenError> {
     let mut answer = server.ask("config/read", json!({"cwd": folder.to_string_lossy()}))?;
     Ok(wire::Config::deserialize(answer["config"].take()).unwrap_or_default())
+}
+
+/// What the user can name in this conversation. None are better than no conversation.
+fn skills(server: &mut Server, setup: &Setup) -> Vec<wire::Skill> {
+    // Codex only looks around the folder in which it works.
+    if let Some(project) = &setup.project {
+        let places = [".agents/skills", ".codex/skills"].map(|it| project.path().join(it));
+        let _ = server.ask("skills/extraRoots/set", json!({"extraRoots": places}));
+    }
+    let params = json!({"cwds": [setup.folder.path()]});
+    let answer = server.ask("skills/list", params);
+    let skills = answer.map(|mut answer| Vec::deserialize(answer["data"][0]["skills"].take()));
+    let mut skills: Vec<wire::Skill> = skills.ok().and_then(Result::ok).unwrap_or_default();
+    skills.retain(|skill| skill.enabled);
+    skills
 }
 
 fn models(server: &mut Server) -> Result<Vec<wire::Model>, OpenError> {

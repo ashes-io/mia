@@ -200,6 +200,12 @@ impl Client {
         }
     }
 
+    /// Whether the agent is at work in this session.
+    pub(crate) fn is_running(&self, session: &str) -> bool {
+        let active = self.ask("GET", "/api/session/active", None);
+        active.is_ok_and(|active| active["data"][session].is_object())
+    }
+
     /// Applies Mia's permissions, model selection and instructions to an OpenCode session.
     /// Returns any model-selection complaint from the server without failing the session.
     pub(crate) fn configure_session(

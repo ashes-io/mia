@@ -22,6 +22,7 @@ static EMPTY_LIVE: Live = Live {
     retrying: None,
     steps: Vec::new(),
     context: None,
+    commands: Vec::new(),
 };
 
 /// Tail signature `(item_count, last_key, last_len, has_spectator, spectating)` used to keep the
