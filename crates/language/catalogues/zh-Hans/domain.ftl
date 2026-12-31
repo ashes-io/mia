@@ -12,6 +12,7 @@ ended-without-a-report = 已结束，未提交报告
 could-not-start = 启动失败
 its-program-ended = 程序意外退出
 its-agent-is-at-its-limit = agent已达到用量上限
+its-agent-kept-failing = agent多次失败
 stopped-by-its-bot = 已由bot停止
 stopped-by-you = 已由你停止
 stopped-for-want-of-trust = 项目未受信任，已停止

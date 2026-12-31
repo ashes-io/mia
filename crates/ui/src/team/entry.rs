@@ -174,7 +174,7 @@ impl Chosen {
                     .size(pt(11.))
                     .text_color(cx.palette().faint),
             );
-        Popover::new(("entry", self.nth))
+        Popover::new("entry")
             .trigger(trigger)
             .p(pt(10.))
             .content(move |_, window, cx| self.draw(window, cx))
@@ -390,9 +390,11 @@ pub fn sign_of(why: &WhyNot) -> Sign {
     match why {
         WhyNot::Limited(_) => Sign::Waiting,
         WhyNot::BotPaused | WhyNot::Shares(_) => Sign::Stopped,
-        WhyNot::CannotStart(_) | WhyNot::NoTools | WhyNot::NoSuchModel(_) | WhyNot::BotGone => {
-            Sign::Failed
-        }
+        WhyNot::CannotStart(_)
+        | WhyNot::NoTools
+        | WhyNot::NoSuchModel(_)
+        | WhyNot::KeepsFailing
+        | WhyNot::BotGone => Sign::Failed,
     }
 }
 
@@ -427,6 +429,7 @@ impl Language {
                 let until = self.soon(*until, now, &TimeZone::system());
                 self.at_its_limit_until(&until).into()
             }
+            WhyNot::KeepsFailing => self.keeps_failing_here().into(),
             WhyNot::BotGone => self.bot_is_gone().into(),
             WhyNot::BotPaused => self.bot_is_paused().into(),
             WhyNot::Shares(_) => self.has_much_in_common().into(),

@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use gpui_kit::*;
 use jiff::Timestamp;
 use mia_domain::{
-    AgentChoice, AgentId, AgentNow, AgentSettings, Bot, BotId, ModelSpec, Profile, Selection,
-    Staff, TemplateSettings, Who,
+    AgentChoice, AgentId, AgentNow, AgentSettings, Bot, BotId, Mission, ModelSpec, Profile,
+    Selection, Staff, TemplateSettings, Who, Workbench,
 };
 
 use crate::{bot::template_settings_in, window::desk::Desk};
@@ -61,6 +61,14 @@ impl People {
                 templates,
             }
         })
+    }
+
+    /// As things stand in a mission, where an agent may keep failing somebody.
+    pub fn in_mission(mut self, mission: &Mission, workbench: &Workbench) -> Self {
+        for agent in &mut self.agents {
+            agent.keeps_failing = workbench.keeps_failing(&agent.id, mission);
+        }
+        self
     }
 
     pub fn staff(&self) -> Staff<'_> {

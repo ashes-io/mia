@@ -7,7 +7,7 @@ woken-for-this = { $bot } is woken for this and tells you in its Home
 woken-in-a-new-session = { $bot } is woken for this, each time in a new session
 
 automations = Automations
-automations-that-fail = Fail
+automations-that-fail = Failing
 planned = Planned
 paused = Paused
 no-automations-yet = No automations yet

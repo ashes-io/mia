@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use gpui_kit::{Modifiers, Role, TestAppContext, test::TestWindowExt as _};
 use mia_domain::{
-    Act, AgentChoice, AgentId, Command, Dialog, Duty, Entry, Formation, Hurdle, MissionCommand,
-    Named, Party, Selection, SessionId, SessionState, TemplateSettings, Workbench,
+    Act, AgentChoice, AgentId, Command, Dialog, Duty, Entry, Formation, Gate, Hurdle,
+    MissionCommand, Named, NoReport, Outcome, Party, Selection, SessionId, SessionState, Team,
+    TeamRow, TemplateSettings, Verdict, Who, Workbench,
 };
 use mia_ui::Language;
 use serde_json::json;
@@ -351,6 +352,122 @@ async fn a_mission_has_one_card_for_everybody_who_takes_part(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
+async fn whom_the_user_chooses_to_judge_does_even_on_the_agent_that_builds(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = swarm();
+    // Whoever comes first is passed over, and there is still another one after the second.
+    let runs = |agent: &str, selection| {
+        let agent = AgentId(agent.into());
+        Who::Agent(AgentChoice { agent, selection })
+    };
+    let of = |agent, model| sample::agent(agent, model, "high").selection;
+    let entries = [
+        runs("claude", of("claude", "opus")),
+        runs("codex", Selection::default()),
+        runs("codex", of("codex", "gpt")),
+    ];
+    workbench.missions[0].terms.team = Some(Team {
+        id: id(77),
+        name: String::new(),
+        rows: vec![TeamRow {
+            duty: Duty::Review,
+            entries: entries.map(Into::into).into(),
+            elsewhere: true,
+        }],
+    });
+    let mut user = at_the_mission(workbench.clone(), cx).await;
+    user.resize(1400., 1200.);
+    let same = "Runs on the same agent as whoever builds";
+    assert!(user.sees("On another agent than whoever builds") && !user.sees(same));
+    user.click_in("Review", "Codex");
+    user.click_in("who", "Claude Code");
+    let asked = user.asked();
+    let [Command::Mission(MissionCommand::SetTeam(_, team))] = &asked[..] else {
+        panic!("{asked:#?}");
+    };
+
+    workbench.missions[0].terms.team = Some(team.clone());
+    user.show(Ok(workbench));
+    assert!(user.sees("Good for"), "the model can be chosen next");
+    user.press("escape");
+    assert!(user.see(|window| {
+        let entries = window.within("Review").find_all_by_role(Role::Button);
+        entries[0]
+            .label()
+            .is_some_and(|it| it.starts_with("Claude Code"))
+    }));
+    assert!(user.sees(same));
+}
+
+#[gpui_kit::test]
+async fn the_team_has_everybody_who_is_to_judge_something(cx: &mut TestAppContext) {
+    let mut user = at_the_mission(swarm(), cx).await;
+    user.resize(1400., 1400.);
+    let has = |user: &mut User, duty: &str| user.names(Role::Group).contains(&duty.into());
+    assert!(has(&mut user, "Review") && !has(&mut user, "Audit"));
+
+    let mut workbench = swarm();
+    let mut parts = workbench.items.iter_mut().filter_map(|it| it.part.as_mut());
+    parts.next().unwrap().gate = Gate::new([Duty::Review, Duty::Audit]);
+    user.show(Ok(workbench));
+    assert!(has(&mut user, "Audit"));
+}
+
+#[gpui_kit::test]
+async fn an_agent_that_keeps_failing_is_passed_over(cx: &mut TestAppContext) {
+    let mut workbench = swarm();
+    let mut sessions = workbench.sessions.iter_mut();
+    let field = sessions.find(|it| it.id == id(FIELD)).unwrap();
+    field.agent.agent = AgentId("codex".into());
+    field.verdict = Some(Verdict::Missing(NoReport::KeepsFailing));
+    field.finished = Some(sample::ago(1));
+    let runs = |agent: &str| {
+        Who::Agent(AgentChoice {
+            agent: AgentId(agent.into()),
+            selection: Selection::default(),
+        })
+    };
+    workbench.missions[0].terms.team = Some(Team {
+        id: id(77),
+        name: String::new(),
+        rows: vec![TeamRow {
+            duty: Duty::Build,
+            entries: vec![runs("codex").into(), runs("claude").into()],
+            elsewhere: true,
+        }],
+    });
+    let mut user = at_the_mission(workbench, cx).await;
+    user.resize(1400., 1200.);
+    assert!(user.sees("Instead of Codex: Keeps failing in this mission"));
+}
+
+#[gpui_kit::test]
+async fn it_needs_the_user_as_soon_as_somebody_in_it_does(cx: &mut TestAppContext) {
+    let failed = |retry_at| {
+        SessionState::Idle(Some(Outcome::Failed {
+            reason: "The model does not exist".into(),
+            retry_at,
+        }))
+    };
+    for (state, stands) in [
+        (SessionState::Asking(Dialog::Approval), "Needs you"),
+        (failed(None), "Needs you"),
+        // It tries again by itself.
+        (failed(Some(sample::ago(-5))), "2 at work"),
+    ] {
+        let mut workbench = swarm();
+        let mut sessions = workbench.sessions.iter_mut();
+        let field = sessions.find(|it| it.id == id(FIELD)).unwrap();
+        field.state = state;
+        let mut user = at_the_mission(workbench, cx).await;
+        let row = format!("Coupons at the checkout, {stands}, 38 min");
+        let rows = column(&mut user);
+        assert!(rows.contains(&row), "{row}: {rows:#?}");
+    }
+}
+
+#[gpui_kit::test]
 async fn a_member_that_needs_the_user_has_a_card_and_asks_in_its_own_name(cx: &mut TestAppContext) {
     let mut workbench = swarm();
     let mut sessions = workbench.sessions.iter_mut();
@@ -544,6 +661,29 @@ async fn the_user_steers_a_mission_its_limits_and_its_members(cx: &mut TestAppCo
         "{:?}",
         user.asked()
     );
+}
+
+#[gpui_kit::test]
+async fn work_that_an_agent_fails_at_is_handed_over_where_that_is_said(cx: &mut TestAppContext) {
+    let mut workbench = swarm();
+    let mut sessions = workbench.sessions.iter_mut();
+    let field = sessions.find(|it| it.id == id(FIELD)).unwrap();
+    field.state = SessionState::Idle(Some(Outcome::Failed {
+        reason: "The model does not exist".into(),
+        retry_at: None,
+    }));
+    let mut user = at_the_mission(workbench, cx).await;
+    user.click_in("column", "Field, Failed");
+    assert!(user.sees("The last turn failed"));
+    user.click("Hand over to another agent");
+    user.choose("Claude Code");
+    let runs = AgentChoice {
+        agent: AgentId("claude".into()),
+        selection: Selection::default(),
+    };
+    let member = id(FIELD);
+    let expected = MissionCommand::Reassign { member, runs };
+    assert_eq!(user.asked(), [expected.into()]);
 }
 
 #[gpui_kit::test]
@@ -743,7 +883,7 @@ async fn board_supports_mention_completion_reply_threading_and_judgement_filteri
 async fn gate_judge_and_fault_navigation_and_member_menu_handover_and_instructions(
     cx: &mut TestAppContext,
 ) {
-    use mia_domain::{Duty, SessionInstructions, Team, TeamEntry, TeamRow, Who};
+    use mia_domain::{SessionInstructions, TeamEntry};
 
     let mut workbench = swarm();
     let opus_high = sample::agent("claude", "opus", "high");

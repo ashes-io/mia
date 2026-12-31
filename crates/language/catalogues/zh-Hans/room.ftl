@@ -7,7 +7,10 @@ how-an-orchestrator-runs = 由领队拆解分派任务，成员向其汇报
 write-in-project-room = 输入要在{ $project }完成的任务，或@指定角色…
 empty-project-room = { $project }已就绪
 empty-project-room-about = 在下方直接发话即可。Mia会按需从角色模板自动生成领队与专职成员，并在验证通过后自动合并代码。
-background-collaboration = 后台协作：已自动生成{ NUMBER($roles) }名角色 · { NUMBER($steps) }条内部沟通
+background-collaboration = { $steps ->
+    [0] 后台协作
+   *[other] 后台协作 · { NUMBER($steps) }条沟通
+}
 expand-spectator = 展开旁观
 collapse-spectator = 收起旁观
 open-mission-beside = 分屏打开任务视图

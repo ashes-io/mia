@@ -10,23 +10,24 @@
 
 | 浅色 | 深色 |
 | --- | --- |
-| ![等你处理的事项（浅色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-110741/inbox-light-zh.webp) | ![等你处理的事项（深色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-110741/inbox-dark-zh.webp) |
-| ![一个bot和它的工作（浅色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-110741/bot-light-zh.webp) | ![一个bot和它的工作（深色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-110741/bot-dark-zh.webp) |
-| ![对话形式的会话（浅色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-110741/conversation-light-zh.webp) | ![对话形式的会话（深色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-110741/conversation-dark-zh.webp) |
+| ![等你处理的事项（浅色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1231/waits-light-zh.webp) | ![等你处理的事项（深色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1231/waits-dark-zh.webp) |
+| ![团队合作完成一个目标（浅色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1231/team-light-zh.webp) | ![团队合作完成一个目标（深色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1231/team-dark-zh.webp) |
+| ![会话和它的改动（浅色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1231/session-light-zh.webp) | ![会话和它的改动（深色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1231/session-dark-zh.webp) |
 
 ## 简介
 
 你已经在使用Claude Code、Codex这样的编程agent。Mia沿用你的登录和配置来运行它们，并由**bot**负责调度。
 
-每个受信任的项目都有一个群聊式的项目空间，并可并行运行多个彼此隔离的任务会话。你在其中说明目标，按需选择协作方式（直接对话、统筹、蜂群、攻坚或工作流），Mia即会开启独立的任务会话，并根据内置的14种专业模板（或你在设置中添加的自定义模板）自动生成相应职责的bot。每个bot有名字、职位、肖像和分级共享记忆，支持同时承接多条独立会话线；它们在各自独立的git worktree中规划、实现和审查，验证通过后自动合并到本地目标分支，只有发生冲突或必须由你决定的事才会交给你。bot之间可以互发消息，也可以按时间表启动，或在GitHub上有事件时启动。
+写下要做的事，Mia会找来合适的bot：一位领队，加上工作所需的专家，来自内置的18种职责角色或你自己的模板。每个bot有名字、职位、肖像和记忆。它们在各自的git worktree中规划、实现和审查，把验证通过的改动合并到你的本地分支，只有必须由你决定的事才来问你。bot之间可以互发消息，也可以按时间表启动，或在GitHub上有事件时启动。
 
 Mia适合已经在终端里使用编程agent、希望同时使用多个、又不想逐一盯着的人。
 
 - **需要你的事优先。** 所有bot的决定、批准和失败集中在一页。
 - **多个agent并排工作。** 窗口可以任意分成多个窗格，每个窗格显示一个会话或浏览器中的一页。
-- **多模式隔离会话与多线并发bot。** 同一项目下可并行运行多条不同协作方式的任务会话，同一bot也可同时推进多条独立会话线；项目空间提供活跃线程筛选条，后台沟通过程默认折叠，可随时展开旁观。
-- **独立分层与向量化记忆系统。** 事实、规程与短期工作记忆存储在独立的本地数据库（`memory/memory.db`）中，涵盖全局、岗位、项目、bot与会话五层作用域，内置离线双语混合检索（FTS5与稠密向量融合）、防污染守卫与非阻塞自动召回。
-- **一窗多环境与界面内远程绑定。** 在起始页、侧栏环境切换器或设置中随时绑定多台远程Mia服务，并在本机与已配对的远程环境间原窗实时切换，同时不中断本地正在进行的后台工作。
+- **团队完成一个目标。** 由领队分派、在同一块看板上协作、按里程碑逐个验收，或用脚本对许多文件重复同样的步骤。成果合并前由其他成员裁定，并尽量使用与实现者不同的agent。某个agent达到用量上限或反复失败时，由团队中的下一位接手。
+- **同一项目同时推进多件事。** 每件事有自己的会话，同一个bot也可以同时承担几件。项目空间把它们放在一起，bot之间的沟通默认收起，想看时再展开。
+- **记忆留在本机。** bot关于你、项目和岗位的记录保存在Mia文件夹里的数据库中，无需联网即可按词语和语义搜索，支持中文和英文。
+- **同一窗口连接其他电脑。** 与别处运行的Mia配对后，可在它与本机之间随时切换，两边的工作都不中断。
 - **会话有两种视图。** *Chat*是Mia的对话视图，*Terminal*是agent自己的界面，原样呈现。两种模式下bot的工作方式相同。
 - **独立worktree与自动本地合并。** worker在各自的worktree中工作，验证通过的改动会自动合并到本地目标分支；仅在遇到冲突或未提交改动时询问你。被Git忽略但工作需要的文件（如`.env`），写进`.worktreeinclude`即可一并带上，写法与`.gitignore`相同。
 - **内置真实的浏览器。** agent通过工具使用它，你随时可以接管。

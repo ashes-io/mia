@@ -52,8 +52,11 @@ async fn everybody_who_is_active_has_a_card_and_those_who_need_the_user_come_fir
     assert_eq!(cards(&mut user)[0], "Fix the stream decoder");
     assert!(user.sees(&format!("All {}", active.len())));
 
+    assert!(user.sees("Begin a session"));
+
     user.click("Waits for you 2");
     assert_eq!(cards(&mut user).len(), 2);
+    assert!(!user.sees("Begin a session"));
 }
 
 #[gpui_kit::test]

@@ -354,6 +354,7 @@ impl ProposalCard {
             formation: self.terms.formation,
             team,
             own: &self.terms.duties,
+            also_judge: &[],
         };
         let this = cx.weak_entity();
         let set = move |row, _: &mut Window, cx: &mut App| {

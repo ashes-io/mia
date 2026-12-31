@@ -18,8 +18,8 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    Duty, Formation, ItemId, Mission, MissionCommand, MissionId, MissionLimits, ScriptPosition,
-    Space, Team, TeamRow, Who, Workbench, Workflow,
+    Duty, Formation, Gate, ItemId, Mission, MissionCommand, MissionId, MissionLimits,
+    ScriptPosition, Space, Team, TeamRow, Who, Workbench, Workflow,
 };
 use uuid::Uuid;
 
@@ -130,12 +130,17 @@ impl MissionPanel {
             .map(|entry| entry.who.clone())
             .chain([Who::Bot(bot.id)])
             .collect::<Vec<_>>();
-        let people = Rc::new(People::of(&self.desk, &named, cx));
+        let people = People::of(&self.desk, &named, cx).in_mission(mission, workbench);
+        let people = Rc::new(people);
+        let gates = workbench.parts_of(mission.id);
+        let gates = gates.filter_map(|item| Some(&item.part.as_ref()?.gate));
+        let judges: Vec<_> = gates.flat_map(Gate::duties).cloned().collect();
         let line_up = LineUp {
             bot: &bot,
             formation: mission.terms.formation,
             team,
             own: &mission.terms.duties,
+            also_judge: &judges,
         };
         let (desk, id) = (self.desk.clone(), mission.id);
         let current_team = team.cloned();

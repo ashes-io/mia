@@ -12,7 +12,7 @@ use crate::{
     AgentId, Automation, AutomationId, Bot, BotId, Chain, ChainId, Contents, Decision, Delivery,
     Item, ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission, MissionId,
     Outcome, PageId, PageRequest, Party, PictureId, Post, Presence, Project, ProjectId, Proposal,
-    Role, Session, SessionId, SessionState, Setback, SharedList, Space, Standstill, Wish,
+    Role, Session, SessionId, SessionState, Setback, SharedList, Space, Standstill, Verdict, Wish,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -709,6 +709,18 @@ impl Workbench {
         let sessions = sessions.filter(|session| session.agent.agent == *agent);
         let limits = sessions.filter_map(|session| session.limited_until);
         limits.filter(|until| *until > now).max()
+    }
+
+    /// Whether an agent [keeps failing](Session::keeps_failing) somebody who takes part in a
+    /// mission, and nobody there has done anything well with it since.
+    pub fn keeps_failing(&self, agent: &AgentId, mission: &Mission) -> bool {
+        let last = |which: fn(&Session) -> bool| {
+            let members = mission.members.iter();
+            let sessions = members.filter_map(|member| self.session(member.session));
+            let sessions = sessions.filter(|it| it.agent.agent == *agent && which(it));
+            sessions.filter_map(|session| session.finished).max()
+        };
+        last(Session::keeps_failing) > last(|it| it.verdict == Some(Verdict::Succeeded))
     }
 
     /// The tokens that each agent has used on a day, in an order that stays the same. Those that

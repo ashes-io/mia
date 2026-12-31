@@ -14,7 +14,7 @@ use mia_bridge::{Ask, Bridge, Call, HookInput, Request};
 use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, BrowserSettings, Command, Delivery, Limits, Live, MissionId,
-    MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, SessionId,
+    MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, Session, SessionId,
     SessionState, TemplateSettings, UserSettings, Workbench,
 };
 use mia_keyring::Keyring;
@@ -509,6 +509,7 @@ impl Core {
 
         let sessions = self.ledger.workbench().sessions.iter();
         for id in sessions.map(|session| session.id).collect::<Vec<_>>() {
+            let keeps_failing = self.known(id).is_ok_and(Session::keeps_failing);
             if self.known(id).is_ok_and(|it| it.state.has_program())
                 && let Ok(session) = self.existing(id)
             {
@@ -521,7 +522,11 @@ impl Core {
                 && worker.state == (SessionState::Stopped { interrupted: false })
                 && !self.is_awaiting_something(worker)
             {
-                self.give_up(id, NoReport::MiaEnded, "Mia ended while it did nothing.");
+                let (why, words) = match keeps_failing {
+                    true => (NoReport::KeepsFailing, "Its turns kept failing."),
+                    false => (NoReport::MiaEnded, "Mia ended while it did nothing."),
+                };
+                self.give_up(id, why, words);
             }
             // Others may have done something in the worktree since, or merged what is there.
             if let Ok(worker) = self.known(id)

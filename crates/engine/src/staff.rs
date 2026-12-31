@@ -11,8 +11,8 @@ use jiff::Timestamp;
 use mia_domain::{
     AgentChoice, AgentId, AgentNow, AgentSettings, Appointment, Bot, Cancel, Cause, Duty,
     Installation, ItemId, Kind, Manner, Member, Mission, MissionId, Mode, NoReport, Party,
-    PassedOver, PermissionMode, Portrait, Refusal, Selection, Session, SessionId, Space, Staff,
-    TeamRow, TemplateSettings, Who, WhyNot,
+    PassedOver, PermissionMode, Portrait, Refusal, Selection, Session, SessionId, Staff, TeamRow,
+    TemplateSettings, Who, WhyNot,
 };
 
 use crate::{
@@ -304,7 +304,7 @@ impl Core {
             }
         }
         self.appoint_from(
-            mission.space,
+            mission.id,
             self.judged(mission, &bot, place),
             bot,
             row,
@@ -315,7 +315,7 @@ impl Core {
 
     fn appoint_from(
         &mut self,
-        space: Space,
+        mission: MissionId,
         judged: Option<AgentChoice>,
         bot: Bot,
         row: TeamRow,
@@ -339,24 +339,26 @@ impl Core {
         });
         let choices = choices.cloned().collect();
         self.look_into(choices, cancel, move |core, agents| {
-            let agents = match agents {
-                Ok(agents) => agents,
-                Err(why) => return then(core, Err(why)),
-            };
-            let workbench = core.ledger.workbench();
-            // Whoever does not work in this project does not take part there either.
-            let bots = workbench.bots.iter().map(|bot| Bot {
-                paused: workbench.is_paused(space.of(bot.id)),
-                ..bot.clone()
+            let found = agents.and_then(|mut agents| {
+                let workbench = core.ledger.workbench();
+                let mission = workbench.mission(mission).ok_or("the mission is gone")?;
+                for agent in &mut agents {
+                    agent.keeps_failing = workbench.keeps_failing(&agent.id, mission);
+                }
+                // Whoever does not work in this project does not take part there either.
+                let bots = workbench.bots.iter().map(|bot| Bot {
+                    paused: workbench.is_paused(mission.space.of(bot.id)),
+                    ..bot.clone()
+                });
+                let staff = Staff {
+                    bots: &bots.collect::<Vec<_>>(),
+                    agents: &agents,
+                    settings: &core.setting(AgentSettings::NAME),
+                    templates: &core.setting(TemplateSettings::NAME),
+                };
+                let found = appoint(&staff, &bot, &row, judged.as_ref());
+                found.map_err(|passed_over| core.nobody(&row, &passed_over))
             });
-            let staff = Staff {
-                bots: &bots.collect::<Vec<_>>(),
-                agents: &agents,
-                settings: &core.setting(AgentSettings::NAME),
-                templates: &core.setting(TemplateSettings::NAME),
-            };
-            let found = appoint(&staff, &bot, &row, judged.as_ref());
-            let found = found.map_err(|passed_over| core.nobody(&row, &passed_over));
             then(core, found);
         });
     }
@@ -724,6 +726,7 @@ fn why_in_words(why: &WhyNot) -> String {
         WhyNot::NoTools => "does not have the tools of Mia".into(),
         WhyNot::NoSuchModel(_) => "does not offer this model".into(),
         WhyNot::Limited(_) => "has reached its usage limit".into(),
+        WhyNot::KeepsFailing => "keeps failing in this mission".into(),
         WhyNot::BotGone => "is gone".into(),
         WhyNot::BotPaused => "is paused by the user".into(),
         WhyNot::Shares(_) => "has done the work itself".into(),

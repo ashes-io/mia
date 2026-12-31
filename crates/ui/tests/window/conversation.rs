@@ -1250,6 +1250,14 @@ async fn long_instructions_of_an_automation_are_cut_until_the_user_asks_for_the_
 }
 
 #[gpui_kit::test]
+async fn a_tilde_alone_strikes_nothing_out(cx: &mut TestAppContext) {
+    let said = "From HEAD~1 to HEAD~2, ~~not~~ yet in ~/notes";
+    let talk = Script::since(9).after(0, says(said));
+    let mut user = looking_at(idle(), talk.over(), cx).await;
+    assert!(user.sees("From HEAD~1 to HEAD~2, not yet in ~/notes"));
+}
+
+#[gpui_kit::test]
 async fn a_table_in_markdown_gives_its_cells_breathing_room(cx: &mut TestAppContext) {
     let table = "| Phase | Time |\n| --- | --- |\n| Parse | 4 ms |\n| Check | 9 ms |";
     let talk = Script::since(9).after(0, says(table));

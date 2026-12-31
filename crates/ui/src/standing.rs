@@ -1,15 +1,23 @@
 //! How a session stands at this moment, in one line: what its agent is doing and for how long, or
 //! why it does nothing, with the way on if there has to be one.
 
-use gpui_kit::{component::StyledExt as _, prelude::*, *};
+use gpui_kit::{
+    component::{
+        StyledExt as _,
+        menu::{DropdownMenu as _, PopupMenuItem},
+    },
+    prelude::*,
+    *,
+};
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use mia_domain::{
-    Activity, Command, Dialog, Mode, Obstacle, Outcome, ProjectCommand, Retry, Session,
-    SessionCommand, SessionState, ToolKind,
+    Activity, AgentChoice, Command, Dialog, MissionCommand, Mode, Obstacle, Outcome,
+    ProjectCommand, Retry, Selection, Session, SessionCommand, SessionState, ToolKind,
 };
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Closeup, Language, Sign, TextSize as _, height, pt,
+    setup::successors,
     sign, small_button, spoken,
     window::{desk::Desk, words::joined},
 };
@@ -151,11 +159,11 @@ impl Standing {
 pub fn standing(
     desk: &Entity<Desk>,
     session: &Session,
-    closeup: &Closeup,
-    cx: &App,
+    closeup: &Entity<Closeup>,
+    cx: &mut App,
 ) -> Option<impl IntoElement + use<>> {
-    let standing = Standing::of(session, closeup, desk.read(cx).now(), cx.language(), cx)?;
-    let p = cx.palette();
+    let now = desk.read(cx).now();
+    let standing = Standing::of(session, closeup.read(cx), now, cx.language(), cx)?;
     let Standing {
         sign: state,
         words,
@@ -163,9 +171,33 @@ pub fn standing(
         time,
         ways,
     } = standing;
+    // What one agent fails at again and again, another one may be able to do.
+    let others = match state {
+        Sign::Failed => successors(desk, session, cx),
+        _ => Vec::new(),
+    };
+    let p = cx.palette();
     // Nobody wants to hear another name every second, so it does without the time.
     let name = joined([Some(&words), reason.as_ref()].into_iter().flatten());
     let has_ways = !ways.is_empty();
+    let hand_over = (!others.is_empty()).then(|| {
+        let (desk, member) = (desk.clone(), session.id);
+        let label = cx.language().hand_over_work();
+        small_button("hand-over", label).dropdown_menu(move |menu, _, _| {
+            others.iter().fold(menu, |menu, profile| {
+                let (desk, agent) = (desk.clone(), profile.id.clone());
+                let item = PopupMenuItem::new(profile.name.clone());
+                menu.item(item.on_click(move |_, _, cx| {
+                    let runs = AgentChoice {
+                        agent: agent.clone(),
+                        selection: Selection::default(),
+                    };
+                    let reassign = MissionCommand::Reassign { member, runs };
+                    desk.update(cx, |desk, cx| desk.send(reassign, cx));
+                }))
+            })
+        })
+    });
     let ways = ways.into_iter().map(|(label, command)| {
         let desk = desk.clone();
         small_button(label, label)
@@ -194,7 +226,8 @@ pub fn standing(
         .gap_y(pt(4.))
         .child(words)
         .when(has_ways, |line| {
-            line.child(div().h_flex().gap(pt(10.)).children(ways))
+            let ways = div().h_flex().gap(pt(10.)).children(ways);
+            line.child(ways.children(hand_over))
         });
     let reason = reason.map(|reason| div().pl(pt(22.)).text_color(p.faint).child(reason));
     Some(

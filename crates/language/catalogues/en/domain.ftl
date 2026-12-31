@@ -13,6 +13,7 @@ ended-without-a-report = Ended without a report
 could-not-start = Could not start
 its-program-ended = Its program ended
 its-agent-is-at-its-limit = Its agent is at its usage limit
+its-agent-kept-failing = Its agent kept failing
 stopped-by-its-bot = Stopped by its bot
 stopped-by-you = Stopped by you
 stopped-for-want-of-trust = Stopped, because the project is not trusted

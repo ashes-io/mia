@@ -10,23 +10,24 @@ English · [简体中文](README.zh-CN.md)
 
 | Light | Dark |
 | --- | --- |
-| ![Waits for you, light theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-110741/inbox-light-en.webp) | ![Waits for you, dark theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-110741/inbox-dark-en.webp) |
-| ![A bot with its work, light theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-110741/bot-light-en.webp) | ![A bot with its work, dark theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-110741/bot-dark-en.webp) |
-| ![A session as a conversation, light theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-110741/conversation-light-en.webp) | ![A session as a conversation, dark theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-110741/conversation-dark-en.webp) |
+| ![What waits for you, light theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1231/waits-light-en.webp) | ![What waits for you, dark theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1231/waits-dark-en.webp) |
+| ![A team at work on one goal, light theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1231/team-light-en.webp) | ![A team at work on one goal, dark theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1231/team-dark-en.webp) |
+| ![A session and its changes, light theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1231/session-light-en.webp) | ![A session and its changes, dark theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1231/session-dark-en.webp) |
 
 ## What it is
 
 You have coding agents such as Claude Code or Codex. Mia runs them, with your sign-in and your configuration, and puts **bots** in charge of them.
 
-Each trusted project has its own group-chat **room** and can run multiple isolated **sessions** in parallel. Write a goal and pick a work mode—direct, orchestrator, swarm, teamwork or workflow—and Mia opens a dedicated task session and spawns specialist bots automatically from eighteen built-in role templates, or from custom templates you add in the settings. Each bot has a name, a position, a portrait, and tiered shared memory; it can work across multiple concurrent sessions, plans, builds and judges work in git worktrees of its own, merges verified changes into your target branch locally, and asks you only what you alone can decide. Bots also write to each other, and wake up on a schedule or when something happens on GitHub.
+Write down what is to be done, and Mia finds the bots for it: a lead and the specialists that the work takes, from eighteen built-in roles or from templates of your own. Each bot has a name, a position, a portrait and a memory. Bots plan, build and judge in git worktrees of their own, merge what is verified into your branch, and ask you only what you alone can decide. They also write to each other, and wake up on a schedule or when something happens on GitHub.
 
 Mia is for people who already work with a coding agent in a terminal and want more than one of them at a time, without watching each.
 
 - **What needs you comes first.** Decisions, approvals and failures from all bots are on one page.
 - **Several agents side by side.** Divide the window into panes as you like. Each shows one session or a page of the browser.
-- **Isolated multi-mode sessions & multi-line bots.** Run parallel task sessions per project in any work mode (direct, orchestrator, swarm, teamwork or workflow), open multiple concurrent lines on the same bot, and filter active threads in the project room while background chatter stays folded until you want to spectate.
-- **Dedicated tiered & vectorized memory.** Facts, procedures and working notes live in an isolated local memory database (`memory/memory.db`) across Global, Role, Project, Bot and Session scopes, with offline bilingual hybrid search (FTS5 + dense vectors), anti-poisoning guards, and non-blocking per-turn recall.
-- **Multiple environments in one window.** Pair remote Mia services right inside the GUI—at Start, in the side-column switcher, or in Settings—and switch live between this computer and saved remotes without interrupting busy local work.
+- **A team for one goal.** A lead hands out the parts, everybody works on one board, milestones are judged one by one, or a script runs the same steps over many files. Others judge the work before it is joined, if possible on another agent than the one that built it. If an agent reaches its limit or keeps failing, the next in the team goes on.
+- **Several tasks at once in a project.** Each has a session of its own, also with the same bot. The room of the project shows them together, and what the bots say to each other stays folded until you want to watch.
+- **Memory that stays with you.** What bots note about you, a project or a role is kept in a database in Mia's folder and searched there, without a network, by words and by meaning, in English and Chinese.
+- **Other computers in the same window.** Pair a Mia that runs elsewhere, and switch between it and this computer while the work on both goes on.
 - **Two ways to see a session.** *Chat* is Mia's own view of the conversation. *Terminal* is the agent's own interface, unchanged. Bots work the same in both.
 - **Worktrees and automatic local merges.** Workers build in git worktrees of their own. Verified changes are merged into your target branch automatically; Mia asks you only when a conflict or uncommitted change stands in the way. Files that git ignores and the work needs, such as `.env`, come along if `.worktreeinclude` names them, with patterns as in `.gitignore`.
 - **A real browser in the window**, which agents can use through tools and you can take over.

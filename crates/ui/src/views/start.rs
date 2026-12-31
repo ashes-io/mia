@@ -610,9 +610,15 @@ impl Start {
                             .child(div().w(pt(160.)).child(projects.w_full()))
                             .child(mode)
                             .children(permission)
-                            .child(div().flex_1())
-                            .children(agent)
-                            .child(begin),
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .flex_auto()
+                                    .justify_end()
+                                    .gap(pt(6.))
+                                    .children(agent)
+                                    .child(begin),
+                            ),
                     ),
             )
             .children(hurdle)

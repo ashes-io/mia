@@ -19,6 +19,7 @@ use crate::{
     bots::is_same_name,
     core::{Core, Receipt, new_id},
     instructions::Membership,
+    judging::place_to_judge,
     messages::held,
     proposals::describe_brief,
     staff::{Found, Handoff, JobSender, Preference},
@@ -326,23 +327,41 @@ impl Core {
         });
     }
 
-    /// The agent of a member has reached its usage limit in the middle of the job. If somebody else
-    /// in the team can work, they go on with it. Otherwise the member waits.
-    pub fn hand_on(&mut self, worker: SessionId) {
+    /// The agent of a member does not get on with the job: it has reached its usage limit, or keeps
+    /// failing. If somebody else in the team can work, they do it. Otherwise the member waits.
+    pub fn hand_on(&mut self, member: SessionId) {
         let place = move |core: &Self| {
-            let session = core.known(worker).ok()?;
-            session.state.waits_until(core.now())?;
-            let mission = core.ledger.workbench().mission_of(worker)?;
-            let place = core.place_of(worker, NoReport::AtLimit).ok()?;
-            (session.has_open_job() && mission.is_at_work()).then_some(place)
+            let session = core.known(member).ok()?;
+            let why = session.gives_way(core.now())?;
+            let mission = core.ledger.workbench().mission_of(member)?;
+            let place = match core.item_before(member) {
+                Some(item) => place_to_judge(mission, item, &mission.member(member)?.duty),
+                None => core.place_of(member, why).ok()?,
+            };
+            (session.has_open_job() && mission.is_at_work()).then_some((place, why))
         };
-        let Some(here) = place(self) else {
+        let Some((here, _)) = place(self) else {
             return;
         };
         self.select_for(&here, Preference::First, move |core, found| {
-            let found = found.ok().filter(|found| found.waits_until.is_none());
-            if let Some((place, found)) = place(core).zip(found) {
-                core.go_on_with_job(place, found);
+            let Some(((place, why), found)) = place(core).zip(found.ok()) else {
+                return;
+            };
+            let workbench = core.ledger.workbench();
+            let mission = workbench.mission(place.mission);
+            let fails = mission.is_some_and(|it| workbench.keeps_failing(&found.runs.agent, it));
+            if fails || found.waits_until.is_some() {
+                return;
+            }
+            match place.after {
+                Some(_) => _ = core.go_on_with_job(place, found),
+                None => {
+                    // The user is only asked when nobody is left who could judge.
+                    if let Some(gate) = place.item.and_then(|item| core.gate(item)) {
+                        gate.ask_again();
+                    }
+                    core.excuse_judge(member, why);
+                }
             }
         });
     }
@@ -352,7 +371,8 @@ impl Core {
         if self.item_before(worker).is_some() {
             return self.reassign_judge(worker, runs);
         }
-        let place = self.place_of(worker, NoReport::StoppedByUser);
+        let why = self.known(worker)?.gives_way(self.now());
+        let place = self.place_of(worker, why.unwrap_or(NoReport::StoppedByUser));
         let place = place.map_err(|_| Refused::AtWork)?;
         self.mode(&runs.agent, None)?;
         let (tx, rx) = std::sync::mpsc::channel();

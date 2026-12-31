@@ -25,6 +25,19 @@ enum Step {
     Ask(Duty),
 }
 
+/// Where a mission needs somebody who judges the work on an item.
+pub fn place_to_judge(mission: &Mission, item: &Item, duty: &Duty) -> Place {
+    Place {
+        mission: mission.id,
+        duty: duty.clone(),
+        name: duty.name(&mission.terms.duties).to_owned(),
+        item: Some(item.id),
+        after: None,
+        template: None,
+        task_hint: format!("{} {}", item.title, item.done_means),
+    }
+}
+
 impl Core {
     /// Whether others say if the work on an item is good. Once its mission is over, nobody does.
     pub fn is_judged(&self, item: &Item) -> bool {
@@ -219,33 +232,23 @@ impl Core {
                 Err(_) => self.lack_judge(item),
             },
             NextJudge::Fresh => {
-                let id = mission.id;
-                let name = duty.name(&mission.terms.duties).to_owned();
-                let hint = format!("{} {}", known.title, known.done_means);
-                let slot = SlotKey::Judge(id, duty.clone());
-                let place = Place {
-                    mission: id,
-                    duty: duty.clone(),
-                    name: name.clone(),
-                    item: Some(item),
-                    after: None,
-                    template: None,
-                    task_hint: hint.clone(),
-                };
-                self.appoint_judge_slot(slot, worker, &place, move |core, reservation, found| {
+                let place = place_to_judge(mission, known, &duty);
+                let slot = SlotKey::Judge(mission.id, duty.clone());
+                let here = place.clone();
+                self.appoint_judge_slot(slot, worker, &here, move |core, reservation, found| {
                     let Some(tree) = core.work_of(item, worker) else {
                         return;
                     };
                     let drafted = found.and_then(|found| {
                         core.draft_member(
                             crate::staff::MemberSpec {
-                                mission: id,
-                                name: &name,
+                                mission: place.mission,
+                                name: &place.name,
                                 duty: duty.clone(),
                                 item: None,
                                 takes_over: None,
                                 template: None,
-                                task_hint: &hint,
+                                task_hint: &place.task_hint,
                             },
                             found,
                         )
@@ -771,7 +774,9 @@ impl Core {
             .map(|message| message.id)
             .collect();
         self.advance(&unread, Delivery::Canceled);
-        self.close_job(judge, Verdict::Missing(NoReport::StoppedByUser));
+        let why = self.known(judge)?.gives_way(self.now());
+        let why = why.unwrap_or(NoReport::StoppedByUser);
+        self.close_job(judge, Verdict::Missing(why));
         self.end_program(judge, false);
         if let Ok(old) = self.existing(judge) {
             old.worktree = None;

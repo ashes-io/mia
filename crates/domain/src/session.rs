@@ -2,7 +2,7 @@ use jiff::{SignedDuration, Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentChoice, AutomationId, BotId, Cause, Crash, ItemId, Landing, LandingState, Mode,
+    AgentChoice, AutomationId, BotId, Cause, Crash, ItemId, Landing, LandingState, Mode, NoReport,
     PageRequests, Party, PermissionMode, Portrait, ProjectId, Queue, SessionId, Space, Usage,
     Verdict, WishedMission, Worktree,
 };
@@ -174,6 +174,21 @@ impl Session {
     /// Whether its agent has reached a usage limit whose end is known and still to come.
     pub fn is_at_limit(&self, now: Timestamp) -> bool {
         self.setbacks == 0 && self.state.waits_until(now).is_some()
+    }
+
+    /// Why its agent does not get on with the work here any more, if somebody else had better.
+    pub fn gives_way(&self, now: Timestamp) -> Option<NoReport> {
+        let keeps_failing = self.keeps_failing().then_some(NoReport::KeepsFailing);
+        keeps_failing.or_else(|| self.is_at_limit(now).then_some(NoReport::AtLimit))
+    }
+
+    /// Whether its turns went on failing until mia [did not let it try again](Self::try_again).
+    pub fn keeps_failing(&self) -> bool {
+        let has_given_up = matches!(
+            self.state,
+            SessionState::Idle(Some(Outcome::Failed { retry_at: None, .. }))
+        );
+        has_given_up || self.verdict == Some(Verdict::Missing(NoReport::KeepsFailing))
     }
 
     /// The program is gone. What waits in the queue stays there unless it follows on something

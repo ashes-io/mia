@@ -1,6 +1,6 @@
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::Timestamp;
-use mia_domain::{Ending, ItemState, Leads, Mission, MissionState, Workbench};
+use mia_domain::{Ending, ItemState, Leads, Mission, MissionState, SessionState, Workbench};
 
 use super::Everybody;
 use crate::{ActivePalette as _, Language, Sign, pt, window::words::joined};
@@ -31,7 +31,14 @@ impl MissionStands {
     }
 
     fn at_work(mission: &Mission, workbench: &Workbench, l: Language) -> Self {
-        let (sign, words) = match Everybody::of(mission, workbench).running().count() {
+        let everybody = Everybody::of(mission, workbench);
+        // Whoever tries again by itself needs nobody.
+        let is_stuck = |state: &SessionState| state.needs_user(Timestamp::MIN);
+        let (sign, words) = match everybody.running().count() {
+            // Of all that goes on, this matters most to the user.
+            _ if everybody.present().any(|one| is_stuck(&one.session.state)) => {
+                (Sign::NeedsYou, l.needs_you_now().into())
+            }
             0 => (Sign::Waiting, l.nobody_works_now().into()),
             count => (Sign::AtWork, l.so_many_work(count)),
         };

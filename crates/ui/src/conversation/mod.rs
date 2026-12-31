@@ -369,9 +369,9 @@ impl Conversation {
     }
 
     /// Right above the field: what the agent is doing, or why it does nothing.
-    fn standing(&self, cx: &App) -> Option<impl IntoElement + use<>> {
-        let session = self.state(cx)?;
-        let standing = standing(&self.desk, session, self.closeup.read(cx), cx)?;
+    fn standing(&self, cx: &mut App) -> Option<impl IntoElement + use<>> {
+        let session = self.state(cx)?.clone();
+        let standing = standing(&self.desk, &session, &self.closeup, cx)?;
         Some(div().px(pt(6.)).pb(pt(7.)).child(standing))
     }
 

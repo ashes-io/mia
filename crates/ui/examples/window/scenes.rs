@@ -516,6 +516,18 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "mission-failing",
+        state: failing_members,
+        memory: mission_open,
+        acts: &[],
+    },
+    Scene {
+        name: "member-failing",
+        state: failing_members,
+        memory: || opened(sample::FIELD),
+        acts: &[],
+    },
+    Scene {
         name: "mission-landing-same-agent",
         state: |l| {
             landed_mission_scene(
@@ -2459,6 +2471,26 @@ fn landed_mission_scene(
 
 /// Two landed missions side by side in Waits for you: one where everything passed, and one with a
 /// same-agent judgement and a part put off.
+/// An agent has made way for others because it kept failing, and nobody goes on for another one.
+fn failing_members(l: Language) -> State {
+    let mut workbench = sample::mission(l, Formation::Swarm);
+    for session in &mut workbench.sessions {
+        if session.id == id(sample::JUDGE) {
+            session.agent = sample::agent("codex", "gpt", "high");
+            session.state = SessionState::Stopped { interrupted: false };
+            session.verdict = Some(Verdict::Missing(NoReport::KeepsFailing));
+            session.finished = Some(sample::ago(2));
+        }
+        if session.id == id(sample::FIELD) {
+            session.state = SessionState::Idle(Some(Outcome::Failed {
+                reason: "503 Service Unavailable".into(),
+                retry_at: None,
+            }));
+        }
+    }
+    at_work_together(workbench, l)
+}
+
 fn landed_missions_inbox(l: Language) -> State {
     let mut state = landed_mission_scene(
         l,
