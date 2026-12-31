@@ -153,6 +153,13 @@ impl Git {
         })
     }
 
+    /// A path that git finds from a folder of the user's, by the name of the option for it.
+    pub(crate) fn locate(&self, folder: &Path, option: &str) -> Result<PathBuf, Error> {
+        let call = self.call(Place::Folder(folder), "rev-parse");
+        let path = call.args(["--path-format=absolute", option]).output()?;
+        Ok(path_from(line(&path)))
+    }
+
     fn check_version(&self, folder: &Path) -> Result<(), Error> {
         let output = self.call(Place::Folder(folder), "version").output()?;
         let output = String::from_utf8_lossy(&output);

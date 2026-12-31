@@ -84,12 +84,8 @@ impl Git {
     /// [`changes`](Self::changes).
     pub fn uncommitted(&self, project: &TrustedFolder) -> Result<(Look, Option<String>), Error> {
         let repository = self.repository(project.path())?;
-        let ask = |what: &str| {
-            let call = self.call(Place::Folder(project.path()), "rev-parse");
-            let path = call.args(["--path-format=absolute", what]).output()?;
-            Ok::<_, Error>(path_from(line(&path)))
-        };
-        let (folder, private) = (ask("--show-toplevel")?, ask("--git-dir")?);
+        let folder = self.locate(project.path(), "--show-toplevel")?;
+        let private = self.locate(project.path(), "--git-dir")?;
         let place = Place::Folder(&folder);
         let mut status = self.status(place)?;
         let large = status.leave_large(&folder, LARGE, ROOM);
