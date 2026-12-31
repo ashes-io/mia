@@ -1,6 +1,9 @@
 //! What wakes the bots, set up by the user.
 
+use std::collections::HashMap;
+
 use gpui_kit::{MouseButton, Role, TestAppContext, test::TestQueryExt as _};
+use jiff::Timestamp;
 use mia_domain::*;
 use mia_ui::Language;
 
@@ -320,6 +323,59 @@ async fn the_history_leads_to_the_sessions(cx: &mut TestAppContext) {
         kept["panes"]["root"],
         sample::panes(&[&[100 + ROWAN]])["root"]
     );
+}
+
+#[gpui_kit::test]
+async fn the_history_shows_what_was_said_as_it_is_meant(cx: &mut TestAppContext) {
+    let mut user = at_the_page(cx).await;
+    let said = "All **105** tests pass, says `cargo test`.\n\nNone is slow.";
+    let run = Run {
+        said: Some(said.into()),
+        result: RunResult::Ended {
+            session: id(100 + ROWAN),
+            outcome: Outcome::Completed,
+        },
+        ..Run::new(id(MORNING), Timestamp::now())
+    };
+    (user.backstage.runs).replace(HashMap::from([(id(MORNING), vec![run])]));
+    click_on(&mut user, "Morning look");
+    assert!(user.sees("All 105 tests pass, says cargo test."));
+    user.click("Show more");
+    assert!(user.sees("All 105 tests pass, says cargo test.\nNone is slow."));
+}
+
+#[gpui_kit::test]
+async fn an_automation_that_asks_the_user_says_so_and_leads_there(cx: &mut TestAppContext) {
+    let l = Language::EN;
+    let (mut automations, _) = automations(l);
+    let mut workbench = sample::workbench(l);
+    let home = workbench.sessions.iter_mut();
+    let mut home = home.filter(|it| it.id == id(100 + ROWAN));
+    let home = home.next().expect("Rowan has a home session");
+    home.state = SessionState::Asking(Dialog::Approval);
+    let asks = Run {
+        result: RunResult::Started(home.id),
+        ..Run::new(id(MORNING), Timestamp::now())
+    };
+    let morning = automations.iter_mut().find(|it| it.id == id(MORNING));
+    morning.expect("it is there").run = Some(asks.clone());
+    workbench.automations = automations;
+    let mut user = User::of(workbench, cx).await;
+    (user.backstage.runs).replace(HashMap::from([(id(MORNING), vec![asks])]));
+    user.resize(1400., 2400.);
+    user.click("Automations");
+    // It comes before all others, so it is the one that is shown.
+    let waits = "Morning look, Waits for your approval";
+    let names = user.names(Role::Button);
+    let at = |begin: &str| names.iter().position(|name| name.starts_with(begin));
+    assert!(at(waits).is_some() && at(waits) < at("Watch the release branch"));
+    assert!(!user.sees("At work now") && !user.sees("at work"));
+    let first = user.see(|window| window.find_all_by_label("Open the session")[0].clone());
+    user.click_at(MouseButton::Left, first.bounds().center());
+    user.pause();
+    let kept = user.kept("window").expect("the window remembers its panes");
+    let shown = sample::panes(&[&[100 + ROWAN]]);
+    assert_eq!(kept["panes"]["root"], shown["root"]);
 }
 
 #[gpui_kit::test]

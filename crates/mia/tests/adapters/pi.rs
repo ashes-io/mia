@@ -264,7 +264,7 @@ fn what_is_allowed_for_the_session_is_that_command_alone() {
     let About::Tool { approvals, .. } = &inquiry.subject else {
         panic!("{inquiry:#?}");
     };
-    assert_eq!(approvals[1].scope.as_deref(), Some("bash(touch one)"));
+    assert_eq!(approvals[1].scope.as_deref(), Some("touch one"));
     respond(&session, &inquiry, Effect::AllowForSession);
     let (_, inquiry) = session.asks();
     respond(&session, &inquiry, Effect::Deny);

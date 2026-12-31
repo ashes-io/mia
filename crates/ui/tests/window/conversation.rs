@@ -863,6 +863,20 @@ async fn an_automation_says_what_it_wakes_the_bot_for(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn an_automation_named_after_its_task_does_not_say_it_twice(cx: &mut TestAppContext) {
+    let task = "Look at the new reviews.";
+    let woken = Entry::Woken {
+        automation: task.into(),
+        instructions: task.into(),
+        events: Vec::new(),
+    };
+    let talk = Script::since(9).after(0, woken);
+    let mut user = looking_at(idle(), talk.over(), cx).await;
+    assert!(user.sees("An automation wakes the bot"));
+    assert!(user.sees(task));
+}
+
+#[gpui_kit::test]
 async fn another_attempt_is_counted_down(cx: &mut TestAppContext) {
     let live = Live {
         retrying: Some(sample::retry()),

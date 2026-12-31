@@ -4,7 +4,7 @@ use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Act, Detail, Entry, EventKind, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Response,
-    Subject, Verdict, Words,
+    Subject, Verdict, Words, title_of,
 };
 
 use super::{
@@ -280,6 +280,11 @@ impl Conversation {
         let events: Vec<_> = events.collect();
         let id = ("woken", place.unsigned_abs());
         let how = l.wakes_the_bot();
+        // One without a name of its own is called after what it says below.
+        let automation = match title_of(instructions) == Some(automation.clone()) {
+            true => l.an_automation().to_owned(),
+            false => automation,
+        };
         let picture = pictured(Icon::Automations, cx);
         let words = format!("{automation} {how}");
         let head = said_by(automation, how, at, self.desk.read(cx).now(), cx);
@@ -385,7 +390,8 @@ pub fn speaker<Id: Into<ElementId>>(
         .flex()
         .gap(pt(9.))
         .py(pt(6.))
-        .child(picture);
+        // At the top, however much is said.
+        .child(div().flex_none().child(picture));
     let said = div().relative().v_flex().flex_1().min_w_0().gap(pt(4.));
     let head = head.h_flex().min_h(SPEAKS).gap(pt(8.)).list();
     Speaker {

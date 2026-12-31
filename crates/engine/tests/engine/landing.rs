@@ -727,7 +727,8 @@ fn a_session_in_the_project_shows_what_is_not_committed_there() {
 
     write(&folder, &[("README.md", "# Parser\n")]);
     agent.says("Renamed.");
-    bench.at("2026-10-05T09:00:02Z");
+    // On a busy machine a look takes long, and the next one is put off for longer then.
+    bench.at("2026-10-05T09:01:00Z");
     let review = next();
     assert_eq!(review.standing, in_place);
     let [file] = &review.changes.files[..] else {

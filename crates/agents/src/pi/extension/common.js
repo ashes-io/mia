@@ -38,11 +38,12 @@ export default function (pi, user) {
 		const isEdit = tool === "edit" || tool === "write";
 		if (isEdit && permission === "acceptEdits" && isInProject(input.path, ctx.cwd)) return;
 		const subject = input[SUBJECT[tool]];
-		const scope = subject === undefined ? tool : `${tool}(${subject})`;
-		if (allowed.has(scope)) return;
+		const scope = subject ?? tool;
+		const call = `${tool} ${scope}`;
+		if (allowed.has(call)) return;
 
 		const answer = await user.approve({ id, tool, input, subject, scope, signal: ctx.signal }, ctx);
-		if (answer === "allow_for_session") allowed.add(scope);
+		if (answer === "allow_for_session") allowed.add(call);
 		if (answer === "allow" || answer === "allow_for_session") return;
 		const reason = answer === "deny" ? "The user denied this." : "The user could not be asked, so this was not done.";
 		return { block: true, reason };

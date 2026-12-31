@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use mia_agents::Author;
 use mia_domain::{
     Dialog, Effect, Entry, Line, Mode, Notice, OptionValue, Outcome, Passage, PermissionMode,
-    Selection, Signal, StepState, ToolEnd, Update,
+    Selection, Signal, StepState, Subject as About, ToolEnd, Update,
 };
 use mia_terminal::{Key, KeyPress};
 use mock_api::{Answer, Failure};
@@ -211,6 +211,12 @@ fn what_the_user_allows_stays_out_of_their_settings() {
     let mut session = bench.open(bench.setup());
     session.say("Make it");
     let (_, inquiry) = session.asks();
+    let About::Tool { approvals, .. } = &inquiry.subject else {
+        panic!("{inquiry:#?}");
+    };
+    // That it is about a command is said by the question. To make a file is an edit too.
+    let covers = Some("touch made.txt\nEdit");
+    assert_eq!(approvals[1].scope.as_deref(), covers);
     respond(&session, &inquiry, Effect::AllowForSession);
     session.turn();
     session.close();
@@ -220,6 +226,33 @@ fn what_the_user_allows_stays_out_of_their_settings() {
             assert!(!folder.join(".claude").join(file).exists(), "{file}");
         }
     }
+}
+
+#[test]
+fn a_file_that_is_written_anew_is_asked_about_by_what_differs() {
+    let bench = Bench::new(&CLAUDE);
+    let file = bench.folder.join("numbers.txt");
+    fs::write(&file, "one\ntwo\nthree\n").unwrap();
+    // It writes only over what it has read.
+    let read = json!({"file_path": file});
+    let write = json!({"file_path": file, "content": "one\n2\nthree\n"});
+    bench.mock.agent.push(Answer::new().call("Read", read));
+    bench.mock.agent.push(Answer::new().call("Write", write));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Write it anew");
+    let (_, inquiry) = session.asks();
+    let About::Tool { call, .. } = &inquiry.subject else {
+        panic!("{inquiry:#?}");
+    };
+    let same = |text: &str| Line::Same(text.into());
+    let lines = [
+        same("one"),
+        Line::Removed("two".into()),
+        Line::Added("2".into()),
+        same("three"),
+    ];
+    assert_eq!(call.changes[0].hunks[0].lines, lines);
 }
 
 #[test]
