@@ -8,8 +8,8 @@ use std::{
 use jiff::Timestamp;
 
 use crate::{
-    BotId, Chain, ChainId, Delivery, Kind, Message, MessageId, Party, Portrait, Space, Word,
-    Workbench,
+    BotId, Chain, ChainId, Delivery, Kind, Message, MessageId, Party, Portrait, Session, Space,
+    Word, Workbench,
 };
 
 /// A chain as one conversation.
@@ -82,6 +82,19 @@ impl Workbench {
         }
         open.reverse();
         open
+    }
+
+    /// Whether anybody works on what was said in a chain, has not read all of it yet, or waits for
+    /// an answer.
+    pub fn goes_on(&self, chain: ChainId) -> bool {
+        let mut messages = self.messages.iter().filter(|it| it.chain == chain);
+        let is_read =
+            |it: &Message| matches!(it.delivery, Delivery::Delivered | Delivery::Canceled);
+        let works = |it: &Session| it.state.is_running() || it.has_open_job();
+        let caused = |it: &Session| it.cause.is_some_and(|cause| cause.chain == chain);
+        messages.any(|it| !is_read(it))
+            || self.open_questions().iter().any(|it| it.chain == chain)
+            || self.sessions.iter().any(|it| caused(it) && works(it))
     }
 
     /// Whether an answer still matters to somebody: a bot in a space that exists, a non-archived
@@ -304,6 +317,32 @@ mod tests {
         let mut stopped = known;
         stopped.chains.edit(|it| it.id == id(1)).unwrap().stop();
         assert_eq!(open(&stopped), [2]);
+    }
+
+    #[test]
+    fn a_chain_goes_on_until_all_is_read_answered_and_done() {
+        let job = message(1, 1, ada(), worker(), Kind::Job);
+        let report = Kind::Report(Verdict::Succeeded);
+        let report = message(2, 1, worker(), ada(), report);
+        let mut over = workbench(vec![job, report]);
+        over.sessions[0].cause = Some(Chain::new(id(1)).cause());
+        over.sessions[0].verdict = Some(Verdict::Succeeded);
+        assert!(!over.goes_on(id(1)));
+
+        let mut at_work = over.clone();
+        at_work.sessions[0].verdict = None;
+        assert!(at_work.goes_on(id(1)) && !at_work.goes_on(id(2)));
+
+        let mut unread = over.clone();
+        let mut note = message(3, 1, ada(), grace(), Kind::Note);
+        note.delivery = Delivery::Waiting;
+        unread.messages.push(note);
+        assert!(unread.goes_on(id(1)));
+
+        let mut asked = over;
+        let question = message(3, 1, ada(), grace(), Kind::Question);
+        asked.messages.push(question);
+        assert!(asked.goes_on(id(1)));
     }
 
     #[test]

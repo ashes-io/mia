@@ -747,7 +747,8 @@ fn hint<'a>(mut lines: impl Iterator<Item = &'a str>) -> String {
     lines
         .find_map(|line| Some(line.trim_matches(marks)).filter(|line| !line.is_empty()))
         .unwrap_or_default()
-        .to_owned()
+        .replace("**", "")
+        .replace('`', "")
 }
 
 impl Language {
@@ -890,6 +891,8 @@ mod tests {
         let thought = "\n**Checking the decoder**\n\nIt drops *bytes*.\n\n---\n";
         assert_eq!(hint(thought.lines()), "Checking the decoder");
         assert_eq!(hint(thought.lines().rev()), "It drops *bytes*.");
+        let named = "It is **not** in `src/cart.py`.";
+        assert_eq!(hint(named.lines()), "It is not in src/cart.py.");
         assert_eq!(hint("".lines()), "");
     }
 

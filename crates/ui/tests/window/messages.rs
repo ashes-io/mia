@@ -96,8 +96,11 @@ async fn the_user_says_something_to_whoever_still_listens(cx: &mut TestAppContex
     });
     assert_eq!(listeners, ["Iris", "Celia", "Docs"]);
 
+    let send = |user: &mut User| user.find("Send").disabled() != Some(true);
+    assert!(!send(&mut user), "there is nothing to send");
     user.click("Tell Iris something…");
     user.type_in("Wait until Thursday");
+    assert!(send(&mut user));
     user.press("enter");
     user.click_in("receivers", "Celia");
     user.click("Tell Celia something…");
@@ -188,6 +191,22 @@ async fn a_conversation_is_stopped_once_the_user_knows_what_that_means(cx: &mut 
     open(&mut user, "Tidy up");
     assert!(user.sees("You have stopped this. It goes on when you say something."));
     assert!(user.sees("Taken back"));
+    assert!(!user.names(Role::Button).contains(&"Stop all of it…".into()));
+}
+
+#[gpui_kit::test]
+async fn there_is_nothing_to_stop_in_a_conversation_that_is_over(cx: &mut TestAppContext) {
+    let mut over = exchanges(Language::EN);
+    over.messages = Default::default();
+    for session in &mut over.sessions {
+        session.cause = None;
+    }
+    let chain = over.chains.edit(|it| it.id == id(RELEASE)).unwrap();
+    assert!(!chain.words.is_empty() && !chain.is_stopped());
+    let mut user = User::of(over, cx).await;
+    user.resize(1400., 2000.);
+    user.click("Messages");
+    assert!(user.sees("You to Iris: Get 0.9 ready to go out. The decoder fix has to be in it."));
     assert!(!user.names(Role::Button).contains(&"Stop all of it…".into()));
 }
 

@@ -12,6 +12,7 @@ step-failed = Failed
 show-all = Show all
 show-less = Show less
 message-is-lost = A message that Mia no longer has
+an-automation = An automation
 wakes-the-bot = wakes the bot
 hands-out-a-job = hands out a job
 asks = asks

@@ -8,15 +8,17 @@ use gpui_kit::{
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Automation, AutomationCommand, AutomationId, Outcome, Planner, Presence, Run, RunIn, RunResult,
-    Wake, Workbench,
+    SessionState, Wake, Workbench,
 };
 
 use self::editor::Editor;
 use super::{has_room_for_both, head, side_by_side};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Banner, Icon, Row, Sign, Stands, Surfaces as _,
-    TextSize as _, Tones, button, empty_state, form_name, height, icon_button, main_button,
-    problem_note, pt, section_label, sign, small_button, small_heading, spoken,
+    TextSize as _, Tones, button,
+    conversation::{Prose, ProseBook},
+    empty_state, form_name, height, icon_button, main_button, problem_note, pt, section_label,
+    sign, small_button, small_heading, spoken,
     window::{
         PageHeader,
         desk::{Desk, Page, Subject},
@@ -31,6 +33,9 @@ mod words;
 
 /// How many runs the history shows.
 const RUNS: u32 = 50;
+
+/// In characters. So much of what came of a run is shown before the user asks for the rest.
+const LINE: usize = 120;
 
 /// The rules that wake bots, and what came of them.
 pub fn open(desk: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
@@ -73,24 +78,19 @@ impl Automations {
             (state.workbench().clone(), state.now())
         };
         let zone = TimeZone::system();
-        let mut groups: [Vec<&Automation>; 3] = Default::default();
-        for automation in &workbench.automations {
-            let group = match automation {
-                it if it.complaint().is_some() => 0,
-                it if it.paused => 2,
-                _ => 1,
-            };
-            groups[group].push(automation);
-        }
-        // Whatever waits for something to happen comes after what has a time.
-        groups[1].sort_by_key(|it| {
-            let next = it.next_run(&zone);
-            (next.is_none(), next)
+        let mut all: Vec<_> = workbench.automations.iter().collect();
+        all.sort_by_cached_key(|it| place(it, &workbench, now, &zone));
+        let groups = all.chunk_by(|a, b| {
+            let [a, b] = [a, b].map(|it| Group::of(it, &workbench, now));
+            a == b
         });
-        let names = [l.automations_that_fail(), l.planned(), l.paused()];
-        let groups = groups.into_iter().zip(names);
-        let groups = groups.filter(|(automations, _)| !automations.is_empty());
-        let groups = groups.map(|(automations, name)| {
+        let groups = groups.map(|automations| {
+            let name = match Group::of(automations[0], &workbench, now) {
+                Group::NeedsYou => l.waits_for_you(),
+                Group::Fails => l.automations_that_fail(),
+                Group::Planned => l.planned(),
+                Group::Paused => l.paused(),
+            };
             let rows = automations.iter().map(|automation| {
                 let is_shown = shown == Some(Subject::Automation(automation.id));
                 row(automation, &workbench, now, &zone, &self.desk, cx).selected(is_shown)
@@ -169,10 +169,7 @@ impl Render for Automations {
         let first = || {
             // Whichever comes at the top of the list.
             let known = workbench.automations.iter();
-            let first = known.min_by_key(|it| {
-                let next = it.next_run(&zone);
-                (it.complaint().is_none(), it.paused, next.is_none(), next)
-            });
+            let first = known.min_by_key(|it| place(it, &workbench, state.now(), &zone));
             first.map(|it| Subject::Automation(it.id))
         };
         let shown = subject.or_else(|| has_room.then(first).flatten());
@@ -211,6 +208,46 @@ impl Render for Automations {
     }
 }
 
+/// What an automation stands among in the list, whatever matters most to the user first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Group {
+    NeedsYou,
+    Fails,
+    Planned,
+    Paused,
+}
+
+impl Group {
+    fn of(automation: &Automation, workbench: &Workbench, now: Timestamp) -> Self {
+        let run = automation.run.as_ref();
+        match automation {
+            _ if run.is_some_and(|run| asks(run, workbench, now).is_some()) => Self::NeedsYou,
+            it if it.complaint().is_some() => Self::Fails,
+            it if it.paused => Self::Paused,
+            _ => Self::Planned,
+        }
+    }
+}
+
+/// Where an automation comes in the list. Whatever waits for something to happen comes after what
+/// has a time.
+fn place(
+    automation: &Automation,
+    workbench: &Workbench,
+    now: Timestamp,
+    zone: &TimeZone,
+) -> (Group, bool, Option<Timestamp>) {
+    let next = automation.next_run(zone);
+    (Group::of(automation, workbench, now), next.is_none(), next)
+}
+
+/// How the session stands in which this run goes on, if it cannot go on without the user.
+fn asks<'a>(run: &Run, workbench: &'a Workbench, now: Timestamp) -> Option<&'a SessionState> {
+    let session = run.session().filter(|_| !run.is_over())?;
+    let state = &workbench.session(session)?.state;
+    (Presence::of(state, now) == Presence::NeedsYou).then_some(state)
+}
+
 /// An automation in a list: whom it wakes for what, and when the next time.
 pub fn row(
     automation: &Automation,
@@ -221,18 +258,21 @@ pub fn row(
     cx: &App,
 ) -> Row {
     let l = cx.language();
-    let complaint = automation.complaint();
-    let detail = match complaint {
-        Some(setback) => l.failure(&setback.failure),
-        None => l.wake(&automation.plan.wake, now, zone),
-    };
-    let presence = match (complaint, automation.is_running()) {
-        (Some(_), _) => Presence::Failed,
-        (None, true) => Presence::Working,
-        (None, false) => Presence::Idle,
+    let run = automation.run.as_ref();
+    let asks = run.and_then(|run| asks(run, workbench, now));
+    let (presence, detail) = match (asks, automation.complaint()) {
+        (Some(state), _) => (Presence::NeedsYou, l.doing(state, now)),
+        (None, Some(setback)) => (Presence::Failed, l.failure(&setback.failure)),
+        (None, None) => {
+            let presence = match automation.is_running() {
+                true => Presence::Working,
+                false => Presence::Idle,
+            };
+            (presence, l.wake(&automation.plan.wake, now, zone))
+        }
     };
     let next = match automation.is_running() {
-        true => Some(l.runs_now().into()),
+        true => asks.is_none().then(|| l.runs_now().into()),
         false => automation.next_run(zone).map(|at| l.soon(at, now, zone)),
     };
     let (id, desk) = (automation.id, desk.clone());
@@ -259,6 +299,8 @@ struct Detail {
     editor: Entity<Editor>,
     runs: Vec<Run>,
     unfolded: HashSet<Timestamp>,
+    /// What the bot has said last in each run.
+    texts: ProseBook<Timestamp>,
     /// The latest run when `runs` were asked for.
     latest: Option<Run>,
     looking: Option<Task<()>>,
@@ -284,6 +326,7 @@ impl Detail {
             editor,
             runs: Vec::new(),
             unfolded: HashSet::new(),
+            texts: ProseBook::default(),
             latest: None,
             looking: None,
         };
@@ -379,12 +422,15 @@ impl Detail {
         };
         let (id, paused, is_running) = (automation.id, automation.paused, automation.is_running());
         let runs: Vec<_> = automation.next_runs(&zone).take(3).collect();
-        let stands = match automation.plan.wake {
-            _ if is_running => Some(l.at_work_now()),
-            _ if paused => Some(l.runs_only_by_hand()),
-            Wake::On(_) => Some(l.waits_for_the_next_event()),
-            Wake::At { .. } if runs.is_empty() => Some(l.its_time_is_over()),
-            Wake::At { .. } => None,
+        let run = automation.run.as_ref();
+        let asks = run.and_then(|run| asks(run, workbench, now));
+        let stands = match (asks, &automation.plan.wake) {
+            (Some(state), _) => Some(l.doing(state, now)),
+            _ if is_running => Some(l.at_work_now().into()),
+            _ if paused => Some(l.runs_only_by_hand().into()),
+            (_, Wake::On(_)) => Some(l.waits_for_the_next_event().into()),
+            (_, Wake::At { .. }) if runs.is_empty() => Some(l.its_time_is_over().into()),
+            (_, Wake::At { .. }) => None,
         };
         let trouble = automation.complaint().map(|setback| {
             div()
@@ -403,11 +449,24 @@ impl Detail {
                 desk.update(cx, |desk, cx| desk.send(command.clone(), cx));
             }
         };
-        let run = button("run-now", l.run_it_now())
-            .icon(Icon::Play.regular())
-            .tooltip(l.run_now_skips_precheck())
-            .accessibility_label(l.run_it_now())
-            .on_click(send(AutomationCommand::RunNow(id)));
+        // As long as it runs, what can be done is to look on, or to answer.
+        let run = match run.filter(|_| is_running) {
+            Some(run) => run.session().map(|session| {
+                let desk = self.desk.clone();
+                let open = match asks {
+                    Some(_) => main_button("open-session", l.open_the_session()),
+                    None => button("open-session", l.open_the_session()),
+                };
+                open.on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.open(session, cx)))
+            }),
+            None => Some(
+                button("run-now", l.run_it_now())
+                    .icon(Icon::Play.regular())
+                    .tooltip(l.run_now_skips_precheck())
+                    .accessibility_label(l.run_it_now())
+                    .on_click(send(AutomationCommand::RunNow(id))),
+            ),
+        };
         let (icon, words) = match paused {
             true => (Icon::Play, l.let_it_go_on()),
             false => (Icon::Pause, l.pause()),
@@ -427,7 +486,7 @@ impl Detail {
                 move |this, _, window, cx| this.delete(id, &title, window, cx)
             }));
         let project = workbench.project_name(automation.space.project);
-        let about = [Some(whose), project, planned, stands.map(Into::into)];
+        let about = [Some(whose), project, planned, stands];
         let about = joined(about.into_iter().flatten());
         let banner = bot.map(|bot| {
             let soft = Tones::of(bot.portrait.tones(), p).soft_on_banner();
@@ -471,7 +530,7 @@ impl Detail {
                     .flex_wrap()
                     .gap(pt(6.))
                     .child(small_heading(title).flex_1().min_w(pt(160.)))
-                    .children((!is_running).then_some(run))
+                    .children(run)
                     .child(pause)
                     .child(delete),
             )
@@ -508,7 +567,7 @@ impl Detail {
             .child(self.editor.clone())
     }
 
-    fn history(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    fn history(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let l = cx.language();
         let p = cx.palette();
         if self.runs.is_empty() {
@@ -519,6 +578,7 @@ impl Detail {
             (state.workbench().clone(), state.now())
         };
         let zone = TimeZone::system();
+        self.texts.begin_frame();
         let runs = self.runs.iter().enumerate().map(|(nth, run)| {
             let session = run.session().filter(|id| workbench.session(*id).is_some());
             let by_hand = run.by_hand.then(|| l.started_by_you().to_owned());
@@ -526,30 +586,36 @@ impl Detail {
                 let what = l.event(event.kind);
                 joined([&format!("#{} {}", event.number, event.title), what])
             });
-            let result = l.result(&run.result);
-            let (stands, said) = (Sign::from(&run.result), run.said.clone());
-            // That it went well is said by the sign.
-            let (words, said) = match (stands, said) {
-                (Sign::Done, Some(said)) => (said, None),
-                (_, said) => (result.clone(), said),
+            let (stands, result) = match asks(run, &workbench, now) {
+                Some(state) => (Sign::NeedsYou, l.doing(state, now)),
+                None => (Sign::from(&run.result), l.result(&run.result)),
             };
-            let is_long = words.contains('\n')
-                || words.chars().count() > 120
-                || said
-                    .as_ref()
-                    .is_some_and(|it| it.contains('\n') || it.chars().count() > 120);
             let is_unfolded = self.unfolded.contains(&run.at);
-            let words_view = match is_unfolded {
-                true => spoken(words).list().into_any_element(),
-                false => spoken(words).list().truncate().into_any_element(),
-            };
-            let said = said.map(|said| match is_unfolded {
-                true => spoken(said).list().text_color(p.soft).into_any_element(),
-                false => spoken(said)
-                    .list()
-                    .text_color(p.soft)
-                    .truncate()
-                    .into_any_element(),
+            let is_long = [Some(&result), run.said.as_ref()]
+                .into_iter()
+                .flatten()
+                .any(|text| first_line(text).len() < text.len());
+            // That it went well is said by the sign.
+            let words = (stands != Sign::Done || run.said.is_none()).then(|| {
+                let words = spoken(result.clone()).list();
+                match is_unfolded {
+                    true => words,
+                    false => words.truncate(),
+                }
+            });
+            let said = run.said.as_ref().map(|said| {
+                let shown = match is_unfolded {
+                    true => said,
+                    false => first_line(said),
+                };
+                let said = Prose::still(shown, Vec::new());
+                let parsed = |_: &mut Self, _, cx: &mut Context<Self>| cx.notify();
+                let said = self.texts.draw(run.at, said, parsed, |_, _, _, _| {}, cx);
+                let said = div().list().child(said);
+                match words {
+                    Some(_) => said.text_color(p.soft),
+                    None => said,
+                }
             });
             let unfold = is_long.then(|| {
                 let at = run.at;
@@ -617,7 +683,7 @@ impl Detail {
                                 .min_w_0()
                                 .pt(pt(4.))
                                 .gap(pt(2.))
-                                .child(words_view)
+                                .children(words)
                                 .children(said)
                                 .children(unfold.map(|btn| div().flex().pt(pt(2.)).child(btn)))
                                 .children(about),
@@ -626,6 +692,7 @@ impl Detail {
                         .children(open),
                 )
         });
+        let runs: Vec<_> = runs.collect();
         Some(
             div()
                 .v_flex()
@@ -674,6 +741,13 @@ impl Render for Detail {
             .overflow_y_scroll()
             .child(page)
     }
+}
+
+/// As much of a text as the history shows at first.
+fn first_line(text: &str) -> &str {
+    let line = text.lines().next().unwrap_or_default();
+    let end = line.char_indices().nth(LINE).map(|(at, _)| at);
+    &line[..end.unwrap_or(line.len())]
 }
 
 fn editor(

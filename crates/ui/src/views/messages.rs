@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use gpui_kit::{
     base::{self, ScrollBounce, SelectableText},
     component::{
-        StyledExt as _, Theme, WindowExt as _, dialog::DialogButtonProps, scroll::Scrollbar,
+        Disableable as _, StyledExt as _, Theme, WindowExt as _, dialog::DialogButtonProps,
+        scroll::Scrollbar,
     },
     prelude::*,
     *,
@@ -390,6 +391,8 @@ impl Talk {
             None => {
                 let tell = cx.new(|cx| Tell::new(self.chain, to, &self.desk, window, cx));
                 let words = tell.read(cx).words().clone();
+                // Whether there is something to send is seen at the button.
+                cx.observe(&words, |_, _, cx| cx.notify()).detach();
                 let (desk, chain) = (self.desk.clone(), self.chain);
                 words.update(cx, |words, _| {
                     words.set_mentions(move |cx| {
@@ -450,14 +453,13 @@ impl Talk {
         let workbench = self.desk.read(cx).workbench().clone();
         let conversations = workbench.conversations();
         let shown = conversations.iter().find(|it| it.chain.id == self.chain);
-        let is_stopped = shown.is_some_and(|it| it.chain.is_stopped());
         let desk = self.desk.clone();
         let back = (!has_list).then(|| {
             let name = l.all_conversations();
             icon_button("back", Icon::Back.regular(), name)
                 .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.leave_chain(cx)))
         });
-        let stop = (!is_stopped).then(|| {
+        let stop = workbench.goes_on(self.chain).then(|| {
             button("stop", l.stop_all_of_it())
                 .icon(Icon::Stop.regular())
                 .on_click(cx.listener(|talk, _, window, cx| talk.stop(window, cx)))
@@ -767,7 +769,8 @@ impl Talk {
                 words.update(cx, |words, cx| words.add(Thing::files(files), window, cx));
             }
         };
-        let send = main_icon_button("send", Icon::Send.filled(), l.send());
+        let is_empty = words.read(cx).is_empty(cx);
+        let send = main_icon_button("send", Icon::Send.filled(), l.send()).disabled(is_empty);
         let send = circle(send).on_click(move |_, _, cx| {
             words.update(cx, |words, cx| words.go(false, cx));
         });

@@ -537,15 +537,19 @@ fn approvals(request: &PermissionRequest) -> Vec<Approval> {
         .flatten()
         .filter_map(|rule| {
             let tool = rule["toolName"].as_str()?;
-            let content = rule["ruleContent"].as_str();
-            Some(content.map_or_else(|| tool.into(), |content| format!("{tool}({content})")))
+            Some(match rule["ruleContent"].as_str() {
+                None => tool.into(),
+                // Of which tool it is, is said by the question.
+                Some(content) if tool == request.tool_name => content.into(),
+                Some(content) => format!("{tool}({content})"),
+            })
         })
         // The rule by which Claude Code allows every change of a file.
         .chain(rules.iter().any(lets_edit_freely).then(|| "Edit".into()))
         .collect();
     let mut approvals = vec![approval(ALLOW, Effect::AllowOnce, None)];
     if !names.is_empty() && !request.suppress_always_allow_rule {
-        let scope = Some(names.join(", "));
+        let scope = Some(names.join("\n"));
         approvals.push(approval(ALLOW_FOR_SESSION, Effect::AllowForSession, scope));
     }
     approvals.push(approval(DENY, Effect::Deny, None));

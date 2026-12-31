@@ -1,6 +1,6 @@
 //! Claude Code's tools in the words that all agents share.
 
-use std::path::Path;
+use std::{fs, path::Path};
 
 use mia_domain::{ChangeKind, Decision, FileChange, Hunk, ToolCall, ToolEnd, ToolKind};
 use serde::Deserialize;
@@ -48,10 +48,20 @@ fn plan(name: &str, input: &Value) -> Option<FileChange> {
     let text = |field: &str| input[field].as_str();
     let path = text("file_path")?;
     let (kind, hunks) = match name {
-        "Write" if Path::new(path).exists() => {
-            (ChangeKind::Edited, vec![all_new(text("content")?)])
+        "Write" => {
+            let content = text("content")?;
+            let kind = match Path::new(path).exists() {
+                true => ChangeKind::Edited,
+                false => ChangeKind::Created,
+            };
+            let before = fs::read_to_string(path).unwrap_or_default();
+            // It may have been written already.
+            let hunks = match before == content {
+                true => vec![all_new(content)],
+                false => Hunk::between(&before, content),
+            };
+            (kind, hunks)
         }
-        "Write" => (ChangeKind::Created, vec![all_new(text("content")?)]),
         "Edit" => {
             let mut hunks = Hunk::between(text("old_string")?, text("new_string")?);
             // These lines are counted from the start of the excerpt, not of the file.

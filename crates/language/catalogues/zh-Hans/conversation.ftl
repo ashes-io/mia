@@ -12,6 +12,7 @@ step-failed = 失败
 show-all = 显示全部
 show-less = 收起
 message-is-lost = 消息已不存在
+an-automation = 自动化
 wakes-the-bot = 唤醒了bot
 hands-out-a-job = 分派工作
 asks = 提问

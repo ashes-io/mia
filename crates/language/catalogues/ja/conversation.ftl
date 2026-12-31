@@ -11,6 +11,7 @@ step-failed = 失敗
 show-all = すべて表示
 show-less = 折りたたむ
 message-is-lost = Miaに残っていないメッセージ
+an-automation = 自動化
 wakes-the-bot = ボットを起こす
 hands-out-a-job = 作業を任せる
 asks = 質問
