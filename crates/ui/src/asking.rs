@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use gpui_kit::{base::SelectableText, prelude::*, *};
 use mia_domain::{
     Answer, Approval, Command, Decision, Effect, Inquiry, InquiryId, ItemCommand, ItemId,
-    ItemState, Response, SessionCommand, SessionId, Subject, ToolCall, ToolKind, Words,
+    ItemState, MissionCommand, Response, SessionCommand, SessionId, Subject, ToolCall, ToolKind,
+    Words,
 };
 
 use crate::{
@@ -14,6 +15,7 @@ use crate::{
     album::in_text,
     controls::diff,
     pt,
+    setup::{permission_choice, permission_of_members},
     window::{
         desk::{Desk, Shown},
         entries,
@@ -103,7 +105,7 @@ pub fn card(
             reason,
             approvals,
         } => {
-            let answers = approvals.iter().map(|it| l.approval(it)).collect();
+            let answers = approvals.iter().map(|it| l.approval(it, call)).collect();
             let ids: Vec<_> = approvals.iter().map(|it| it.id.clone()).collect();
             let (desk, inquiry_id) = (desk.clone(), inquiry.id.clone());
             let on_answer = move |nth: usize, _: &mut Window, cx: &mut App| {
@@ -152,6 +154,51 @@ pub fn card(
         Shown::InList => card,
         Shown::InPlace => card.wide(),
     }
+}
+
+/// What whoever asks may do without asking, for the user to change where the question stands: for
+/// all members of a mission at once, or else for this session.
+pub fn permission(
+    desk: &Entity<Desk>,
+    session: SessionId,
+    inquiry: &Inquiry,
+    cx: &App,
+) -> Option<AnyElement> {
+    if !matches!(inquiry.subject, Subject::Tool { .. }) {
+        return None;
+    }
+    let state = desk.read(cx);
+    let workbench = state.workbench();
+    let session = workbench.session(session)?;
+    let desk = desk.clone();
+    if let Some(mission) = workbench.mission_of(session.id) {
+        let (id, terms) = (mission.id, &mission.terms);
+        let chosen = workbench.permission_of_members(terms, mission.space, mission.session);
+        let set = move |permission, cx: &mut App| {
+            let command = MissionCommand::SetPermission(id, permission);
+            desk.update(cx, |desk, cx| desk.send(command, cx));
+        };
+        return Some(permission_of_members(chosen, set, cx));
+    }
+    let agents = state.agents().read(cx);
+    let known = agents.profile(&session.agent.agent)?;
+    let offered = known.capabilities(session.mode)?.permissions.clone();
+    let (id, selection) = (session.id, session.agent.selection.clone());
+    let set = move |permission, cx: &mut App| {
+        let command = SessionCommand::Change {
+            session: id,
+            selection: selection.clone(),
+            permission,
+        };
+        desk.update(cx, |desk, cx| desk.send(command, cx));
+    };
+    Some(permission_choice(
+        session.permission,
+        offered,
+        None,
+        set,
+        cx,
+    ))
 }
 
 impl Desk {
@@ -486,7 +533,7 @@ impl Language {
         .into()
     }
 
-    fn approval(self, approval: &Approval) -> Answer {
+    fn approval(self, approval: &Approval, call: &ToolCall) -> Answer {
         let text = match approval.effect {
             Effect::AllowOnce => self.allow_once(),
             Effect::AllowForSession => self.allow_in_this_session(),
@@ -494,7 +541,8 @@ impl Language {
         };
         Answer {
             text: text.into(),
-            detail: approval.scope.clone(),
+            // The command stands above the answers already.
+            detail: approval.scope.clone().filter(|it| *it != call.title),
             recommended: approval.effect == Effect::AllowOnce,
         }
     }

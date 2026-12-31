@@ -4,9 +4,9 @@ use std::{collections::HashMap, mem};
 
 use jiff::Timestamp;
 use mia_domain::{
-    AgentId, AgentSettings, ChainId, InputId, Limits, MailStep, MessageId, MissionId, Mode,
-    NewSession, NoReport, Nudge, Obstacle, Outcome, PermissionMode, Refused, Role, Run, Session,
-    SessionCommand, SessionId, SessionState, Signal, Words,
+    AgentId, AgentSettings, Approval, ChainId, Effect, InputId, Limits, MailStep, MessageId,
+    MissionId, Mode, NewSession, NoReport, Nudge, Obstacle, Outcome, PermissionMode, Refused,
+    Response, Role, Run, Session, SessionCommand, SessionId, SessionState, Signal, Subject, Words,
 };
 
 use crate::{
@@ -110,6 +110,7 @@ impl Core {
                 let before = mem::replace(&mut changed.permission, permission);
                 self.apply_settings(session);
                 if before != permission {
+                    self.allow_what_is_asked(session);
                     self.pass_on_permission(session);
                 }
                 Ok(())
@@ -425,6 +426,34 @@ impl Core {
         let settings: AgentSettings = self.setting(AgentSettings::NAME);
         let mode = profile.mode(wanted, settings.mode(agent));
         mode.ok_or(Obstacle::NoSuchMode)
+    }
+
+    /// Whoever may do everything has nothing left to ask, also of what it has asked before.
+    pub fn allow_what_is_asked(&mut self, session: SessionId) {
+        let known = self.ledger.workbench().session(session);
+        if known.is_none_or(|it| it.permission != PermissionMode::FullAccess) {
+            return;
+        }
+        let Some(connection) = self.connection(session) else {
+            return;
+        };
+        let live = self.lives.get(&session);
+        let asked = live.into_iter().flat_map(|live| &live.inquiries);
+        let answers: Vec<_> = asked
+            .filter_map(|inquiry| match &inquiry.subject {
+                Subject::Tool { approvals, .. } => {
+                    let allows = |it: &&Approval| it.effect == Effect::AllowOnce;
+                    let once = approvals.iter().find(allows)?;
+                    Some((inquiry.id.clone(), Response::Approval(once.id.clone())))
+                }
+                Subject::Decisions(_) | Subject::Elsewhere { .. } => None,
+            })
+            .collect();
+        self.after_saving(move || {
+            for (inquiry, response) in answers {
+                connection.answer(&inquiry, response);
+            }
+        });
     }
 
     pub fn check_permission(

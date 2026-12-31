@@ -397,6 +397,7 @@ impl Core {
             agent: found.runs,
             ..self.new_worker(mission.space, mission.session, project, name, item)?
         };
+        session.permission = mission.terms.permission.unwrap_or(session.permission);
         let agent = &session.agent.agent;
         if self
             .check_permission(agent, session.mode, session.permission)

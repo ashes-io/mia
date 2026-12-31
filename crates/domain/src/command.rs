@@ -267,6 +267,8 @@ pub enum MissionCommand {
     SetTeam(MissionId, Team),
     /// Changes how far a mission goes before it asks the user.
     SetLimits(MissionId, MissionLimits),
+    /// Lets its members do so much without asking, those who are at work as well as those to come.
+    SetPermission(MissionId, PermissionMode),
     /// Gives the work of a member to another agent. A fresh member goes on with it, in the same
     /// worktree. The model and options alone can be changed in the member's session.
     Reassign {

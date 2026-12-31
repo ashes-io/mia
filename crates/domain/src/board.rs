@@ -424,6 +424,7 @@ mod tests {
                 brief: None,
                 script: None,
                 args: Default::default(),
+                permission: None,
             };
             let worktree = Worktree {
                 repository: "/work/decoder/.git".into(),

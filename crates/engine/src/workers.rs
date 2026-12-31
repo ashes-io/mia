@@ -55,7 +55,7 @@ impl Core {
             worker.template = Some(tpl.id);
         }
         if let Some(sender) = self.ledger.workbench().session(sender) {
-            let wanted = permission_of_worker(sender.permission, worker.permission);
+            let wanted = PermissionMode::of_worker(sender.permission, worker.permission);
             if self
                 .check_permission(&worker.agent.agent, worker.mode, wanted)
                 .is_ok()
@@ -98,7 +98,7 @@ impl Core {
             .and_then(|id| workbench.session(id))
             .or_else(|| workbench.home(space));
         let host = host.map_or(bot.permission, |home| home.permission);
-        let mut permission = permission_of_worker(host, bot.permission);
+        let mut permission = PermissionMode::of_worker(host, bot.permission);
         if self
             .check_permission(&bot.agent.agent, mode, permission)
             .is_err()
@@ -124,28 +124,45 @@ impl Core {
         Ok(worker)
     }
 
-    /// What a session may do from now on goes for the workers too that are at a job for it.
+    /// What a session may do from now on goes for the workers too that are at a job for it, unless
+    /// the user has said what those of their mission may do.
     pub fn pass_on_permission(&mut self, host: SessionId) {
         let workbench = self.ledger.workbench();
         let Some(permission) = workbench.session(host).map(|it| it.permission) else {
             return;
         };
+        let has_its_own = |worker: &Session| {
+            let mission = workbench.mission_of(worker.id);
+            mission.is_some_and(|mission| mission.terms.permission.is_some())
+        };
         let workers = workbench.workers_of_session(host);
-        let changes: Vec<_> = workers
-            .filter(|worker| worker.has_open_job())
-            .filter_map(|worker| {
-                let bot = workbench.bot(worker.bot()?)?;
-                let wanted = permission_of_worker(permission, bot.permission);
-                self.check_permission(&worker.agent.agent, worker.mode, wanted)
-                    .is_ok()
-                    .then_some((worker.id, wanted))
-            })
-            .collect();
-        for (worker, wanted) in changes {
+        let workers = workers.filter(|worker| !has_its_own(worker));
+        let wanted = workers.filter_map(|worker| {
+            let bot = workbench.bot(worker.bot()?)?;
+            Some((
+                worker.id,
+                PermissionMode::of_worker(permission, bot.permission),
+            ))
+        });
+        self.let_workers_do(wanted.collect());
+    }
+
+    /// Changes what workers may do without asking, as far as they are at a job and their agent
+    /// knows how to.
+    pub fn let_workers_do(&mut self, wanted: Vec<(SessionId, PermissionMode)>) {
+        for (worker, wanted) in wanted {
+            let Some(known) = self.ledger.workbench().session(worker) else {
+                continue;
+            };
+            let can = self.check_permission(&known.agent.agent, known.mode, wanted);
+            if !known.has_open_job() || can.is_err() {
+                continue;
+            }
             if let Ok(worker) = self.existing(worker) {
                 worker.permission = wanted;
             }
             self.apply_settings(worker);
+            self.allow_what_is_asked(worker);
         }
     }
 
@@ -542,18 +559,4 @@ pub fn trusted_project<'a>(
 pub fn open_jobs(workbench: &Workbench, item: ItemId) -> usize {
     let workers = workbench.workers(item);
     workers.filter(|worker| worker.has_open_job()).count()
-}
-
-/// As much as whoever starts it may do, and as its bot may. It changes files without asking in any
-/// case: they are in a copy of its own, and what it did there is looked at before it lands.
-fn permission_of_worker(host: PermissionMode, bot: PermissionMode) -> PermissionMode {
-    let rank = |mode| match mode {
-        PermissionMode::Ask => 0,
-        PermissionMode::AcceptEdits => 1,
-        PermissionMode::FullAccess => 2,
-    };
-    let all = [PermissionMode::AcceptEdits, host, bot];
-    all.into_iter()
-        .max_by_key(|mode| rank(*mode))
-        .unwrap_or(host)
 }

@@ -131,6 +131,7 @@ mod tests {
             brief: None,
             script: None,
             args: Default::default(),
+            permission: None,
         };
         let space = Space::without_project(id(1));
         Workbench {

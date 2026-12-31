@@ -1196,6 +1196,7 @@ mod tests {
                 brief: None,
                 script: None,
                 args: Default::default(),
+                permission: None,
             },
             worktree(),
             at(1),
@@ -1506,6 +1507,7 @@ mod tests {
             brief: None,
             script: None,
             args: Default::default(),
+            permission: None,
         };
         let mut halted_mission =
             Mission::new(id(500), space, home.id, terms.clone(), worktree(), at(11));

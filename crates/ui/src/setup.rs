@@ -304,7 +304,7 @@ impl Setup {
                 setup.change(&session, selection, permission, cx);
             });
         };
-        permission_choice(chosen, offered, change, cx)
+        permission_choice(chosen, offered, None, change, cx)
     }
 
     /// How much room is left in the agent's context: a small ring, and words once it gets tight.
@@ -517,18 +517,35 @@ pub(crate) fn agent_chip(
     }
 }
 
-/// Chooses among what is `offered` for an agent to do without asking. Full access stands out,
-/// because nothing holds the agent back then.
+/// What whoever works for a mission can be allowed at once. They change files in copies of their
+/// own, so they never ask about that.
+const FOR_MEMBERS: [PermissionMode; 2] = [PermissionMode::AcceptEdits, PermissionMode::FullAccess];
+
+/// Chooses once what all members of a mission may do without asking.
+pub(crate) fn permission_of_members(
+    chosen: PermissionMode,
+    on_change: impl Fn(PermissionMode, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let whose = cx.language().all_members_of_the_mission();
+    permission_choice(chosen, FOR_MEMBERS.into(), Some(whose), on_change, cx)
+}
+
+/// Chooses among what is `offered` for an agent to do without asking. The menu says `whose` choice
+/// it is where that is not clear. Full access stands out, because nothing holds the agent back
+/// then.
 pub(crate) fn permission_choice(
     chosen: PermissionMode,
     offered: Vec<PermissionMode>,
+    whose: Option<&'static str>,
     on_change: impl Fn(PermissionMode, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
     let l = cx.language();
     let trigger = chip("permission", l.permission(chosen), cx)
         .icon(Icon::Permission.regular())
-        .accessibility_label(l.permission_is(l.permission(chosen)));
+        .accessibility_label(l.permission_is(l.permission(chosen)))
+        .child(Icon::Down.regular().size(pt(12.)).flex_none());
     let trigger: Button = match chosen {
         // Seen at a glance.
         PermissionMode::FullAccess => trigger.primary().text_color(cx.palette().main.on),
@@ -538,6 +555,10 @@ pub(crate) fn permission_choice(
     let choice = trigger.dropdown_menu_with_anchor(
         Anchor::BottomLeft,
         crate::live_menu(move |menu, l, _, _| {
+            let menu = match whose {
+                Some(whose) => menu.label(whose),
+                None => menu,
+            };
             offered.iter().fold(menu, |menu, &permission| {
                 let on_change = on_change.clone();
                 let item = PopupMenuItem::element(move |_, cx| {

@@ -114,13 +114,22 @@ impl Mode {
     }
 }
 
-/// What an agent may do without asking the user.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// What an agent may do without asking the user, from the least to the most.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum PermissionMode {
     #[default]
     Ask,
     AcceptEdits,
     FullAccess,
+}
+
+impl PermissionMode {
+    /// What a worker may do: as much as whoever starts it, and as its bot. It changes files without
+    /// asking in any case: they are in a copy of its own, and what it did there is looked at before
+    /// it lands.
+    pub fn of_worker(host: Self, bot: Self) -> Self {
+        Self::AcceptEdits.max(host).max(bot)
+    }
 }
 
 /// A folder the user has added. No agent starts in one that is not trusted,

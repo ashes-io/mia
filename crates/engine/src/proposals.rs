@@ -271,6 +271,7 @@ impl Core {
             brief: (needs == Some(NeedsApproval::Brief)).then(|| brief(new)),
             script: (new.script.clone()).filter(|_| needs == Some(NeedsApproval::Script)),
             args: new.args.clone(),
+            permission: None,
         };
         if !terms.are_complete() {
             let missing = match needs {

@@ -6,8 +6,8 @@ use serde_json::{Map, Value};
 
 use crate::{
     Appointment, Brief, CustomDuty, Duty, Formation, Gate, Hurdle, Item, ItemId, Leads, Manner,
-    Message, MessageId, MissionId, NeedsApproval, PartError, Party, Portrait, Role, ScriptError,
-    Session, SessionId, Space, Team, Usage, Workbench, Workflow, Worktree,
+    Message, MessageId, MissionId, NeedsApproval, PartError, Party, PermissionMode, Portrait, Role,
+    ScriptError, Session, SessionId, Space, Team, Usage, Workbench, Workflow, Worktree,
 };
 
 /// So many leads in a row that are lost are a sign that the next one would be, too.
@@ -72,6 +72,10 @@ pub struct Terms {
     /// What the script is started with, if there is one.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub args: Map<String, Value>,
+    /// What its members may do without asking, if the user has said so for this mission. Else as
+    /// much as whoever has them work.
+    #[serde(default)]
+    pub permission: Option<PermissionMode>,
 }
 
 /// A worker that takes part in a mission. Its name is the title of its session.
@@ -430,6 +434,22 @@ impl Workbench {
         led.any(|mission| mission.terms.script == terms.script)
     }
 
+    /// What the members of a mission with these terms may do without asking. As long as the user
+    /// has not said so for them, that follows from the session that has begun it, and its bot.
+    pub fn permission_of_members(
+        &self,
+        terms: &Terms,
+        space: Space,
+        begun_by: Option<SessionId>,
+    ) -> PermissionMode {
+        terms.permission.unwrap_or_else(|| {
+            let host = begun_by.and_then(|host| self.session(host));
+            let host = host.map_or_else(PermissionMode::default, |host| host.permission);
+            let bot = self.bot(space.bot).map(|bot| bot.permission);
+            PermissionMode::of_worker(host, bot.unwrap_or_default())
+        })
+    }
+
     /// The mission that a session takes part in as a member.
     pub fn mission_of(&self, session: SessionId) -> Option<&Mission> {
         let mut missions = self.missions.iter();
@@ -677,6 +697,7 @@ mod tests {
             brief: None,
             script: None,
             args: Map::new(),
+            permission: None,
         };
         Mission::new(id(n), space(n), id(n), terms, worktree, at(0))
     }
