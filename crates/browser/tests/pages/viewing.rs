@@ -322,6 +322,25 @@ fn the_user_goes_through_the_web_as_in_any_browser() {
 }
 
 #[test]
+fn a_page_looks_as_before_while_it_shows_a_dialog() {
+    let seen = Seen::open("form");
+    let before = eventually(|| {
+        let now = seen.view.screen().picture?;
+        thread::sleep(Duration::from_millis(300));
+        (seen.view.screen().picture.as_ref() == Some(&now)).then_some(now)
+    });
+    seen.script("setTimeout(() => { alert('Stop'); document.body.prepend('Gone on') }); 0");
+    eventually(|| seen.agent.pages()[0].dialog.clone());
+    // The browser takes a moment to draw its own dialog.
+    thread::sleep(Duration::from_secs(1));
+    let screen = seen.view.screen();
+    assert!(screen.picture.as_ref() == Some(&before) && screen.popups.is_empty());
+
+    seen.view.answer(true, None);
+    seen.until(|screen| (screen.picture.as_ref() != Some(&before)).then_some(()));
+}
+
+#[test]
 fn the_user_answers_dialogs_and_gives_files() {
     let seen = Seen::open("dialog");
     seen.press(seen.middle("document.querySelectorAll('button')[1]"));

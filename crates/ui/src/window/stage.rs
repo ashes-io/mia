@@ -58,6 +58,9 @@ pub struct Stage {
     dragged: Option<(Held, Option<Target>)>,
     /// The user drags a border.
     resizes: bool,
+    /// The pane in which a button of the mouse is held. It becomes the active one when that is let
+    /// go, because it may move then, and what was pressed has to be under the pointer until the end.
+    pressed: Option<PaneId>,
     pointed: Option<PaneId>,
     /// The place all panes had when they were drawn last.
     area: Bounds<Pixels>,
@@ -137,6 +140,7 @@ impl Stage {
             shows_other: false,
             dragged: None,
             resizes: false,
+            pressed: None,
             pointed: None,
             area: Bounds::default(),
         };
@@ -265,7 +269,9 @@ impl Stage {
             let focus = cx.focus_handle();
             Frame {
                 _entered: cx.on_focus_in(&focus, window, move |stage, _, cx| {
-                    stage.activate(pane, cx);
+                    if stage.pressed != Some(pane) {
+                        stage.activate(pane, cx);
+                    }
                 }),
                 focus,
                 content: cx.focus_handle(),
@@ -273,6 +279,12 @@ impl Stage {
                 way: None,
             }
         })
+    }
+
+    fn release(&mut self, cx: &mut App) {
+        if let Some(pane) = self.pressed.take() {
+            self.activate(pane, cx);
+        }
     }
 
     fn activate(&self, pane: PaneId, cx: &mut App) {
@@ -492,7 +504,7 @@ impl Stage {
                 }
                 cx.notify();
             }))
-            .capture_any_mouse_down(cx.listener(move |stage, _, _, cx| stage.activate(pane, cx)))
+            .capture_any_mouse_down(cx.listener(move |stage, _, _, _| stage.pressed = Some(pane)))
             .child(
                 div()
                     .v_flex()
@@ -652,6 +664,11 @@ impl Render for Stage {
             .aria_label(cx.language().open_sessions())
             .test_support()
             .size_full()
+            .capture_any_mouse_up(cx.listener(|stage, _, _, cx| stage.release(cx)))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|stage, _, _, cx| stage.release(cx)),
+            )
             .on_drag_move::<Held>(cx.listener(|stage, event: &DragMoveEvent<Held>, _, cx| {
                 let held = *event.drag(cx);
                 let desk = stage.desk.read(cx);

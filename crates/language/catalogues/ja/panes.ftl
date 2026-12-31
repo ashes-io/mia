@@ -2,7 +2,6 @@ open-sessions = 開いているセッション
 new-pane = 新しいペイン
 what-to-show = ここに何を表示しますか？
 no-other-session = ほかのセッションはありません
-new-session-dialog = 新しいセッション…
 filter-sessions = セッションを絞り込む
 divide = 分割。Shiftを押しながらで上下に分割
 fill-the-area = 領域全体に広げる

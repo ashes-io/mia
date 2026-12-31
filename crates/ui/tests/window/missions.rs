@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui_kit::{Modifiers, Role, TestAppContext, test::TestWindowExt as _};
 use mia_domain::{
-    Act, AgentChoice, AgentId, Command, Dialog, Duty, Entry, Formation, Gate, Hurdle,
+    Act, AgentChoice, AgentId, CallState, Command, Dialog, Duty, Entry, Formation, Gate, Hurdle,
     MissionCommand, Named, NoReport, Outcome, Party, Selection, SessionId, SessionState, Team,
     TeamRow, TemplateSettings, Verdict, Who, Workbench,
 };
@@ -570,9 +570,30 @@ async fn a_workflow_shows_its_phases_its_running_script_lines_and_its_log(cx: &m
     assert!(user.sees("Running lines 8–9"));
     assert!(user.sees("8 files to review"));
 
-    let active_call = beginning(&mut user, "src/ui/Checkout.tsx, ").remove(0);
+    let active_call = beginning(&mut user, "Checkout.tsx, Review").remove(0);
     user.click_in("stage", &active_call);
     assert!(panes(&mut user).contains(&"Checkout.tsx".into()));
+}
+
+#[gpui_kit::test]
+async fn what_a_script_asks_for_goes_by_its_name_and_its_result_reads_as_words(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = sample::workflow_mission(Language::EN);
+    let workflow = workbench.missions[0].workflow.as_mut().unwrap();
+    let said = json!({"module": "cart", "files": ["cart.py", "test_cart.py"], "left": 0});
+    for call in &mut workflow.calls {
+        call.state = CallState::Over(Ok(said.clone()));
+    }
+    let job = &mut workflow.calls[1].job;
+    job.name = Some("cart".into());
+    job.prompt = "You work on a small library.\n\nMend the cart.".into();
+    let mut user = at_the_mission(workbench, cx).await;
+    user.resize(1400., 900.);
+    assert!(user.sees("cart") && user.sees("You work on a small library."));
+    assert!(user.sees("module: cart, files: cart.py, test_cart.py, left: 0"));
+    // Of a phase that is still ahead, nobody knows whether it asks for anybody.
+    assert!(user.sees("Recheck") && !user.sees("Waits for a place"));
 }
 
 #[gpui_kit::test]

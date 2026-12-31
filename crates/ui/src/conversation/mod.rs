@@ -31,7 +31,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Entry, MissionId, Passage, Session, SessionId, SessionState};
+use mia_domain::{Act, Entry, MissionId, Passage, Session, SessionId, SessionState};
 
 pub(crate) use self::names::protected_ranges;
 pub use self::{
@@ -273,6 +273,26 @@ impl Conversation {
         self.remeasure(cx);
     }
 
+    /// Brings what was proposed to the top once the user wants to read it.
+    fn lead_to_the_proposal(&mut self, cx: &mut Context<Self>) {
+        let Some((id, _)) = self.proposal else { return };
+        let is_it = |entry: &Entry| matches!(entry, Entry::Act(Act::Proposed(it, _)) if *it == id);
+        let closeup = self.closeup.read(cx);
+        let place = closeup.events().rev().find(|(_, it)| is_it(&it.entry));
+        let Some(row) = place.and_then(|(place, _)| self.rows.of(place)) else {
+            return;
+        };
+        if self.desk.update(cx, |desk, _| desk.take_sought(id)) {
+            self.scroller.update(cx, |scroller, cx| {
+                let top = ListOffset {
+                    item_ix: row,
+                    offset_in_item: px(0.),
+                };
+                scroller.scroll_to_offset(top, cx);
+            });
+        }
+    }
+
     fn remeasure(&self, cx: &mut Context<Self>) {
         let scroller = &self.scroller;
         scroller.update(cx, |scroller, cx| scroller.remeasure(cx));
@@ -442,6 +462,7 @@ impl Render for Conversation {
         let l = cx.language();
         let p = cx.palette();
         self.mind_the_proposal(window, cx);
+        self.lead_to_the_proposal(cx);
         self.texts.begin_frame();
         self.on_screen.borrow_mut().clear();
         let rows = MessageScroller::new(

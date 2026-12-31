@@ -13,7 +13,7 @@ use crate::{
     core::{Core, new_id},
     mail::Posted,
     messages::held,
-    templates::next_seed,
+    templates::{gist, next_seed},
     tools::{Told, in_words},
     workflows::outcome,
 };
@@ -39,7 +39,7 @@ impl Core {
         let mut worker = self.new_worker(space, Some(sender), project, &task, item)?;
         if template.is_some() || self.is_template_session(sender) {
             let seed = next_seed();
-            let tpl = self.resolve_template(template, None, &task, seed);
+            let tpl = self.resolve_template(template, None, &gist("", &task), seed);
             let (gen_name, portrait) = self.generate_persona(Some(project), seed);
             if let Some(choice) = &tpl.agent
                 && self.is_agent_able(&choice.agent)

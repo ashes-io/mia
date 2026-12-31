@@ -984,6 +984,7 @@ fn generalist_templates_win_without_specialist_keywords_and_ascii_keywords_respe
     lead.ends(Outcome::Completed);
     let _ = lead.begins();
 
+    // What is said after the first paragraph, such as what to leave alone, does not count.
     // In a workflow mission without explicit template IDs, neutral prompts default to each duty's
     // generalist template (`researcher`, `reviewer`, `qa-engineer`, `acceptance-auditor`), while
     // domain-specific prompts select the matching specialist template.
@@ -1005,6 +1006,7 @@ agent("Update README changelog documentation.", duty="build")
 agent("Prepare semver release package.", duty="build")
 agent("Check UI layout contrast and typography.", duty="review")
 agent("Audit auth token trust boundaries and secret leaks.", duty="audit")
+agent("Mend the parser.\n\nLeave the README and all other documentation alone.", duty="build")
 "#;
     lead.calls(
         "begin_mission",
@@ -1027,6 +1029,7 @@ agent("Audit auth token trust boundaries and secret leaks.", duty="audit")
         "release-manager",
         "design-critic",
         "security-auditor",
+        "builder",
     ];
     for (idx, wanted_tpl) in expected.into_iter().enumerate() {
         let member_actor = bench.stage.enter();

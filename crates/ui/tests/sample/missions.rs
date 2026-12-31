@@ -938,11 +938,17 @@ pub fn workflow_mission(l: Language) -> Workbench {
                 prompt: &str,
                 member: Option<u128>,
                 state: CallState| {
+        // A script that looks at many files names each call after its file.
+        let file = prompt.rsplit_once('/').map(|(_, file)| file);
+        let asked = l.either(
+            "Look for mistakes that users would notice in this file: {file}",
+            "找出用户会遇到的问题，文件：{file}",
+        );
         let job = ScriptJob {
-            prompt: prompt.into(),
+            prompt: file.map_or(prompt.into(), |_| asked.replace("{file}", prompt)),
             duty: duty.into(),
             schema: Default::default(),
-            name: None,
+            name: file.map(Into::into),
             entry: None,
         };
         let mut call = ScriptCall::new(place.into(), Some(phase.into()), job)

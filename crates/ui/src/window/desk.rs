@@ -335,6 +335,8 @@ pub struct Desk {
     side: SideCustody,
     /// The worker whose changes the user wants to put into a pull request.
     proposal: Option<SessionId>,
+    /// The mission that a bot has proposed, and that the user wants to read.
+    sought: Option<MissionId>,
     /// A step into the first (1) or last (-1) change that opened `Changes`.
     pending_step: Option<(SessionId, isize)>,
     /// Where the user went last for something that waited for them.
@@ -540,6 +542,7 @@ impl Desk {
             column_drawn: false,
             side,
             proposal: None,
+            sought: None,
             pending_step: None,
             led_to: None,
         };
@@ -1599,6 +1602,17 @@ impl Desk {
             None => self.open(worker, cx),
         }
         self.open_side(Panel::Changes, cx);
+    }
+
+    /// Shows a mission where a bot has proposed it, from its beginning.
+    pub fn read_proposal(&mut self, proposal: &Proposal, cx: &mut Context<Self>) {
+        self.sought = Some(proposal.id);
+        self.open(proposal.session, cx);
+    }
+
+    /// Whether the user wants to read this mission. It is told once.
+    pub fn take_sought(&mut self, proposal: MissionId) -> bool {
+        self.sought.take_if(|it| *it == proposal).is_some()
     }
 
     /// Shows what a worker has changed, ready to be put into a pull request.

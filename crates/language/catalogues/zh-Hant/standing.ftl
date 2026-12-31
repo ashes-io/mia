@@ -7,7 +7,7 @@ in-seconds = { $seconds }秒後
 
 limit-lasts-until = 用量限制{ $clock }解除，{ $left }後可繼續
 turn-has-failed = 上一回合失敗
-tries-again-soon = 上一輪失敗了，稍後會自動重試
+tries-again-soon = 上一回合失敗，稍後會自動重試
 cannot-start = agent無法啟動
 was-cut-off = agent的工作已中斷
 does-not-run = agent未執行

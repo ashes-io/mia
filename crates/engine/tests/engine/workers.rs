@@ -633,6 +633,13 @@ fn session_instructions_preserve_launched_xml_tags_tools_and_exclude_memory_on_w
         "{}",
         idle_home.text
     );
+    assert!(
+        idle_home
+            .text
+            .contains("never commit, stash or undo it for them"),
+        "{}",
+        idle_home.text
+    );
     assert!(idle_home.tools.contains(&"start_worker".to_owned()));
     assert!(idle_home.tools.contains(&"begin_mission".to_owned()));
 

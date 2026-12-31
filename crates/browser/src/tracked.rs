@@ -268,7 +268,10 @@ impl Tracked {
                     suggested: default_prompt,
                 });
             }
-            Event::DialogClosed {} => self.page.dialog = None,
+            Event::DialogClosed {} => {
+                self.page.dialog = None;
+                return Some(Task::Uncovered(self.page.id));
+            }
             Event::FilesWanted {
                 mode,
                 backend_node_id,

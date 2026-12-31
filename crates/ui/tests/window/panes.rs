@@ -137,6 +137,64 @@ async fn a_divided_pane_asks_what_to_show(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn one_click_is_enough_where_the_side_panel_makes_way(cx: &mut TestAppContext) {
+    let mut user = with_panes(&[&[13]], cx).await;
+    user.resize(1400., 700.);
+    user.press("ctrl-\\");
+    // Only the session has something in the side panel.
+    user.press("ctrl-tab");
+    user.press("ctrl-shift-b");
+    assert!(user.sees("About the session"));
+    user.click("New session");
+    assert!(user.sees("What is to be done"));
+}
+
+#[gpui_kit::test]
+async fn a_pane_too_narrow_to_be_divided_that_way_is_divided_the_other(cx: &mut TestAppContext) {
+    let mut user = with_panes(&[&[13]], cx).await;
+    user.resize(560., 700.);
+    user.press("ctrl-\\");
+    let [above, below] = [place(&mut user, "Test"), place(&mut user, "New pane")];
+    assert_eq!(above.left(), below.left());
+    assert!(above.bottom() < below.top());
+}
+
+#[gpui_kit::test]
+async fn arrow_keys_choose_what_a_new_pane_shows(cx: &mut TestAppContext) {
+    let mut user = with_panes(&[&[13]], cx).await;
+    user.press("ctrl-\\");
+    user.press("down");
+    user.type_in("Review pull");
+    user.press("down enter");
+    assert_eq!(
+        panes(&mut user),
+        ["Test four-byte emoji", "Review pull request 214"]
+    );
+}
+
+#[gpui_kit::test]
+async fn arrow_keys_move_within_the_side_column(cx: &mut TestAppContext) {
+    let mut user = with_panes(&[&[13]], cx).await;
+    user.press("f6");
+    let mut walk = |keys: &str| {
+        user.press(keys);
+        user.see(|window| {
+            let all = window.within("column").find_all_by_role(Role::Button);
+            let here = all.iter().find(|it| it.focused() == Some(true));
+            here.and_then(|it| it.label()).map(str::to_owned)
+        })
+    };
+    assert_eq!(
+        walk("down down down down down").as_deref(),
+        Some("Overview")
+    );
+    assert_eq!(walk("down").as_deref(), Some("Messages"));
+    assert_eq!(walk("up").as_deref(), Some("Overview"));
+    user.press("down enter");
+    assert!(user.sees("What your bots say to each other, and to you"));
+}
+
+#[gpui_kit::test]
 async fn keys_go_from_pane_to_pane_and_move_them(cx: &mut TestAppContext) {
     let mut user = with_panes(&[&[13], &[14, 12]], cx).await;
     let active = |user: &mut User| {
@@ -393,7 +451,7 @@ async fn a_new_pane_filters_many_sessions_names_a_home_without_project_and_close
             .find_all_by_role(Role::Button)
             .into_iter()
             .filter_map(|it| it.label().map(str::to_owned))
-            .filter(|l| l != "New session…")
+            .filter(|l| l != "New session")
             .collect()
     });
     assert_eq!(rows.len(), 1, "{rows:?}");

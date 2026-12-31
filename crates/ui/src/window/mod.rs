@@ -806,14 +806,10 @@ impl Render for MainWindow {
                 this.at_panes(cx, |panes, _, _| panes.go_far_back());
             }))
             .on_action(cx.listener(|this, _: &DivideRight, _, cx| {
-                this.at_panes(cx, |panes, pane, _| {
-                    panes.divide(pane, Edge::Right);
-                });
+                this.divide([Edge::Right, Edge::Bottom], cx);
             }))
             .on_action(cx.listener(|this, _: &DivideDown, _, cx| {
-                this.at_panes(cx, |panes, pane, _| {
-                    panes.divide(pane, Edge::Bottom);
-                });
+                this.divide([Edge::Bottom, Edge::Right], cx);
             }))
             .on_action(cx.listener(|this, _: &FillArea, _, cx| {
                 this.at_panes(cx, |panes, _, _| panes.toggle_filled());
@@ -889,6 +885,15 @@ impl MainWindow {
         self.at_desk(cx, |desk, cx| {
             if desk.page().is_none() {
                 desk.arrange(|panes, room| change(panes, panes.active(), room), cx);
+            }
+        });
+    }
+
+    /// Divides the active pane at the first of these sides that has room.
+    fn divide(&self, edges: [Edge; 2], cx: &mut Context<Self>) {
+        self.at_desk(cx, |desk, cx| {
+            if desk.page().is_none() {
+                desk.divide(desk.panes().active(), edges, cx);
             }
         });
     }

@@ -29,8 +29,8 @@ use super::{
     words::joined,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, PLAIN, Sign,
-    Surfaces as _, TextSize as _, button, choice, height, icon_button,
+    ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language,
+    Measures as _, PLAIN, Sign, Surfaces as _, TextSize as _, button, choice, height, icon_button,
     mission::MissionStands,
     portrait, pt,
     room::{project_sign, role_portrait},
@@ -800,7 +800,7 @@ pub fn chooser(
     };
     let new = {
         let desk = desk.clone();
-        button("new", l.new_session_dialog())
+        button("new", l.new_session())
             .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.go(Page::Start, cx)))
     };
     let filter_bar = has_filter.then(|| {
@@ -841,6 +841,7 @@ pub fn chooser(
     let on_input_escape = cancel_or_clear.clone();
     div()
         .id("chooser")
+        .walked_by_arrows()
         .v_flex()
         .size_full()
         .overflow_y_scroll()
