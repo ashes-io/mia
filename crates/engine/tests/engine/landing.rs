@@ -690,6 +690,52 @@ fn whoever_follows_a_review_sees_the_worker_at_work() {
 }
 
 #[test]
+fn a_session_in_the_project_shows_what_is_not_committed_there() {
+    let bench = Bench::new();
+    bench.at("2026-10-05T09:00:00Z");
+    let project = bench.repository("decoder");
+    let folder = bench.folder.path().join("decoder");
+    let new = bench.new_session(project);
+    let id = new.id;
+    bench.does(SessionCommand::Start(new));
+    let agent = bench.stage.enter();
+    let news = follow(bench.engine.review(id));
+    let next = || news.recv_timeout(PATIENCE).unwrap().unwrap();
+    let review = next();
+    let in_place = Standing::InPlace {
+        branch: Some("main".into()),
+    };
+    assert_eq!(review.standing, in_place);
+    assert_eq!(review.changes.files, []);
+
+    write(&folder, &[("README.md", "# Parser\n")]);
+    agent.says("Renamed.");
+    bench.at("2026-10-05T09:00:02Z");
+    let review = next();
+    assert_eq!(review.standing, in_place);
+    let [file] = &review.changes.files[..] else {
+        panic!("{review:?}");
+    };
+    let compared = bench.engine.compare(id, file.clone()).wait().unwrap();
+    assert_eq!(compared, "@@ -1 +1 @@\n-# Decoder\n+# Parser\n");
+    // They are the user's, and nobody asks what becomes of them.
+    assert_eq!(bench.now().session(id).unwrap().landing, None);
+}
+
+#[test]
+fn a_bot_shows_what_is_not_committed_in_its_project() {
+    let bench = Bench::new();
+    let space = bench.joins(bench.bot("Ada"), bench.repository("decoder"));
+    let _home = bench.busy_in(space);
+    let id = bench.now().home(space).unwrap().id;
+    write(&bench.folder.path().join("decoder"), &[("a", "1\n")]);
+    let news = follow(bench.engine.review(id));
+    let review = news.recv_timeout(PATIENCE).unwrap().unwrap();
+    assert!(matches!(review.standing, Standing::InPlace { .. }));
+    assert_eq!(review.changes.uncommitted, ["a"].map(PathBuf::from));
+}
+
+#[test]
 fn a_review_ends_with_its_worktree() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("a", "1\n")]);

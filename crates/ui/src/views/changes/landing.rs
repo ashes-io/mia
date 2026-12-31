@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use mia_domain::{
     self as domain, Checks, Command, Deed, Fate, LandingState, Loss, PullRequest, PullRequestState,
-    Refused, Reviewed, Session, Snapshot, Standing,
+    Refused, Reviewed, Session, SessionCommand, Snapshot, Standing,
 };
 use mia_models::{Draft, Helper};
 
@@ -254,13 +254,22 @@ impl Review {
 
     /// Does something with the changes, and `then` something here if that has worked.
     fn act(&mut self, deed: Deed, then: impl FnOnce(&mut Self) + 'static, cx: &mut Context<Self>) {
-        if self.is_busy() {
-            return;
-        }
         let command = Command::Changes {
             worker: self.session,
             deed,
         };
+        self.order(command, then, cx);
+    }
+
+    fn order(
+        &mut self,
+        command: Command,
+        then: impl FnOnce(&mut Self) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_busy() {
+            return;
+        }
         let host = self.desk.read(cx).host().clone();
         let done = host.send(command, cx);
         let doing = cx.spawn(async move |this, cx| {
@@ -285,22 +294,29 @@ impl Review {
     }
 
     /// Sends all comments: by file to a mission's builders (or lead), or as one message to a
-    /// worker or its bot.
+    /// worker, to its bot, or to whoever works in the project's own folder.
     fn send_comments(&mut self, to_bot: bool, cx: &mut Context<Self>) {
         let sent = self.notes.comments.clone();
         let l = cx.language();
-        let is_mission = self
-            .desk
-            .read(cx)
-            .workbench()
-            .landed_mission(self.session)
-            .is_some();
+        let forget = {
+            let sent = sent.clone();
+            move |this: &mut Self| this.notes.comments.retain(|it| !sent.contains(it))
+        };
+        if self.session(cx).is_some_and(Session::changes_in_place) {
+            let say = SessionCommand::Say {
+                session: self.session,
+                words: comments::message(&sent, l).into(),
+                steer: false,
+            };
+            return self.order(say.into(), forget, cx);
+        }
+        let workbench = self.desk.read(cx).workbench();
+        let is_mission = workbench.landed_mission(self.session).is_some();
         let deed = match (to_bot, is_mission) {
             (true, _) => Deed::Discuss(comments::message(&sent, l)),
             (false, true) => Deed::Revise(comments::notes(&sent, l)),
             (false, false) => Deed::SendBack(comments::message(&sent, l)),
         };
-        let forget = move |this: &mut Self| this.notes.comments.retain(|it| !sent.contains(it));
         self.act(deed, forget, cx);
     }
 
@@ -356,11 +372,21 @@ impl Review {
         let workbench = self.desk.read(cx).workbench().clone();
         let landed_mission = workbench.landed_mission(session.id);
         if !self.notes.comments.is_empty() {
+            let count = self.notes.comments.len();
+            if session.changes_in_place() {
+                let who = self.desk.read(cx).who(session, cx);
+                let send = main_button("send-back", l.send_comments_to(count, &who));
+                let send = send.disabled(is_busy);
+                let send = send.on_click(cx.listener(|this, _, _, cx| {
+                    this.send_comments(false, cx);
+                }));
+                return Some(row.child(send).into_any_element());
+            }
             let bot = session.bot().and_then(|bot| workbench.bot(bot));
             let bot = bot.map(|bot| l.bot(bot));
             let label = match landed_mission.is_some() {
-                true => l.send_comments_to_mission(self.notes.comments.len()),
-                false => l.send_comments(self.notes.comments.len()),
+                true => l.send_comments_to_mission(count),
+                false => l.send_comments(count),
             };
             let row = row
                 .child(
@@ -425,7 +451,10 @@ impl Review {
                     let commit = main_button("commit", l.commit_the_changes()).disabled(held_back);
                     Some(commit.on_click(open(Goal::Commit)))
                 }
-                Standing::NoTarget | Standing::Nothing | Standing::Contained => None,
+                Standing::NoTarget
+                | Standing::Nothing
+                | Standing::Contained
+                | Standing::InPlace { .. } => None,
             };
         let proposed = landing.state == LandingState::Decided(Fate::Proposed);
         let pull_request = landing.pull_request.as_ref().filter(|_| proposed);

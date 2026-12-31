@@ -339,6 +339,9 @@ impl Review {
                 (l.these_changes_are_discarded(), SharedString::default())
             }
             (Refused::Landing(Hurdle::Gone), None) => (l.no_changes(), SharedString::default()),
+            (Refused::Landing(Hurdle::NoRepository), _) => {
+                (l.changes_need_git(), l.why_changes_need_git().into())
+            }
             _ => (l.the_changes_cannot_be_shown(), l.refused(refused).into()),
         };
         empty_state(title, hint, cx).size_full()
@@ -353,8 +356,11 @@ impl Review {
         let worktree = session.and_then(|session| session.worktree.as_ref());
         let extent = review.changes.extent();
         let seen = (self.seen > 0).then(|| l.files_seen(extent.files, self.seen));
-        let summary = joined([Some(l.extent(&extent)), seen].into_iter().flatten());
-        let standing = worktree.map(|it| l.where_it_stands(&review.standing, it));
+        // That there are none is said where the files would be.
+        let summary = (extent.files > 0)
+            .then(|| joined([Some(l.extent(&extent)), seen].into_iter().flatten()));
+        let project = workbench.project_name(session.and_then(|session| session.project));
+        let standing = l.where_it_stands(&review.standing, worktree, project);
         let landing = session.and_then(|session| session.landing.as_ref());
         let pull_request = landing.and_then(|landing| landing.pull_request.as_ref());
         let left_out = worktree.map(|it| it.left_out).filter(|count| *count > 0);
@@ -383,7 +389,7 @@ impl Review {
                     .h_flex()
                     .justify_between()
                     .gap(pt(8.))
-                    .child(spoken(summary).list().font_weight(STRONG))
+                    .child(div().children(summary.map(|it| spoken(it).list().font_weight(STRONG))))
                     .child(self.widen(cx)),
             )
             .children(standing.map(|text| spoken(text).label().text_color(p.soft)))
@@ -556,7 +562,10 @@ impl Render for Review {
                 let is_empty = review.changes.files.is_empty();
                 let rest = if is_empty {
                     let title = l.no_changes();
-                    let hint = l.changes_appear_here();
+                    let hint = match review.standing {
+                        Standing::InPlace { .. } => l.uncommitted_changes_appear_here(),
+                        _ => l.changes_appear_here(),
+                    };
                     empty_state(title, hint, cx).flex_1().into_any_element()
                 } else {
                     self.files_and_lines(window, cx)
@@ -616,20 +625,29 @@ impl Language {
         }
     }
 
-    /// Whether the changes fit into the branch they are for.
-    fn where_it_stands(self, standing: &Standing, worktree: &Worktree) -> String {
-        let target = worktree.target.as_deref().unwrap_or_default();
-        match standing {
-            Standing::Nothing => self.nothing_new_for(target),
-            Standing::Contained => self.target_has_all_of_it(target),
+    /// Whether the changes fit into the branch they are for, or what they are if they are for none.
+    fn where_it_stands(
+        self,
+        standing: &Standing,
+        worktree: Option<&Worktree>,
+        project: Option<String>,
+    ) -> Option<String> {
+        let target = worktree.map(|it| it.target.as_deref().unwrap_or_default());
+        Some(match standing {
+            Standing::Nothing => self.nothing_new_for(target?),
+            Standing::Contained => self.target_has_all_of_it(target?),
             Standing::Clean {
                 target_has_moved: false,
-            } => self.fits_into(target),
+            } => self.fits_into(target?),
             Standing::Clean {
                 target_has_moved: true,
-            } => self.still_fits_into(target),
-            Standing::Conflicts(files) => self.conflicts_with(&self.files(files), target),
+            } => self.still_fits_into(target?),
+            Standing::Conflicts(files) => self.conflicts_with(&self.files(files), target?),
             Standing::NoTarget => self.target_is_missing().into(),
-        }
+            Standing::InPlace { branch } => {
+                let place = joined([project, branch.clone()].into_iter().flatten());
+                self.everything_not_committed_in(&place)
+            }
+        })
     }
 }

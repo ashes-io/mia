@@ -113,7 +113,7 @@ The branch a **Worktree** was started from, and into which its work is merged. F
 _Avoid_: Base, parent
 
 **Changes**:
-What a **Worker** did in its **Worktree**, committed or not.
+What a **Worker** did in its **Worktree**, committed or not. For a **Session** that works in the project's own folder: all that is not committed there, whoever did it.
 _Avoid_: Diff, patch
 
 **Landing**:

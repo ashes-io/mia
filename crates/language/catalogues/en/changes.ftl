@@ -46,18 +46,21 @@ the-file-is-empty = The file is empty.
 file-can-be-run-now = It can be run as a program now.
 file-can-no-longer-be-run = It can no longer be run as a program.
 lines-are-the-same = Its lines are the same.
-nothing-to-look-through = Nothing to look through
-session-works-in-the-project = This session works right in the folder of the project. What it changes is there.
+session-has-no-project = This session belongs to no project.
 no-changes = No changes
 where-changes-of-workers-are = What the workers of this bot change can be looked through here.
 changes-of-workers = Changes of workers
 these-changes-are-merged = These changes are merged
 these-changes-are-discarded = These changes are discarded
 the-changes-cannot-be-shown = The changes cannot be shown
+changes-need-git = Changes need Git
+why-changes-need-git = Mia compares the files with the last commit, and the folder of this project is not a Git repository.
 open-on-github = Open on GitHub
 files-that-changed = Changed files
 looking-at-the-changes = Looking at the changes
 changes-appear-here = What the worker changes appears here at once.
+uncommitted-changes-appear-here = What is not committed yet in the folder of the project appears here at once, whoever has changed it.
+everything-not-committed-in = Everything not committed yet in { $place }
 target-is-missing = There is no branch to merge into
 files-seen = { NUMBER($seen) } of { NUMBER($count) } seen
 files-left-out = { $count ->
@@ -70,6 +73,10 @@ update-pull-request = Push it to pull request #{ $number }
 send-comments = { $count ->
     [one] Send 1 comment to the worker
    *[other] Send { $count } comments to the worker
+}
+send-comments-to = { $count ->
+    [one] Send 1 comment to { $name }
+   *[other] Send { $count } comments to { $name }
 }
 discuss-with = Send to { $bot }
 writer-failed = Nobody could write it: { $error }

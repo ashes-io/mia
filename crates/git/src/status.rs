@@ -1,8 +1,11 @@
 //! What differs in a checkout from its last commit.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
-use mia_domain::{CommitId, Worktree};
+use mia_domain::CommitId;
 
 use crate::{
     Error, Git,
@@ -22,6 +25,8 @@ pub(crate) struct Status {
     pub repositories: Vec<PathBuf>,
     /// Files, and whole folders where possible, that git was told to ignore.
     pub ignored: Vec<PathBuf>,
+    /// Files that git knows nothing about.
+    untracked: Vec<PathBuf>,
     /// What is on the disk but not staged as it is there.
     unstaged: Vec<PathBuf>,
     /// What is staged and no longer on the disk.
@@ -47,10 +52,10 @@ impl Git {
     /// agent has put into its worktree are left out: a commit could name them, but not hold them.
     /// What git cannot take in fails with [`Error::Unfit`].
     ///
-    /// `on` completes the command, so that it can work on another index than the worktree's own.
+    /// `on` completes the command, so that it can work on another index than the checkout's own.
     pub(crate) fn stage(
         &self,
-        worktree: &Worktree,
+        place: Place,
         status: &Status,
         on: impl Fn(Call) -> Call,
     ) -> Result<(), Error> {
@@ -60,7 +65,7 @@ impl Git {
             (&status.unstaged, &["--add", "--remove", "--replace"]),
         ] {
             if !paths.is_empty() {
-                let call = self.call(Place::Worktree(worktree), "update-index");
+                let call = self.call(place, "update-index");
                 let call = call.args(how).args(["-z", "--stdin"]);
                 let staged = on(call.input(separated(paths))).output();
                 staged.map_err(|error| match error {
@@ -74,6 +79,24 @@ impl Git {
 }
 
 impl Status {
+    /// Keeps new files from being staged that together take more than `room` in bytes, or alone
+    /// more than `most`. Says which they are, and how large.
+    pub fn leave_large(&mut self, folder: &Path, most: u64, mut room: u64) -> Vec<(PathBuf, u64)> {
+        let mut large = Vec::new();
+        for path in &self.untracked {
+            let Ok(file) = folder.join(path).symlink_metadata() else {
+                continue;
+            };
+            match file.len() <= most.min(room) {
+                true => room -= file.len(),
+                false => large.push((path.clone(), file.len())),
+            }
+        }
+        let left: HashSet<_> = large.iter().map(|(path, _)| path).collect();
+        self.unstaged.retain(|path| !left.contains(path));
+        large
+    }
+
     /// Reads git's porcelain format, version 2. Records end in NUL, and the path is the last
     /// field of each.
     fn parse(output: &[u8]) -> Self {
@@ -93,6 +116,7 @@ impl Status {
                     Some(repository) => status.repositories.push(path_from(repository)),
                     None => {
                         status.uncommitted.push(path_from(rest));
+                        status.untracked.push(path_from(rest));
                         status.unstaged.push(path_from(rest));
                     }
                 },

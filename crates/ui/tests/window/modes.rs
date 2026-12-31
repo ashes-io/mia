@@ -91,6 +91,16 @@ async fn the_letters_and_keys_of_a_terminal_are_to_the_users_liking(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+async fn the_line_below_a_terminal_comes_to_rest_at_every_width(cx: &mut TestAppContext) {
+    let mut user = in_terminal(idle(), None, cx).await;
+    for width in (900..1500).step_by(40) {
+        // This does not end as long as something is drawn again and again.
+        user.resize(width as f32, 900.);
+        assert!(user.sees("shop-web"), "{width}");
+    }
+}
+
+#[gpui_kit::test]
 async fn a_program_that_was_started_again_is_shown(cx: &mut TestAppContext) {
     let first = sample::interface("printf First");
     let mut user = in_terminal(idle(), Some(first), cx).await;

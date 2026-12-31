@@ -54,7 +54,10 @@ impl Changes {
         let active = desk.changes_session().map(|session| session.id);
         self.reviews
             .retain(|session, _| desk.is_open(*session) || active == Some(*session));
-        let current = desk.changes_session().filter(|it| it.worktree.is_some());
+        // What has become of changes that are gone is told in their place.
+        let current = desk
+            .changes_session()
+            .filter(|it| it.has_place_for_changes() || it.landing.is_some());
         let current = current.map(|session| session.id);
         let is_on_screen = desk.side() == Some(Panel::Changes) && desk.page().is_none();
         let shown = current.filter(|_| is_on_screen);
@@ -68,48 +71,57 @@ impl Changes {
         }
     }
 
-    /// What there is to say about a session that has no changes of its own.
-    fn elsewhere(&self, session: Option<&Session>, cx: &App) -> AnyElement {
-        let l = cx.language();
+    /// The workers of a bot's session that have changes. `None` if there are none.
+    fn workers(&self, session: &Session, cx: &App) -> Option<Stateful<Div>> {
         let workbench = self.desk.read(cx).workbench();
-        let Some(session) = session.filter(|session| matches!(session.role, Part::Home(_))) else {
-            let title = l.nothing_to_look_through();
-            let hint = l.session_works_in_the_project();
-            return empty_state(title, hint, cx).size_full().into_any_element();
-        };
         let workers: Vec<_> = workbench
             .workers_of_session(session.id)
-            .filter(|worker| worker.worktree.is_some())
+            .filter(|worker| session.is_home() && worker.worktree.is_some())
             .map(|worker| worker.id)
             .collect();
-        if workers.is_empty() {
-            let title = l.no_changes();
-            let hint = l.where_changes_of_workers_are();
-            return empty_state(title, hint, cx).size_full().into_any_element();
-        }
-        div()
-            .id("workers")
-            .size_full()
-            .overflow_y_scroll()
-            .v_flex()
-            .px(pt(4.))
-            .child(section_label(l.changes_of_workers(), workers.len(), cx))
-            .children(
-                workers
-                    .into_iter()
-                    .filter_map(|worker| entries::session(&self.desk, worker, cx)),
-            )
-            .into_any_element()
+        let label = section_label(cx.language().changes_of_workers(), workers.len(), cx);
+        let count = workers.len();
+        let rows = workers
+            .into_iter()
+            .filter_map(|worker| entries::session(&self.desk, worker, cx));
+        (count > 0).then(|| {
+            div()
+                .id("workers")
+                .overflow_y_scroll()
+                .v_flex()
+                .px(pt(4.))
+                .child(label)
+                .children(rows)
+        })
+    }
+
+    /// Why there is nothing to look through.
+    fn nothing(&self, session: Option<&Session>, cx: &App) -> Div {
+        let l = cx.language();
+        let hint = match session.map(|session| session.role) {
+            Some(Part::Home(_)) => l.where_changes_of_workers_are(),
+            Some(Part::Worker { .. }) => l.changes_appear_here(),
+            Some(Part::Run { .. } | Part::Direct) | None => l.session_has_no_project(),
+        };
+        empty_state(l.no_changes(), hint, cx).size_full()
     }
 }
 
 impl Render for Changes {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let session = self.desk.read(cx).changes_session().cloned();
-        let review = session.as_ref().and_then(|it| self.reviews.get(&it.id));
-        match review {
-            Some(review) => review.clone().into_any_element(),
-            None => self.elsewhere(session.as_ref(), cx),
+        let session = self.desk.read(cx).changes_session();
+        let review = session.and_then(|it| self.reviews.get(&it.id)).cloned();
+        let workers = session.and_then(|it| self.workers(it, cx));
+        match (workers, review) {
+            (Some(workers), Some(review)) => div()
+                .v_flex()
+                .size_full()
+                .child(workers.flex_none().max_h(relative(0.4)).pb(pt(6.)))
+                .child(div().flex_1().min_h_0().child(review))
+                .into_any_element(),
+            (Some(workers), None) => workers.size_full().into_any_element(),
+            (None, Some(review)) => review.into_any_element(),
+            (None, None) => self.nothing(session, cx).into_any_element(),
         }
     }
 }

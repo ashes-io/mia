@@ -374,10 +374,9 @@ mod tests {
             SideCustody::offered_panels(Some(Content::Room { project: proj.id }), &wb),
             &[Panel::Changes, Panel::Files]
         );
-        let mut wb_no_changes = wb.clone();
-        wb_no_changes.sessions.retain(|s| s.id != landed.id);
+        let nobody_yet = Workbench::default();
         assert_eq!(
-            SideCustody::offered_panels(Some(Content::Room { project: proj.id }), &wb_no_changes),
+            SideCustody::offered_panels(Some(Content::Room { project: proj.id }), &nobody_yet),
             &[Panel::Files]
         );
         assert_eq!(

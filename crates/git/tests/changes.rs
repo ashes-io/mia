@@ -46,7 +46,7 @@ fn a_new_worktree_has_no_changes() {
     let user = User::new();
     let worktree = user.worktree();
     let changes = user.mia().changes(&worktree).unwrap();
-    assert_eq!(changes.base, worktree.start);
+    assert_eq!(changes.base, Some(worktree.start.clone()));
     assert!(changes.files.is_empty());
     assert!(changes.uncommitted.is_empty());
     let extent = changes.extent();
@@ -171,20 +171,20 @@ fn work_is_compared_with_what_it_shares_with_its_target() {
     write(&user.project, "theirs", lines("theirs"));
     let theirs = user.commit_all(&user.project, "Theirs");
     let changes = git.changes(&worktree).unwrap();
-    assert_eq!(changes.base, worktree.start);
+    assert_eq!(changes.base, Some(worktree.start.clone()));
     assert_eq!(names(&changes), paths(["work"]));
 
     // The worker takes that in. It is no change of the worker's.
     user.git(&worktree.path, &["merge", "--quiet", "--no-edit", "main"]);
     let changes = git.changes(&worktree).unwrap();
-    assert_eq!(changes.base, theirs);
+    assert_eq!(changes.base, Some(theirs));
     assert_eq!(names(&changes), paths(["work"]));
 
     // The target no longer exists.
     user.git(&user.project, &["checkout", "--quiet", "--detach"]);
     user.git(&user.project, &["branch", "-D", "main"]);
     let changes = git.changes(&worktree).unwrap();
-    assert_eq!(changes.base, worktree.start);
+    assert_eq!(changes.base, Some(worktree.start.clone()));
     assert_eq!(names(&changes), paths(["theirs", "work"]));
 }
 
@@ -202,7 +202,7 @@ fn a_target_that_was_rewritten_does_not_add_to_the_changes() {
         &["commit", "--quiet", "--all", "--amend", "-m", "Again"],
     );
     let changes = user.mia().changes(&worktree).unwrap();
-    assert_eq!(changes.base, worktree.start);
+    assert_eq!(changes.base, Some(worktree.start.clone()));
     assert_eq!(names(&changes), paths(["work"]));
 }
 

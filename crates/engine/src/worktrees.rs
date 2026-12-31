@@ -27,7 +27,7 @@ pub fn repo_merge_lock(repository: &Path) -> Arc<Mutex<()>> {
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
     Cancel, ChangedFile, Hurdle, Leftover, Loss, Mission, MissionId, Obstacle, Project, ProjectId,
-    Refused, Review, SessionId, Worktree,
+    Refused, Review, SessionId, Standing, TrustedFolder, Worktree,
 };
 use mia_git::{Error, Git, Look};
 
@@ -60,6 +60,13 @@ pub struct Worktrees {
     closing: HashMap<MissionId, Cancel>,
     /// What is to be done with a worker's worktree as soon as the worker is at rest.
     waiting: Vec<Waiting>,
+}
+
+/// Where the changes of a session are.
+enum Ground {
+    Worktree(Worktree),
+    /// In the project's own folder, among those of the user and of everybody else there.
+    Project(TrustedFolder),
 }
 
 struct Waiting {
@@ -495,7 +502,7 @@ impl Core {
 
     /// Looks at the changes of a worker, whether somebody follows them or not.
     pub fn look(&mut self, worker: SessionId) {
-        let worktree = self.worktree_of(worker);
+        let ground = self.ground_of(worker);
         let is_held = self.worktrees.is_busy(worker);
         let watched = self.worktrees.watched.entry(worker).or_default();
         watched.is_stale = watched.under_way.is_some();
@@ -504,8 +511,8 @@ impl Core {
         }
         watched.number += 1;
         let number = watched.number;
-        let worktree = match worktree {
-            Ok(worktree) => worktree,
+        let ground = match ground {
+            Ok(ground) => ground,
             Err(refused) => return self.reviewed(worker, number, Err(refused), Duration::ZERO),
         };
         let cancel = Cancel::new();
@@ -514,7 +521,7 @@ impl Core {
         self.in_background(
             move || {
                 let begun = Instant::now();
-                (look(&git, &worktree), begun.elapsed())
+                (look(&git, &ground), begun.elapsed())
             },
             move |core, (seen, took)| {
                 core.reviewed(worker, number, seen.map_err(refused), took);
@@ -561,6 +568,17 @@ impl Core {
         }
     }
 
+    fn ground_of(&self, id: SessionId) -> Result<Ground, Refused> {
+        let session = self.known(id)?;
+        if !session.changes_in_place() {
+            return self.worktree_of(id).map(Ground::Worktree);
+        }
+        let project = session.project;
+        let project = project.and_then(|it| self.ledger.workbench().project(it));
+        let folder = project.and_then(Project::folder);
+        folder.map(Ground::Project).ok_or(Hurdle::NotTrusted.into())
+    }
+
     /// Where a worker has its changes.
     pub fn worktree_of(&self, worker: SessionId) -> Result<Worktree, Refused> {
         let session = self.known(worker)?;
@@ -578,7 +596,14 @@ impl Core {
             let _ = answer.try_send(Err(Hurdle::Changed.into()));
             return;
         };
-        self.with_worktree(worker, answer, move |git, _| git.compare(&look, &file));
+        if let Err(refused) = self.ground_of(worker) {
+            return drop(answer.try_send(Err(refused)));
+        }
+        let git = self.git(Cancel::new());
+        self.in_background(
+            move || git.compare(&look, &file).map_err(refused),
+            move |_, compared| drop(answer.try_send(compared)),
+        );
     }
 
     /// What would be lost with the worktree of a worker.
@@ -693,9 +718,18 @@ impl Core {
     }
 }
 
-fn look(git: &Git, worktree: &Worktree) -> Result<(Look, Review), Error> {
-    let look = git.changes(worktree)?;
-    let standing = git.standing(worktree, &look)?;
+fn look(git: &Git, ground: &Ground) -> Result<(Look, Review), Error> {
+    let (look, standing) = match ground {
+        Ground::Worktree(worktree) => {
+            let look = git.changes(worktree)?;
+            let standing = git.standing(worktree, &look)?;
+            (look, standing)
+        }
+        Ground::Project(folder) => {
+            let (look, branch) = git.uncommitted(folder)?;
+            (look, Standing::InPlace { branch })
+        }
+    };
     let changes = look.changes.clone();
     Ok((look, Review { changes, standing }))
 }

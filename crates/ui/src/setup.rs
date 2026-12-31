@@ -473,11 +473,9 @@ impl Render for Setup {
         let session = session.clone();
         let room = self.room;
         let place = self.place(&session, cx);
-        div()
-            .on_children_prepainted(self.mind_the_room(cx))
+        let line = div()
             .id("setup")
             .h_flex()
-            .flex_none()
             .h(height::HEADER)
             .pl(pt(16.))
             .pr(pt(9.))
@@ -485,7 +483,12 @@ impl Render for Setup {
             .child(div().flex_1().min_w_0().children(place))
             .child(self.permission(&session, cx))
             .child(div().min_w_0().child(self.model(&session, room, cx)))
-            .children(self.fill(cx))
+            .children(self.fill(cx));
+        // Its width as a whole does not depend on how much stands in it.
+        div()
+            .flex_none()
+            .on_children_prepainted(self.mind_the_room(cx))
+            .child(line)
             .into_any_element()
     }
 }

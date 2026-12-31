@@ -986,6 +986,7 @@ async fn project_room_and_direct_project_session_offer_files_panel_with_project_
     // Project Room offers Panel::Files with Project memory and Project topics (no bot Identity).
     open_room(&mut user, "shop-web");
     user.click("Side panel");
+    user.click("Files");
     assert!(user.sees("Project memory  ·  shop-web"));
     assert!(user.everything().contains("Always run migrations offline."));
     assert!(user.sees("Project topics"));

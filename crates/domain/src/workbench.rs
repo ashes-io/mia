@@ -404,21 +404,23 @@ impl Workbench {
         roles.into_values().collect()
     }
 
-    /// The latest session with changes or a worktree in `project`.
+    /// The session whose changes are looked through for a whole `project`: the latest that has or
+    /// had a copy of its own. If that is gone, it is one that works in the project's own folder.
     pub fn changes_session_in(&self, project: ProjectId) -> Option<&Session> {
-        if let Some(mission) = self
-            .missions
-            .iter()
-            .rfind(|mission| mission.space.project == Some(project) && mission.landing.is_some())
-            && let Some(landing) = mission.landing.and_then(|id| self.session(id))
-        {
-            return Some(landing);
-        }
-        self.sessions.iter().rfind(|session| {
-            !session.archived
-                && session.in_project(project)
-                && (session.worktree.is_some() || session.landing.is_some())
-        })
+        let landing = |mission: &Mission| match mission.space.project == Some(project) {
+            true => mission.landing.and_then(|id| self.session(id)),
+            false => None,
+        };
+        let latest = |fits: fn(&Session) -> bool| {
+            let mut sessions = self.sessions.iter().rev();
+            sessions.find(|it| !it.archived && it.in_project(project) && fits(it))
+        };
+        let has_copy = |it: &Session| it.worktree.is_some() || it.landing.is_some();
+        let own = self.missions.iter().rev().find_map(landing);
+        let own = own.or_else(|| latest(has_copy));
+        let is_there = own.is_some_and(|it| it.worktree.is_some());
+        let in_place = (!is_there).then(|| latest(Session::changes_in_place));
+        in_place.flatten().or(own)
     }
 
     /// Open proposals belonging to `project` whose proposing session is not archived.
@@ -2033,6 +2035,7 @@ mod tests {
             SessionState::Idle(None),
         );
         landed_holder.landing = Some(Landing::new(Extent::default(), at(8)));
+        landed_holder.worktree = Some(worktree.clone());
 
         let other_home = session(9, Role::Home(in_other), SessionState::Working);
 
@@ -2155,13 +2158,15 @@ mod tests {
             workbench.changes_session_in(proj).map(|s| s.id),
             Some(id(8))
         );
-        let saved_landing = workbench.sessions[7].landing.take();
+        let saved = workbench.sessions[7].clone();
+        workbench.sessions[7].landing = None;
+        workbench.sessions[7].worktree = None;
         workbench.missions[1].landing = None;
         assert_eq!(
             workbench.changes_session_in(proj).map(|s| s.id),
             Some(id(3))
         );
-        workbench.sessions[7].landing = saved_landing;
+        workbench.sessions[7] = saved;
         workbench.missions[1].landing = Some(id(8));
 
         // Manageability and deletion rules:
@@ -2177,7 +2182,11 @@ mod tests {
         assert!(!workbench.can_delete_session(id(8)));
         assert!(!workbench.is_session_manageable(id(999)));
         assert!(!workbench.can_delete_session(id(999)));
-        assert_eq!(workbench.changes_session_in(other_proj), None);
+        // Where nobody has a copy, there is still the project's own folder.
+        let in_place = workbench.changes_session_in(other_proj);
+        assert_eq!(in_place.map(|s| s.id), Some(id(9)));
+        let nowhere = workbench.changes_session_in(id(999));
+        assert_eq!(nowhere.map(|s| s.id), None);
     }
 
     #[test]

@@ -148,7 +148,9 @@ impl Core {
         let Ok(session) = self.known(worker) else {
             return;
         };
-        if session.has_open_job() || session.state.is_running() {
+        // Nobody but the user decides on what is in their own folder.
+        let is_in_place = matches!(review.standing, Standing::InPlace { .. });
+        if is_in_place || session.has_open_job() || session.state.is_running() {
             return;
         }
         if let Some(mission) = self.ledger.workbench().mission_of(worker) {

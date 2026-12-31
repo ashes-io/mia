@@ -236,6 +236,20 @@ impl Session {
         }
     }
 
+    /// Whether what it changes is in the project's own folder, and not in a copy that it has or has
+    /// had to itself.
+    pub fn changes_in_place(&self) -> bool {
+        self.project.is_some()
+            && !self.is_worker()
+            && self.worktree.is_none()
+            && self.landing.is_none()
+    }
+
+    /// Whether there is a place where its changes can be looked through.
+    pub fn has_place_for_changes(&self) -> bool {
+        self.worktree.is_some() || self.changes_in_place()
+    }
+
     pub fn is_home(&self) -> bool {
         matches!(self.role, Role::Home(_))
     }

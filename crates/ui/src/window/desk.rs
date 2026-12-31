@@ -1562,7 +1562,7 @@ impl Desk {
         }
         let worker = self
             .changes_session()
-            .filter(|it| it.worktree.is_some())
+            .filter(|it| it.has_place_for_changes())
             .map(|it| it.id);
         if let Some(worker) = worker
             && self.offered_panels().contains(&Panel::Changes)

@@ -496,7 +496,7 @@ async fn the_side_panel_opens_for_a_decision_and_closes(cx: &mut TestAppContext)
     assert!(user.sees("Characters split between two chunks arrive whole, and a test shows it."));
 
     user.click("Changes");
-    assert!(user.sees("Nothing to look through"));
+    assert!(user.sees("What the worker changes appears here at once."));
     user.click("Side panel");
     assert!(!has_panel(&mut user));
     user.press("ctrl-shift-b");

@@ -178,10 +178,11 @@ impl Core {
 /// changed lines.
 fn material(git: &Git, worktree: &Worktree, helper: Helper) -> Result<String, Error> {
     let look = git.changes(worktree)?;
-    let head = look.snapshot.head.as_ref().unwrap_or(&look.base);
+    let base = look.base.as_ref().unwrap_or(&worktree.start);
+    let head = look.snapshot.head.as_ref().unwrap_or(base);
     let (messages, since) = match helper {
-        Helper::PullRequest => (git.messages(worktree, head, Some(&look.base))?, &look.base),
-        _ if look.uncommitted.is_empty() => (git.messages(worktree, &look.base, None)?, &look.base),
+        Helper::PullRequest => (git.messages(worktree, head, Some(base))?, base),
+        _ if look.uncommitted.is_empty() => (git.messages(worktree, base, None)?, base),
         // Only what no commit has yet, in the style of those before.
         _ => (git.messages(worktree, head, None)?, head),
     };
