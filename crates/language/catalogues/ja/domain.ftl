@@ -109,6 +109,7 @@ no-remote-to-push-to = プロジェクトにプッシュ先のリモートがあ
 git-has-no-author = gitに名前とメールアドレスが設定されていないため、git configでuser.nameとuser.emailを設定する必要があります
 files-and-more = { $files }ほか{ $count }件
 its-agent-is-at-its-limit = エージェントが利用上限に達しています
+its-agent-kept-failing = エージェントの失敗が続きました
 nobody-judges-the-work = 判定待ちの成果がありますが、依頼されたメンバーから判定が出ていません。
 work-cannot-be-joined = ミッション「{ $goal }」の成果を取り込めません
 why-it-cannot-be-joined = 理由：{ $hurdle }。Miaは1分ごとに再試行します。

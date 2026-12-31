@@ -113,6 +113,7 @@ git-has-no-author = git未設定姓名和郵箱，請用git config設定user.nam
 files-and-more = { $files }和另外{ $count }個檔案
 
 its-agent-is-at-its-limit = agent已達到用量上限
+its-agent-kept-failing = agent多次失敗
 nobody-judges-the-work = 有成果待裁定，但受託成員均未給出結論。
 work-cannot-be-joined = 任務「{ $goal }」的工作無法合併
 why-it-cannot-be-joined = 原因：{ $hurdle }。Mia每分鐘重試一次。

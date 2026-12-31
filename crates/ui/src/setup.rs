@@ -24,7 +24,7 @@ use gpui_kit::{
 use mia_domain::{
     AgentChoice, AgentId, Context as Fill, MissionCommand, Mode, ModelSpec, OptionKind,
     OptionValue, PermissionMode, Profile, Refused, Selection, Session, SessionCommand, SessionId,
-    SessionState,
+    SessionState, Who,
 };
 
 use crate::{
@@ -48,6 +48,30 @@ pub struct Setup {
     choosing: Option<Selection>,
     room: Room,
     checked_out_branch: RefCell<Option<(PathBuf, Instant, Option<SharedString>)>>,
+}
+
+/// The agents that could take over the work of a member of a mission that has not finished it.
+pub fn successors(desk: &Entity<Desk>, session: &Session, cx: &mut App) -> Vec<Profile> {
+    let mission = desk.read(cx).workbench().mission_of(session.id);
+    let is_replaceable = mission.is_some_and(|mission| {
+        let mut members = mission.members.iter();
+        !mission.is_over()
+            && mission.member(session.id).is_some()
+            && !members.any(|other| other.takes_over == Some(session.id))
+    });
+    if !is_replaceable || !session.has_open_job() {
+        return Vec::new();
+    }
+    let people = People::of(desk, &[], cx);
+    let staff = people.staff();
+    let can_work = |profile: &&Profile| {
+        let choice = AgentChoice {
+            agent: profile.id.clone(),
+            selection: Selection::default(),
+        };
+        profile.id != session.agent.agent && staff.why_not(&Who::Agent(choice)).is_none()
+    };
+    people.profiles.iter().filter(can_work).cloned().collect()
 }
 
 impl Setup {
@@ -220,33 +244,7 @@ impl Setup {
         popover: Entity<PopoverState>,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let workbench = self.desk.read(cx).workbench().clone();
-        let mission = workbench
-            .mission_of(session.id)
-            .filter(|it| !it.is_over())?;
-        let is_replaced = mission
-            .members
-            .iter()
-            .any(|other| other.takes_over == Some(session.id));
-        if is_replaced || !session.has_open_job() || mission.member(session.id).is_none() {
-            return None;
-        }
-        let people = People::of(&self.desk, &[], cx);
-        let staff = people.staff();
-        let others: Vec<_> = people
-            .profiles
-            .iter()
-            .filter(|profile| {
-                profile.id != session.agent.agent
-                    && staff
-                        .why_not(&mia_domain::Who::Agent(AgentChoice {
-                            agent: profile.id.clone(),
-                            selection: Selection::default(),
-                        }))
-                        .is_none()
-            })
-            .cloned()
-            .collect();
+        let others = successors(&self.desk, session, cx);
         if others.is_empty() {
             return None;
         }

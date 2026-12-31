@@ -225,7 +225,7 @@ impl Render for SessionView {
                 (pane.into_any_element(), Some(speaks))
             }
             (Mode::Terminal, None) => {
-                let standing = standing(&self.desk, &session, self.closeup.read(cx), cx);
+                let standing = standing(&self.desk, &session, &self.closeup, cx);
                 let standing = div()
                     .v_flex()
                     .size_full()

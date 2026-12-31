@@ -101,6 +101,7 @@ all = "warn"
 # applies the fixes. Remove once a release reports the caret only after the input method's handshake
 # and takes such a token.
 [patch.crates-io]
+gpui-base = { path = "vendor/gpui-base-1.1.0" }
 gpui-fast-linux = { path = "vendor/gpui-fast-linux-0.1.24" }
 # It has serde_json keep numbers as text, in every crate of a program. Then types that find out from
 # the JSON what they are take no fraction for a number any more. The patch leaves that out, and warnings

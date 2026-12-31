@@ -1,0 +1,11 @@
+--- a/src/text/markdown_ext.rs
++++ b/src/text/markdown_ext.rs
+@@ -479,6 +479,8 @@
+ 
+     pub(crate) fn parse_options(&self) -> ParseOptions {
+         let mut options = ParseOptions::gfm();
++        // `HEAD~1` and `~/notes` in one paragraph would strike out all that is between them.
++        options.gfm_strikethrough_single_tilde = false;
+         options.constructs.frontmatter = self.enable_frontmatter;
+         options.constructs.math_text = true;
+         // Both fences or neither: with only `math_text` on, the inline

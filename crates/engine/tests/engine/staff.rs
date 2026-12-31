@@ -6,10 +6,13 @@ use std::{
     time::Duration,
 };
 
+use jiff::Timestamp;
 use mia_domain::*;
 use serde_json::json;
 
 use crate::{agent::*, bench::*, landing::write, missions::Led, proposals::as_proposed, script};
+
+const MORNING: &str = "2026-12-25T09:00:00Z";
 
 fn runs(agent: &str) -> Who {
     Who::Agent(agent_of(agent))
@@ -34,6 +37,17 @@ impl Bench {
 
     fn last_member(&self) -> Member {
         self.mission().members.last().unwrap().clone()
+    }
+
+    /// The turns of a member fail until Mia does not let it try again any more, from this hour on.
+    fn keeps_failing(&self, member: &Actor, hour: u8) {
+        for minute in [1, 2, 5] {
+            member.ends(failed());
+            a_while();
+            self.at(&format!("2026-12-25T{hour:02}:{minute:02}:00Z"));
+            assert!(member.begins().contains("cut off"));
+        }
+        member.ends(failed());
     }
 
     /// A builder with something in its worktree that is not committed, under a mission `team`.
@@ -176,6 +190,94 @@ fn a_member_waits_for_the_end_of_a_limit_if_nobody_else_can_go_on() {
     builder.finishes(true);
     led.passes(2).unwrap();
     bench.sees_done(2);
+}
+
+#[test]
+fn whoever_keeps_failing_makes_way_for_the_next_in_the_team() {
+    let bench = Bench::new();
+    bench.at(MORNING);
+    let (led, first, folder) = bench.builds_with(&[(Duty::Build, &[runs(OTHER), runs(SUPPLE)])]);
+    let failing = bench.last_member().session;
+    bench.keeps_failing(&first, 9);
+    first.leaves();
+
+    let (second, same) = bench.next_member_told("Do Codec");
+    assert_eq!((second.agent, &same), (SUPPLE, &folder));
+    assert!(is_there(&folder));
+    let instead_of = [(runs(OTHER), WhyNot::KeepsFailing)];
+    assert_eq!(bench.last_member().appointment.instead_of, instead_of);
+    let verdict = bench.now().session(failing).unwrap().verdict;
+    assert_eq!(verdict, Some(Verdict::Missing(NoReport::KeepsFailing)));
+
+    // Nobody has to find that out once more.
+    led.plans("Table", &[], &["table.rs"]);
+    led.adds("Table", "build", Some(3)).unwrap();
+    let (table, _) = bench.next_member();
+    assert_eq!(table.agent, SUPPLE);
+    assert_eq!(bench.last_member().appointment.instead_of, instead_of);
+
+    // The user has mended it, and it gets something done.
+    bench.does(MissionCommand::Reassign {
+        member: bench.last_member().session,
+        runs: agent_of(OTHER),
+    });
+    table.leaves();
+    let (table, _) = bench.next_member();
+    assert_eq!(table.agent, OTHER);
+    table.finishes(true);
+    led.plans("Docs", &[], &["docs.md"]);
+    led.adds("Docs", "build", Some(4)).unwrap();
+    assert_eq!(bench.next_member().0.agent, OTHER);
+}
+
+#[test]
+fn work_gets_before_somebody_else_if_its_judge_cannot_go_on() {
+    // As long as there is somebody else, the user is not asked.
+    let team = [runs(OTHER), runs(SUPPLE), Who::AsTheBot];
+    for why in [NoReport::KeepsFailing, NoReport::AtLimit] {
+        let bench = Bench::new();
+        bench.at(MORNING);
+        let led = bench.led();
+        bench.sets_team(&[(Duty::Review, &team)]);
+        let (builder, folder) = led.has_codec_built(&bench, &["review"]);
+        write(&folder, &[("codec.rs", "// done\n")]);
+        builder.finishes(true);
+        for (hour, agent) in [(9, OTHER), (10, SUPPLE)] {
+            let (judge, _) = bench.next_judge();
+            assert_eq!(judge.agent, agent);
+            let session = bench.last_member().session;
+            match why {
+                NoReport::KeepsFailing => bench.keeps_failing(&judge, hour),
+                _ => judge.ends(limited(60_000)),
+            }
+            assert_eq!(bench.sees_verdict(session), Verdict::Missing(why));
+        }
+        let (judge, _) = bench.next_judge();
+        assert_eq!(judge.agent, SCRIPTED);
+        assert!(bench.mission().standstill().is_none());
+        judge.judges(2, &[]);
+        bench.sees_done(2);
+    }
+}
+
+#[test]
+fn whoever_keeps_failing_is_for_the_user_if_nobody_else_can_go_on() {
+    let bench = Bench::new();
+    bench.at(MORNING);
+    let team = [(Duty::Build, &[runs(OTHER), runs("gone")][..])];
+    let (_led, builder, _) = bench.builds_with(&team);
+    bench.keeps_failing(&builder, 9);
+    let member = bench.last_member().session;
+    let needs_user = |it: &Session| it.state.needs_user(Timestamp::MIN);
+    bench.sees(|it| it.session(member).is_some_and(needs_user));
+    a_while();
+    assert!(bench.stage.is_empty());
+    assert_eq!(bench.mission().members.len(), 1);
+
+    // Mia still knows why after it was started again.
+    let after = bench.after_power_cut();
+    let why = Verdict::Missing(NoReport::KeepsFailing);
+    assert_eq!(after.sees_verdict(member), why);
 }
 
 #[test]

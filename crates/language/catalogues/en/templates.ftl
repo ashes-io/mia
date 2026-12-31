@@ -38,7 +38,7 @@ security-auditor = Security auditor
 security-auditor-job = Traces trust boundaries, secrets and inputs to stop vulnerabilities before they ship.
 
 bot-templates = Bot templates
-about-bot-templates = Specialist roles Mia spawns automatically for each duty, and templates of your own
+about-bot-templates = The specialists that Mia brings in for each duty, and templates of your own
 custom-templates = Your templates
 new-template = New template
 create-template = Create template
@@ -47,8 +47,8 @@ duplicate-template-title = { $position } copy
 enable-template = Enabled
 template-disabled = Disabled
 template-duty = Duty
-applicable-when = When to spawn
-applicable-when-hint = One sentence telling Mia when to spawn this role
+applicable-when = When to bring it in
+applicable-when-hint = One sentence telling Mia when to bring in this role
 preferred-agent = Preferred agent and model
 default-auto-agent = Default (auto-assigned)
 preview-identity = Show instructions
@@ -60,6 +60,6 @@ reset-all-to-default = Reset all to default
 what-removing-a-template-does = Missions and roles that have already started keep running.
 manage-templates = Manage role templates
 roles-ready-on-demand = { $count ->
-    [one] 1 specialist role spawns automatically as needed
-   *[other] { $count } specialist roles spawn automatically as needed
+    [one] 1 specialist role, brought in as needed
+   *[other] { $count } specialist roles, brought in as needed
 }

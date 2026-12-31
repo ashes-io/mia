@@ -28,6 +28,7 @@ take-out = 移除
 cannot-use-tools-of-mia = 无法使用Mia的工具
 model-is-gone = 该agent已不提供此模型
 at-its-limit-until = 额度{ $time }恢复
+keeps-failing-here = 在本任务中多次失败
 bot-is-gone = 该bot已不存在
 bot-is-paused = 已暂停
 has-much-in-common = 与被裁定者过于相近

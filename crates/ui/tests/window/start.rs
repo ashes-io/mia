@@ -98,7 +98,7 @@ async fn a_work_mode_can_be_chosen_for_the_task_and_templates_are_one_click_away
     // directly to Settings -> Bot templates.
     assert!(
         user.everything()
-            .contains("18 specialist roles spawn automatically as needed")
+            .contains("18 specialist roles, brought in as needed")
     );
     for role in [
         "Tech lead",

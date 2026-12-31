@@ -541,7 +541,7 @@ impl BotFiles {
         }))
     }
 
-    /// Search bar at top of the panel when any memory exists or a query is active.
+    /// The search through all that is noted, when there is anything or a query is active.
     fn search_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let query = self.search.read(cx).value();
         let has_any = !query.trim().is_empty()
@@ -575,7 +575,7 @@ impl BotFiles {
         )
     }
 
-    /// Ranked search results shown in place of the card stack while searching.
+    /// Ranked search results shown in place of all that is noted while searching.
     fn search_results(&self, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.language();
         let p = cx.palette();
@@ -1001,15 +1001,6 @@ impl Render for BotFiles {
         let search_bar = self.search_bar(cx);
         let problem = self.files.read(cx).problem().map(|it| l.refused(it));
 
-        if is_searching {
-            return div()
-                .v_flex()
-                .gap(pt(12.))
-                .children(problem.map(|problem| problem_note(problem, cx)))
-                .children(search_bar)
-                .child(self.search_results(cx));
-        }
-
         let active_session = self.in_panel.then(|| self.target.session()).flatten();
         let instructions = active_session.map(|session| {
             let desk = self.desk.clone();
@@ -1031,6 +1022,17 @@ impl Render for BotFiles {
                 cx,
             )
         });
+        let files = div()
+            .v_flex()
+            .gap(pt(10.))
+            .children(problem.map(|problem| problem_note(problem, cx)))
+            .children(instructions)
+            .children(identity)
+            .children(search_bar);
+        if is_searching {
+            return files.child(self.search_results(cx));
+        }
+
         let memory = is_bot.then(|| {
             self.file(
                 &BotFile::Memory,
@@ -1058,13 +1060,7 @@ impl Render for BotFiles {
             self.topic_list(true, l.project_topics(), l.what_project_topics_are(), cx)
         });
 
-        div()
-            .v_flex()
-            .gap(pt(10.))
-            .children(problem.map(|problem| problem_note(problem, cx)))
-            .children(search_bar)
-            .children(instructions)
-            .children(identity)
+        files
             .children(memory)
             .children(project_memory)
             .children(role_memory)

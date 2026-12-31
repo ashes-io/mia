@@ -88,6 +88,8 @@ pub enum NoReport {
     ProgramEnded,
     /// Its agent has reached a usage limit, and somebody else goes on.
     AtLimit,
+    /// Its turns went on failing however often it tried again, and somebody else goes on.
+    KeepsFailing,
     StoppedByBot,
     StoppedByUser,
     /// The user no longer trusts the project.

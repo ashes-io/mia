@@ -209,11 +209,11 @@ async fn background_collaboration_stays_folded_by_default_and_unfolds_spectator_
         user.everything()
             .contains("Splitting checkout UI, pricing math, and verification across specialists.")
     );
-    assert!(user.sees("Spectate"));
+    assert!(user.sees("Watch"));
     assert!(!user.sees("Fold"));
 
     // Unfolding reveals internal auto-generated specialists and board updates.
-    user.click_in("project-room", "Spectate");
+    user.click_in("project-room", "Watch");
     assert!(user.sees("Fold"));
     let unfolded = user.everything();
     assert!(unfolded.contains("Field"), "{unfolded}");
@@ -408,8 +408,8 @@ async fn spectator_omits_landed_mission_holders_speaks_step_summaries_and_surfac
     assert!(user.sees("The agent cannot start"));
     assert!(user.sees("codex is not installed"));
 
-    // Unfolding Spectate exposes spoken step summaries and omits the synthetic landing holder chip.
-    user.click_in("project-room", "Spectate");
+    // Unfolding it exposes spoken step summaries and omits the synthetic landing holder chip.
+    user.click_in("project-room", "Watch");
     assert!(user.sees("cargo test --workspace: all 49 suites green"));
     let role_buttons: Vec<String> = user.see(|window| {
         window

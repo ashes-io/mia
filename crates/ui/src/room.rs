@@ -607,11 +607,7 @@ impl<'a> ProjectRoom<'a> {
     }
 
     pub fn spectator_headline(&self, l: Language) -> String {
-        let role_count = self
-            .spectator_roles
-            .len()
-            .max(usize::from(!self.spectator_steps.is_empty()));
-        l.background_collaboration(role_count, self.spectator_steps.len())
+        l.background_collaboration(self.spectator_steps.len())
     }
 
     pub fn feed_tail_signature(&self, spectating: bool) -> FeedTailSignature {
@@ -1692,7 +1688,7 @@ mod tests {
         );
         assert_eq!(
             home_only.spectator_headline(Language::EN),
-            Language::EN.background_collaboration(2, 0)
+            "Working together"
         );
 
         let mut worker_a = Session::new(

@@ -445,7 +445,8 @@ impl Render for Overview {
             .update(cx, |desk, cx| desk.oversee(view, sessions, cx));
         let cards = beside_each_other(cards, NARROWEST, BESIDE).items_start();
         let begin = button("begin", begins).self_start().on_click(begin);
-        let below = div().gap(pt(16.)).child(cards).child(begin);
+        let begin = (!self.only_needs).then_some(begin);
+        let below = div().gap(pt(16.)).child(cards).children(begin);
         page("overview", top, below).into_any_element()
     }
 }

@@ -1004,23 +1004,11 @@ impl TemplateForm {
                 cx,
             );
             let job = LiveText::new(template.job.clone(), "", use_job, window, cx);
-            hint(
-                &job.read(cx).input().clone(),
-                |l| l.applicable_when_hint(),
-                window,
-                cx,
-            );
             let identity = LiveLines::with_lines(
                 template.identity.clone(),
                 "",
                 6..=20,
                 use_identity,
-                window,
-                cx,
-            );
-            hint(
-                &identity.read(cx).input().clone(),
-                |l| l.what_an_identity_is(),
                 window,
                 cx,
             );

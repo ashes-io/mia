@@ -833,7 +833,9 @@ async fn files_panel_shows_tiered_memory_searches_promotes_pins_and_refreshes_li
 
     // Primary cards and folded disclosures appear with zero nested tabs.
     let initial = user.everything();
-    assert!(user.sees("Search memory…"), "{initial}");
+    let place_of = |name: &str| initial.find(name).unwrap();
+    assert!(place_of("Identity") < place_of("Search memory…"));
+    assert!(place_of("Search memory…") < place_of("Memory  ·  shop-web"));
     assert!(user.sees("Memory  ·  shop-web"), "{initial}");
     assert!(user.sees("Project memory  ·  shop-web"), "{initial}");
     assert!(
@@ -884,6 +886,8 @@ async fn files_panel_shows_tiered_memory_searches_promotes_pins_and_refreshes_li
         "{results}"
     );
     assert!(results.contains("Project"), "{results}");
+    assert!(results.contains("Identity"), "{results}");
+    assert!(!user.sees("Memory  ·  shop-web"), "{results}");
     user.press("escape");
     assert!(user.sees("Memory  ·  shop-web"));
 

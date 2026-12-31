@@ -985,7 +985,7 @@ async fn custom_templates_and_custom_duties_are_created_edited_and_removed(
     assert_eq!(user.names(Role::Alert), ["Fill this in"; 3]);
 
     user.fill("Position", "Tech lead");
-    user.fill("When to spawn", "Translates UI catalogues cleanly.");
+    user.fill("When to bring it in", "Translates UI catalogues cleanly.");
     user.fill("Instructions", "You keep all four Fluent locales complete.");
     user.click("Create template");
     assert_eq!(user.names(Role::Alert), ["Something else has this name"]);
@@ -1011,7 +1011,7 @@ async fn custom_templates_and_custom_duties_are_created_edited_and_removed(
     // Edit and remove the custom template.
     user.click("Edit: Localization Specialist");
     user.fill(
-        "When to spawn",
+        "When to bring it in",
         "Translates every Fluent catalogue and checks keys.",
     );
     assert_eq!(

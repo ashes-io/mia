@@ -3,7 +3,7 @@ use std::rc::Rc;
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use mia_domain::{
     AgentChoice, Bot, Chosen, CustomDuty, Duty, Formation, Leads, Manner, PassedOver, Team,
-    TeamRow, WhyNot,
+    TeamEntry, TeamRow, WhyNot,
 };
 
 use crate::{
@@ -22,6 +22,8 @@ pub struct LineUp<'a> {
     pub team: Option<&'a Team>,
     /// The duties that the user has added.
     pub own: &'a [CustomDuty],
+    /// Those that have to judge something besides whoever always does in this formation.
+    pub also_judge: &'a [Duty],
 }
 
 type OnChange = Rc<dyn Fn(TeamRow, &mut Window, &mut App)>;
@@ -53,15 +55,20 @@ impl LineUp<'_> {
             };
             let on_change = on_change.clone();
             let entries = row.entries.clone();
-            let set = move |entries, window: &mut Window, cx: &mut App| {
-                on_change(
-                    TeamRow {
-                        entries,
-                        ..row.clone()
-                    },
-                    window,
-                    cx,
-                );
+            let set = move |entries: Vec<TeamEntry>, window: &mut Window, cx: &mut App| {
+                // Somebody else in a place is whom the user wants. Whoever is taken out is just gone.
+                let mut places = entries.iter().zip(&row.entries);
+                let wanted = places.position(|(now, was)| now.who != was.who);
+                let wanted = wanted.filter(|_| entries.len() == row.entries.len());
+                let row = TeamRow {
+                    entries,
+                    ..row.clone()
+                };
+                let row = match wanted {
+                    Some(entry) => row.led_by(entry),
+                    None => row,
+                };
+                on_change(row, window, cx);
             };
             let who = whoever_does_it(desk, people, &entries, (nth, runs), set, cx);
             self.row(&duty, who, why, cx).into_any_element()
@@ -76,7 +83,7 @@ impl LineUp<'_> {
         let has_work = |duty: &Duty| match duty {
             Duty::Lead => rules.lead != Leads::Script,
             duty if duty.manner(self.own) == Manner::Judges => {
-                judges.is_empty() || judges.contains(duty)
+                judges.is_empty() || judges.contains(duty) || self.also_judge.contains(duty)
             }
             _ => true,
         };

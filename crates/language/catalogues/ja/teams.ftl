@@ -24,6 +24,7 @@ take-out = 外す
 cannot-use-tools-of-mia = Miaのツールを使えません
 model-is-gone = このモデルはエージェントからなくなりました
 at-its-limit-until = { $time }まで利用上限
+keeps-failing-here = このミッションで失敗が続いています
 bot-is-gone = このボットはもう存在しません
 bot-is-paused = 一時停止中
 has-much-in-common = 判定する相手と近すぎます

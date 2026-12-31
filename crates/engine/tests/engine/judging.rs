@@ -32,7 +32,7 @@ fn judgement(item: u32, faults: &[&str]) -> Value {
 impl Actor {
     /// Says what is wrong with the work on an item, and is gone.
     #[track_caller]
-    fn judges(self, item: u32, faults: &[&str]) {
+    pub fn judges(self, item: u32, faults: &[&str]) {
         self.calls("judge", judgement(item, faults)).unwrap();
         self.ends(Outcome::Completed);
         self.leaves();
@@ -48,7 +48,7 @@ impl Actor {
 
 impl Led {
     /// Somebody is at work on the codec, which is #2 and has to pass these.
-    fn has_codec_built(&self, bench: &Bench, judges: &[&str]) -> (Actor, PathBuf) {
+    pub fn has_codec_built(&self, bench: &Bench, judges: &[&str]) -> (Actor, PathBuf) {
         self.plans_judged("Codec", &["codec.rs"], judges);
         self.adds("Codec", "build", Some(2)).unwrap();
         bench.next_member()
@@ -68,7 +68,7 @@ impl Led {
 impl Bench {
     /// The next one who gets work to judge, with what they are told.
     #[track_caller]
-    fn next_judge(&self) -> (Actor, String) {
+    pub fn next_judge(&self) -> (Actor, String) {
         let actor = self.stage.enter();
         let told = actor.begins();
         assert!(told.contains("Judge the work on #"), "{told}");

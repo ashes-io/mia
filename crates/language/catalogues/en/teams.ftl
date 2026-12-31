@@ -28,6 +28,7 @@ take-out = Remove
 cannot-use-tools-of-mia = Cannot use Mia's tools
 model-is-gone = The agent no longer has this model
 at-its-limit-until = At its limit until { $time }
+keeps-failing-here = Keeps failing in this mission
 bot-is-gone = This bot no longer exists
 bot-is-paused = Paused
 has-much-in-common = Too much like the one it judges
