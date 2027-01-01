@@ -7,12 +7,15 @@ use mia_domain::{
     Selection, Staff, TemplateSettings, Who, Workbench,
 };
 
-use crate::{bot::template_settings_in, window::desk::Desk};
+use crate::{
+    bot::{as_it_runs, template_settings_in},
+    window::desk::Desk,
+};
 
 /// Everybody who could do a duty, as far as the window has found out.
 pub struct People {
     pub bots: Vec<Bot>,
-    pub profiles: Vec<Profile>,
+    profiles: Vec<Profile>,
     pub now: Timestamp,
     agents: Vec<AgentNow>,
     settings: AgentSettings,
@@ -28,6 +31,8 @@ impl People {
         named: impl IntoIterator<Item = &'a Who>,
         cx: &mut App,
     ) -> Self {
+        let bots = desk.read(cx).workbench().bots.clone();
+        let bots = bots.iter().map(|bot| as_it_runs(desk, bot, cx)).collect();
         let desk = desk.read(cx);
         let (workbench, settings) = (desk.workbench().clone(), desk.agent_settings());
         let templates = template_settings_in(&workbench);
@@ -43,7 +48,7 @@ impl People {
             .collect();
         let now = desk.now();
         desk.agents().clone().update(cx, |known, cx| {
-            let profiles = known.profiles().to_vec();
+            let profiles = known.all().to_vec();
             let agents = profiles.iter().map(|profile| {
                 let found = known.installation(&profile.id, cx).cloned();
                 let is_asked = matches!(found, Some(Ok(_))) && named.contains(&profile.id);
@@ -54,7 +59,7 @@ impl People {
             });
             Self {
                 agents: agents.collect(),
-                bots: workbench.bots.clone(),
+                bots,
                 profiles,
                 now,
                 settings,
@@ -78,6 +83,12 @@ impl People {
             settings: &self.settings,
             templates: &self.templates,
         }
+    }
+
+    /// The agents to choose from.
+    pub fn offered(&self) -> impl Iterator<Item = &Profile> {
+        let is_offered = |it: &&Profile| !self.settings.is_blocked(&it.id);
+        self.profiles.iter().filter(is_offered)
     }
 
     pub fn bot(&self, id: BotId) -> Option<&Bot> {

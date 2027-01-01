@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Measures as _, Named, TextSize as _,
-    bot::{setup_lines, usual_setup},
+    bot::{agent_hurdle, setup_lines, usual_setup},
     button, form, main_button, pt, select, spoken,
     window::desk::{Desk, Page},
 };
@@ -92,7 +92,7 @@ impl Beginning {
         workbench.project(self.project?)
     }
 
-    /// How its agent is run. `None` if mia knows no agent at all.
+    /// How its agent is run. `None` if the user has blocked every agent.
     fn setup(&self, cx: &mut App) -> Option<Setup> {
         self.setup.clone().or_else(|| usual_setup(&self.desk, cx))
     }
@@ -160,7 +160,8 @@ impl Beginning {
         cx: &mut Context<Self>,
     ) -> Vec<FormLine> {
         let Some(setup) = self.setup(cx) else {
-            return Vec::new();
+            let hurdle = agent_hurdle(&self.desk, None, cx);
+            return vec![FormLine::new(cx.language().agent(), div().children(hurdle))];
         };
         let this = cx.weak_entity();
         let change = move |setup, _: &mut Window, cx: &mut App| {

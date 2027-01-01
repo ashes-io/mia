@@ -19,6 +19,7 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, Closeup, Language, Sign, TextSize as _, height, pt,
     setup::successors,
     sign, small_button, spoken,
+    views::settings::unblock,
     window::{desk::Desk, words::joined},
 };
 
@@ -133,6 +134,7 @@ impl Standing {
                         let trust = ProjectCommand::Trust { project, trusted };
                         standing.way(l.trust_project(), trust)
                     }
+                    (Obstacle::Blocked, _) => standing,
                     (Obstacle::ConversationLost, _) => standing.way(l.begin_anew(), anew),
                     // It may be the old conversation that the agent cannot bear.
                     (Obstacle::Crashed(_), _) if session.native_id.is_some() => {
@@ -179,7 +181,15 @@ pub fn standing(
     let p = cx.palette();
     // Nobody wants to hear another name every second, so it does without the time.
     let name = joined([Some(&words), reason.as_ref()].into_iter().flatten());
-    let has_ways = !ways.is_empty();
+    let blocked = SessionState::CannotStart(Obstacle::Blocked);
+    let unblock = (session.state == blocked).then(|| {
+        let (desk, agent, id) = (desk.clone(), session.agent.agent.clone(), session.id);
+        small_button("unblock", cx.language().unblock()).on_click(move |_, _, cx| {
+            unblock(&desk, &agent, cx);
+            desk.update(cx, |desk, cx| desk.send(SessionCommand::Resume(id), cx));
+        })
+    });
+    let has_ways = !ways.is_empty() || unblock.is_some();
     let hand_over = (!others.is_empty()).then(|| {
         let (desk, member) = (desk.clone(), session.id);
         let label = cx.language().hand_over_work();
@@ -226,7 +236,7 @@ pub fn standing(
         .gap_y(pt(4.))
         .child(words)
         .when(has_ways, |line| {
-            let ways = div().h_flex().gap(pt(10.)).children(ways);
+            let ways = div().h_flex().gap(pt(10.)).children(unblock).children(ways);
             line.child(ways.children(hand_over))
         });
     let reason = reason.map(|reason| div().pl(pt(22.)).text_color(p.faint).child(reason));

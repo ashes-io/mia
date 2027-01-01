@@ -100,7 +100,7 @@ impl Look {
 
 /// Everybody who can be chosen: whoever is like the bot, every agent, and every bot of the user.
 fn candidates(people: &People) -> Vec<Who> {
-    let agents = people.profiles.iter().map(|profile| {
+    let agents = people.offered().map(|profile| {
         Who::Agent(AgentChoice {
             agent: profile.id.clone(),
             selection: Selection::default(),

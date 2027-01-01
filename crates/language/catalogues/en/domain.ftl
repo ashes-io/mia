@@ -96,6 +96,7 @@ did-it-arrive = { $count ->
 project-is-no-longer-here = The project is no longer in Mia
 project-is-not-trusted = You have not trusted the project
 does-not-know-the-agent = Mia does not know the agent { $name }
+you-have-blocked-this-agent = You have blocked this agent
 agent-does-not-have-this-mode = The agent does not have this mode
 is-not-installed = { $program } is not installed
 program-does-not-run = { $program } does not run: { $reason }

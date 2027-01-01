@@ -23,7 +23,7 @@ _Avoid_: Profile, cluster, server
 ### Who does the work
 
 **Agent**:
-A coding CLI that Mia runs, such as Claude Code, Codex, Pi, Antigravity CLI or OpenCode, or one that the user has added by naming its command.
+A coding CLI that Mia runs, such as Claude Code, Codex, Pi, Antigravity CLI or OpenCode, or one that the user has added by naming its command. One that the user has **blocked** is started for nothing and offered nowhere until they unblock it.
 _Avoid_: Harness, provider, model
 
 **Bot**:

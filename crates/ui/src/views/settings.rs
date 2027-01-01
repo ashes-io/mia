@@ -34,7 +34,10 @@ use gpui_kit::{
     *,
 };
 
-pub use self::words::{Problem, read_tokens, whole};
+pub use self::{
+    agents::unblock,
+    words::{Problem, read_tokens, whole},
+};
 use self::{
     page::{Entry, Page, page},
     places::Setting,
@@ -175,7 +178,7 @@ impl Settings {
             let agents = self.desk.read(cx).agents().read(cx);
             let templates = template_settings(&self.desk, cx);
             let own = mission::missions(&self.desk, cx).duties;
-            let all = places::all(agents.profiles(), &templates, &own, cx.language());
+            let all = places::all(agents.all(), &templates, &own, cx.language());
             places::search(query, all)
         })
     }

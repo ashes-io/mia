@@ -93,6 +93,7 @@ did-it-arrive = { $count ->
 project-is-no-longer-here = 项目已从Mia移除
 project-is-not-trusted = 项目未受信任
 does-not-know-the-agent = Mia不支持名为{ $name }的agent
+you-have-blocked-this-agent = 你已屏蔽这个agent
 agent-does-not-have-this-mode = 此agent不支持该模式
 is-not-installed = 未安装{ $program }
 program-does-not-run = 无法运行{ $program }：{ $reason }

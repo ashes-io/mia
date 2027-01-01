@@ -97,6 +97,7 @@ mia service       # 不打开窗口，在没有显示器的环境中也能工作
 
 - **Mia保存的内容**位于`~/.mia`（Windows上为`%USERPROFILE%\.mia`）：主数据库保存bot、会话和设置，独立记忆库（`memory/memory.db`）保存分层可检索记忆，以及浏览器数据与缓存、每个bot保存身份和笔记的文件夹和worker的worktree。在Mia未运行时复制这个文件夹，即为一份备份。
 - **agent使用自己的登录，Mia不需要单独配置模型API密钥。** Mia不会读取、也不会询问agent的凭据；它们（包括提交说明、pull request描述等简短辅助文本）都直接按你已有的agent配置运行，发送给服务商的内容只涉及你和服务商。每个agent只用你给它的那一份登录：Mia不保存多个账号，也不查询用量。设备配对密钥等机密保存在系统的钥匙串中，不会出现在Mia的文件或日志里。
+- **由你决定Mia可以使用哪些agent。** 在设置的**Agent**列表中关闭某个agent的开关，Mia就不会再启动它，也不会在任何地方提供它，直到你重新打开。
 - **Mia如实表明身份。** 在聊天中，Claude Code、Codex和OpenCode会告诉服务商，驱动它们的程序是Mia。如果你使用的网关只接受Codex自己的名称，请在设置的**Agent**、**Codex**、**环境变量**中，将`CODEX_INTERNAL_ORIGINATOR_OVERRIDE`设为`codex_cli_rs`。
 - **Mia自身不向外发送任何内容**：没有遥测，不检查更新，也不直接调用模型服务商。它仅通过`gh`连接GitHub，仅在你配对设备时连接你的另一台电脑，仅在你要求下载浏览器时连接Google。
 - **你的项目**：Mia在仓库中为worker建立独立的worktree和分支，验证通过后自动合并到本地目标分支；如遇冲突或未提交的改动，会停下来由你决定。

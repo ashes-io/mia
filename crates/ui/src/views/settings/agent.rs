@@ -209,7 +209,7 @@ impl AgentPage {
         let has_to_answer = matches!(self.start, Start::Command(_)) && profile.chat.is_some();
         match (found, models) {
             (None, _) => line.child(wait(words)),
-            (Some(Err(obstacle)), _) => obstacle_note(profile, obstacle, agents, cx),
+            (Some(Err(obstacle)), _) => obstacle_note(profile, obstacle, &self.desk, cx),
             (Some(Ok(_)), None) if has_to_answer => {
                 line.child(wait(l.waiting_for_its_answer().into()))
             }

@@ -294,8 +294,31 @@ impl Core {
         {
             return self.setup_for_agent(choice.clone());
         }
+        self.usual_setup()
+    }
+
+    /// A bot as it begins something new: as the user has set it up, or with the usual agent while
+    /// they have blocked its own. It may do no more then than before.
+    pub fn as_it_runs(&self, bot: &Bot) -> Bot {
+        let mut bot = bot.clone();
+        if self.is_blocked(&bot.agent.agent)
+            && let Ok((agent, mode, _)) = self.usual_setup()
+        {
+            if self
+                .check_permission(&agent.agent, mode, bot.permission)
+                .is_err()
+            {
+                bot.permission = PermissionMode::Ask;
+            }
+            (bot.agent, bot.mode) = (agent, Some(mode));
+        }
+        bot
+    }
+
+    /// How somebody is run for whom nothing is chosen.
+    fn usual_setup(&self) -> Result<(AgentChoice, Mode, PermissionMode), Refused> {
         let settings: AgentSettings = self.setting(AgentSettings::NAME);
-        if let Some(default_id) = &settings.default
+        if let Some(default_id) = settings.usual_agent()
             && self.agent(default_id).is_some()
         {
             let choice = AgentChoice {
@@ -318,12 +341,10 @@ impl Core {
             });
         }
         let known = all_agents(&self.agents, &settings);
-        let able = known
-            .iter()
-            .map(|a| a.profile().id)
-            .find(|id| self.is_agent_able(id));
-        let fallback = able.or_else(|| known.first().map(|a| a.profile().id));
-        let agent = fallback.ok_or_else(|| Obstacle::UnknownAgent("agent".into()))?;
+        let known = known.iter().map(|agent| agent.profile().id);
+        let known: Vec<_> = known.filter(|id| !settings.is_blocked(id)).collect();
+        let able = known.iter().find(|id| self.is_agent_able(id));
+        let agent = able.or(known.first()).ok_or(Obstacle::Blocked)?.clone();
         self.setup_for_agent(AgentChoice {
             agent,
             selection: Selection::default(),
@@ -415,6 +436,7 @@ impl Core {
         let (agent, mode, permission, portrait, position, template) = {
             let workbench = self.ledger.workbench();
             let bot = workbench.bot(space.bot).ok_or(Refused::Gone)?;
+            let bot = self.as_it_runs(bot);
             let mode = self.mode(&bot.agent.agent, bot.mode)?;
             let template = bot.template.clone().or_else(|| {
                 workbench
@@ -489,7 +511,8 @@ impl Core {
                 }
                 home.template.get_or_insert_with(|| tpl.id.clone());
             }
-            return Ok(home_id);
+            let space = self.known(home_id)?.space();
+            return space.map_or(Ok(home_id), |space| self.home(space));
         }
 
         self.spawn_template_bot_session(project, tpl, new_id(), None, None)
@@ -567,6 +590,11 @@ impl Core {
         if let Some((target_session, target_space)) =
             self.match_existing_mention(project, &words.text)
         {
+            let agent = &self.known(target_session)?.agent.agent;
+            let target_session = match self.is_blocked(agent) {
+                true => self.home(target_space)?,
+                false => target_session,
+            };
             if self.session_is_in_mission_or_proposal(target_session) {
                 if self.ledger.workbench().is_paused(target_space) {
                     return Err(Refused::BotPaused);

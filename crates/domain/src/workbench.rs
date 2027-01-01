@@ -9,10 +9,11 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    AgentId, Automation, AutomationId, Bot, BotId, Chain, ChainId, Contents, Decision, Delivery,
-    Item, ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission, MissionId,
-    Outcome, PageId, PageRequest, Party, PictureId, Post, Presence, Project, ProjectId, Proposal,
-    Role, Session, SessionId, SessionState, Setback, SharedList, Space, Standstill, Verdict, Wish,
+    AgentId, AgentSettings, Automation, AutomationId, Bot, BotId, Chain, ChainId, Contents,
+    Decision, Delivery, Item, ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId,
+    Mission, MissionId, Outcome, PageId, PageRequest, Party, PictureId, Post, Presence, Project,
+    ProjectId, Proposal, Role, Session, SessionId, SessionState, Setback, SharedList, Space,
+    Standstill, Verdict, Wish,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -473,9 +474,18 @@ impl Workbench {
     }
 
     /// The primary unarchived Home session of a bot in `space`: fallback space-level inbox for
-    /// inter-bot mail addressed by bot name, `RunIn::Home` automations, and legacy records.
+    /// inter-bot mail addressed by bot name, `RunIn::Home` automations, and legacy records. One
+    /// whose agent the user has blocked is the last choice.
     pub fn home(&self, space: Space) -> Option<&Session> {
-        self.homes(space).next()
+        let first = self.homes(space).next()?;
+        if self.homes(space).nth(1).is_none() {
+            return Some(first);
+        }
+        let agents = self.settings.get(AgentSettings::NAME);
+        let agents = agents.and_then(|it| AgentSettings::deserialize(it).ok());
+        let agents = agents.unwrap_or_default();
+        let able = |home: &&Session| !agents.is_blocked(&home.agent.agent);
+        self.homes(space).find(able).or(Some(first))
     }
 
     /// The session that currently receives messages addressed to `party`.

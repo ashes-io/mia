@@ -19,8 +19,7 @@ use gpui_kit::{
 };
 use mia_domain::{
     AgentChoice, BotTemplate, CustomDuty, Duty, MemoryCommand, MemoryFilter, MemoryId, MemoryKind,
-    MemoryRecord, MemoryScope, MemoryTier, MissionSettings, Profile, ProjectId, Selection,
-    TemplateSettings,
+    MemoryRecord, MemoryScope, MemoryTier, MissionSettings, ProjectId, Selection, TemplateSettings,
 };
 use uuid::Uuid;
 
@@ -1131,20 +1130,22 @@ fn agent_choice_picker(
 ) -> AnyElement {
     let l = cx.language();
     let id = id.into();
-    let profiles: Vec<Profile> = desk.read(cx).agents().read(cx).profiles().to_vec();
     let (tile, label): (Option<AnyElement>, SharedString) = match current {
         None => (None, l.default_auto_agent().into()),
         Some(choice) => {
-            let profile = profiles.iter().find(|it| it.id == choice.agent);
+            let agents = desk.read(cx).agents().clone();
+            let profile = agents.read(cx).profile(&choice.agent).cloned();
+            let profile = profile.as_ref();
             let name = profile.map_or(&choice.agent.0, |it| &it.name).to_owned();
             let tile = profile.map(|it| agent_tile(it.tile, pt(13.)).into_any_element());
-            let agents = desk.read(cx).agents().clone();
             let models = agents
                 .update(cx, |agents, cx| agents.models(&choice.agent, cx).cloned())
                 .and_then(Result::ok)
                 .unwrap_or_default();
             let chosen = words_of(&choice.selection, None, &models);
-            let text = joined(std::iter::once(&name).chain(&chosen));
+            let is_blocked = desk.read(cx).agent_settings().is_blocked(&choice.agent);
+            let blocked = is_blocked.then(|| l.is_blocked().to_owned());
+            let text = joined(std::iter::once(&name).chain(&chosen).chain(&blocked));
             (tile, text.into())
         }
     };
@@ -1166,7 +1167,8 @@ fn agent_choice_picker(
             let l = cx.language();
             let p = cx.palette();
             let popover = cx.entity();
-            let profiles = desk.read(cx).agents().read(cx).profiles().to_vec();
+            let agents = desk.read(cx).agents().read(cx);
+            let profiles: Vec<_> = agents.offered().cloned().collect();
 
             let is_auto = current.is_none();
             let on_auto = on_change.clone();

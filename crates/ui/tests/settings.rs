@@ -316,6 +316,36 @@ async fn an_agent_that_is_missing_leads_to_its_own_guide(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+async fn a_blocked_agent_is_offered_only_where_it_can_be_unblocked(cx: &mut TestAppContext) {
+    let mut user = in_settings("Agents", cx).await;
+    user.click("Use Claude Code");
+    let blocked = |user: &User| {
+        let agents = agent_settings(user).agents;
+        let blocked = agents.into_iter().filter(|(_, it)| it.blocked);
+        blocked.map(|(id, _)| id.0).collect::<Vec<_>>()
+    };
+    assert_eq!(blocked(&user), ["claude"]);
+    user.click("First installed");
+    assert!(user.sees("Codex") && !user.sees("Claude Code"));
+    user.press("escape");
+    user.click("Claude Code, claude, Blocked");
+    assert!(
+        user.sees("You have blocked Claude Code. Mia starts it for nothing and offers it nowhere.")
+    );
+    user.click("Unblock");
+    assert_eq!(blocked(&user), [""; 0]);
+    user.pause();
+    assert!(user.sees("2.1.357  ·  /usr/bin/claude"));
+
+    user.click("Agents");
+    user.click("Use Claude Code");
+    user.click("Use Claude Code");
+    assert_eq!(blocked(&user), [""; 0]);
+    user.pause();
+    assert!(user.sees(CLAUDE));
+}
+
+#[gpui_kit::test]
 async fn what_is_usual_for_an_agent_is_kept_at_once(cx: &mut TestAppContext) {
     let mut user = in_settings("Agents", cx).await;
     user.click("First installed");

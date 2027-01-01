@@ -389,6 +389,18 @@ pub const SCENES: &[Scene] = &[
         }],
     },
     Scene {
+        name: "start-blocked-agent",
+        state: |l| without(&["agy"], with_all_agents(nobody_yet(l))),
+        memory: || json!({}),
+        acts: &[|window, cx| window.within("start").click("agent", cx)],
+    },
+    Scene {
+        name: "start-blocked-agents",
+        state: |l| without(&["claude", "codex", "pi"], nobody_yet(l)),
+        memory: || json!({}),
+        acts: &[],
+    },
+    Scene {
         name: "start-pictures",
         state: nobody_yet,
         memory: || json!({}),
@@ -710,6 +722,18 @@ pub const SCENES: &[Scene] = &[
         name: "settings-missing-agent",
         state: usual,
         memory: || set_at(json!({ "Agent": "pi" })),
+        acts: &[],
+    },
+    Scene {
+        name: "settings-blocked-agents",
+        state: |l| without(&["agy"], with_all_agents(usual(l))),
+        memory: || set_at(json!("Agents")),
+        acts: &[],
+    },
+    Scene {
+        name: "settings-blocked-agent",
+        state: |l| without(&["agy"], with_all_agents(usual(l))),
+        memory: || set_at(json!({ "Agent": "agy" })),
         acts: &[],
     },
     Scene {
@@ -1123,6 +1147,12 @@ pub const SCENES: &[Scene] = &[
         state: at_home,
         memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
         acts: &[|window, cx| click("profile", "Codex, 0.180.0", window, cx)],
+    },
+    Scene {
+        name: "profile-blocked-agent",
+        state: |l| without(&["claude"], at_home(l)),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
+        acts: &[],
     },
     Scene {
         name: "files",
@@ -1619,6 +1649,17 @@ pub const SCENES: &[Scene] = &[
             talk.live = Live::default();
             let state = SessionState::CannotStart(Obstacle::Crashed(crash()));
             talking(l, state, talk)
+        },
+        memory: || opened(SHOWN),
+        acts: &[],
+    },
+    Scene {
+        name: "talk-blocked",
+        state: |l| {
+            let mut talk = sample::emoji(l);
+            talk.live = Live::default();
+            let state = SessionState::CannotStart(Obstacle::Blocked);
+            without(&["claude"], talking(l, state, talk))
         },
         memory: || opened(SHOWN),
         acts: &[],
@@ -2767,6 +2808,20 @@ fn with_agents(l: Language) -> State {
     state
 }
 
+/// The user has blocked these agents.
+fn without(agents: &[&str], mut state: State) -> State {
+    let blocked = agents
+        .iter()
+        .map(|id| ((*id).into(), json!({ "blocked": true })));
+    let blocked: serde_json::Map<String, Value> = blocked.collect();
+    if let Ok(workbench) = &mut state.workbench {
+        workbench
+            .settings
+            .insert(AgentSettings::NAME.into(), json!({ "agents": blocked }));
+    }
+    state
+}
+
 /// Five agents, each with a model that can think harder or less hard.
 fn with_all_agents(state: State) -> State {
     let mut agents = sample::cast();
@@ -2809,6 +2864,7 @@ fn with_all_agents(state: State) -> State {
         let mut other = agents[1].clone();
         other.profile.id = AgentId(id.into());
         other.profile.name = name.into();
+        other.profile.program = id.into();
         other.profile.tile = AgentTile { letter, color };
         other.found = Ok(Installation {
             program: format!("/usr/bin/{id}").into(),

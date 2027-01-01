@@ -393,6 +393,7 @@ impl Language {
             Obstacle::NoProject => self.project_is_no_longer_here().into(),
             Obstacle::NotTrusted => self.project_is_not_trusted().into(),
             Obstacle::UnknownAgent(agent) => self.does_not_know_the_agent(&agent.to_string()),
+            Obstacle::Blocked => self.you_have_blocked_this_agent().into(),
             Obstacle::NoSuchMode => self.agent_does_not_have_this_mode().into(),
             Obstacle::NotInstalled(program) => self.is_not_installed(program),
             Obstacle::Broken { program, reason } => self.program_does_not_run(program, reason),
