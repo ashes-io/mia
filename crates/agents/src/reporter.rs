@@ -540,7 +540,7 @@ impl Drop for Conversation {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::{path::MAIN_SEPARATOR_STR, sync::Arc};
 
     use mia_domain::{Dialog, FileChange, InputId, TrustedFolder};
     use uuid::Uuid;
@@ -555,6 +555,11 @@ mod tests {
         fn take(&self) -> Vec<Update> {
             std::mem::take(&mut *self.0.lock().unwrap())
         }
+    }
+
+    /// Paths as they are written on this system.
+    fn native(paths: &str) -> String {
+        paths.replace('/', MAIN_SEPARATOR_STR)
     }
 
     fn reporter(agent: &str, resume: Option<&str>) -> Result<(Reporter, Heard), OpenError> {
@@ -573,8 +578,8 @@ mod tests {
         };
         let agent = AgentId(agent.into());
         let setup = Setup {
-            folder: TrustedFolder::made_by_mia("/work/places/shop-1"),
-            project: Some(TrustedFolder::made_by_mia("/work/shop")),
+            folder: TrustedFolder::made_by_mia(native("/work/places/shop-1")),
+            project: Some(TrustedFolder::made_by_mia(native("/work/shop"))),
             private: "/work/private".into(),
             resume: resume.map(Into::into),
             settings: Settings::default(),
@@ -661,15 +666,15 @@ mod tests {
     #[test]
     fn a_file_is_named_as_seen_from_where_the_agent_works() {
         let change = |path: &str, from: &str| FileChange {
-            path: path.into(),
-            kind: ChangeKind::Moved { from: from.into() },
+            path: native(path),
+            kind: ChangeKind::Moved { from: native(from) },
             hunks: Vec::new(),
         };
         let named = |kind, title: &str| {
             let (reporter, heard) = new();
             let mut told = running("a");
             told.call.kind = kind;
-            told.call.title = title.into();
+            told.call.title = native(title);
             told.call.changes = vec![change("/work/places/shop-1/b.rs", "/work/shop/a.rs")];
             reporter.tell(Update::Running(told));
             let [Update::Running(told)] = &heard.take()[..] else {
@@ -688,11 +693,11 @@ mod tests {
             ("/work/places/shop-10/a.rs", "/work/places/shop-10/a.rs"),
             ("/etc/work/shop/a.rs", "/etc/work/shop/a.rs"),
         ] {
-            assert_eq!(named(ToolKind::Edit, title), expected);
+            assert_eq!(named(ToolKind::Edit, title), native(expected));
         }
         // A command is told letter by letter.
         let command = "cat /work/places/shop-1/a.rs";
-        assert_eq!(named(ToolKind::Run, command), command);
+        assert_eq!(named(ToolKind::Run, command), native(command));
     }
 
     #[test]
