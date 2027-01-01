@@ -6,9 +6,9 @@ use image::{Rgb, RgbImage};
 use mia_agents::{Author, OpenError, Settings};
 use mia_bridge::{Call, ToolResult};
 use mia_domain::{
-    ChangeKind, Choice, Dialog, Effect, Entry, Inquiry, Line, Mode, Notice, OptionKind, Outcome,
-    Passage, PermissionMode, Response, Signal, SlashCommand, Subject as About, ToolEnd, ToolKind,
-    Update, Usage,
+    AgentCommand, ChangeKind, Choice, Dialog, Effect, Entry, Inquiry, Line, Mode, Notice,
+    OptionKind, Outcome, Passage, PermissionMode, Response, Signal, Subject as About, ToolEnd,
+    ToolKind, Update, Usage,
 };
 use mock_api::{Answer, Failure, Message};
 use serde_json::json;
@@ -200,11 +200,16 @@ fn is_offered_and_run(subject: &Subject, name: &str, place: impl Fn(&Bench) -> P
     fs::write(&file, format!("---\n{description}\n---\n{task}\n")).unwrap();
 
     let mut session = bench.try_open(Mode::Chat, bench.setup()).unwrap();
-    let is_it = |command: &SlashCommand| {
+    let is_it = |command: &&AgentCommand| {
         command.name == name && command.description.contains("Releases a version.")
     };
-    session.until(|update| matches!(update, Update::Commands(all) if all.iter().any(is_it)));
-    let id = session.say(&format!("/{name} It is 1.2"));
+    let found = |update: &Update| match update {
+        Update::Commands(all) => all.iter().find(is_it).map(AgentCommand::written),
+        _ => None,
+    };
+    let offered = session.until(|update| found(update).is_some());
+    let written = offered.last().and_then(found).unwrap();
+    let id = session.say(&format!("{written} It is 1.2"));
     let updates = session.turn();
 
     assert!(taken(&updates, id).is_some(), "{updates:#?}");

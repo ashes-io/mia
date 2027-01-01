@@ -74,6 +74,9 @@ pub struct Capabilities {
     /// Its model sees the pictures that come with the user's words. Otherwise the words say where
     /// their files are.
     pub takes_pictures: bool,
+    /// The `@` by which the user names a file stays before its path. Otherwise only the path
+    /// stands among the words.
+    pub marks_files: bool,
 }
 
 /// Where the user has an agent.

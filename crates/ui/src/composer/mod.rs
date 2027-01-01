@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Entry, PictureId, Prompt, Session, SessionCommand, SessionId, SessionState, WishedMission,
-    Words,
+    Entry, PictureId, Prefix, Prompt, Session, SessionCommand, SessionId, SessionState,
+    WishedMission, Words,
 };
 
 pub use self::queue::queue;
@@ -473,11 +473,13 @@ impl Composer {
 
     fn offer_commands(&self, session: &Session, cx: &mut Context<Self>) {
         let desk = self.desk.read(cx);
-        let commands = desk
-            .commands(&session.agent.agent, session.project)
-            .to_vec();
-        self.words
-            .update(cx, |words, _| words.set_commands(commands));
+        let agent = &session.agent.agent;
+        let commands = desk.commands(agent, session.project).to_vec();
+        let known = desk.agents().read(cx).profile(agent);
+        let capabilities = known.and_then(|it| it.capabilities(session.mode)).cloned();
+        self.words.update(cx, |words, _| {
+            words.write_to(commands, capabilities.as_ref());
+        });
     }
 
     /// Says to whom the user speaks here.
@@ -498,9 +500,16 @@ impl Composer {
             None => l.write_to(&who),
         });
         let commands = desk.commands(&session.agent.agent, session.project);
+        let has = |prefix: Prefix| commands.iter().any(|it| it.prefix == prefix);
+        let prefixes = [
+            has(Prefix::Slash).then(|| l.a_slash_for_commands()),
+            has(Prefix::Dollar).then(|| l.a_dollar_for_skills()),
+            Some(l.an_at_sign_for_names()),
+        ];
+        let prefixes: Vec<_> = prefixes.into_iter().flatten().collect();
         let has_room = matches!(self.room, Room::Enough);
         let invitation = match is_free && has_room && !commands.is_empty() {
-            true => l.with_what_can_be_completed(&invitation).into(),
+            true => format!("{invitation}   {}", prefixes.join(" · ")).into(),
             false => invitation,
         };
         if self.invitation != invitation {

@@ -539,12 +539,13 @@ impl Start {
             .and_then(|setup| agent_hurdle(&self.desk, setup, cx));
         let is_able = agent_hurdle.is_none();
         let desk = self.desk.read(cx);
-        let commands = setup.as_ref().map(|setup| {
-            let project = desk.trusted_start_project();
-            desk.commands(&setup.agent.agent, project).to_vec()
-        });
+        let agent = setup.as_ref().map(|setup| &setup.agent.agent);
+        let project = desk.trusted_start_project();
+        let commands = agent.map(|agent| desk.commands(agent, project).to_vec());
+        let known = agent.and_then(|agent| desk.agents().read(cx).profile(agent));
+        let capabilities = known.and_then(|it| it.chat.clone());
         self.words.update(cx, |words, _| {
-            words.set_commands(commands.unwrap_or_default())
+            words.write_to(commands.unwrap_or_default(), capabilities.as_ref());
         });
         let (permission, agent) = setup.map(|it| self.setup_chips(&it, cx)).unzip();
         let this = cx.weak_entity();

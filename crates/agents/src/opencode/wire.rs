@@ -1,9 +1,13 @@
 //! What OpenCode's loopback HTTP endpoints and Server-Sent Events say, as far as Mia uses them.
 
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Deserializer};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -193,21 +197,49 @@ pub fn inbox_id(reply: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// What a user can begin with a slash.
+/// What a user can name.
 #[derive(Clone, Deserialize)]
 pub struct Offered {
-    /// Only a skill has one.
+    /// A command has none.
     pub id: Option<String>,
     pub name: String,
     #[serde(default)]
-    pub description: String,
+    pub description: Option<String>,
+    /// Only an agent has one.
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 impl Offered {
-    /// What stands after the slash.
-    pub fn command(&self) -> &str {
+    /// What stands after the prefix.
+    pub fn called(&self) -> &str {
         self.id.as_deref().unwrap_or(&self.name)
     }
+
+    pub fn is_agent(&self) -> bool {
+        self.mode.is_some()
+    }
+
+    /// Whether the user can name it. The agent they speak to is chosen elsewhere.
+    pub fn is_for_the_user(&self) -> bool {
+        !self.hidden && self.mode.as_deref() != Some("primary")
+    }
+}
+
+/// How OpenCode is told of a file or a folder.
+pub fn attachment(path: &Path) -> Value {
+    const IN_A_PATH: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'/')
+        .remove(b'.')
+        .remove(b'-')
+        .remove(b'_');
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    let place = path.to_string_lossy();
+    json!({
+        "uri": format!("file://{}", utf8_percent_encode(&place, IN_A_PATH)),
+        "name": name.to_string_lossy(),
+    })
 }
 
 /// One event from OpenCode's `/api/event` stream.

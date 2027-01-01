@@ -18,10 +18,10 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
-    Command, Deed, DutyId, Item, ItemId, Matter, MissionId, Mode, Need, NewSession, PageId,
-    Presence, ProjectId, Proposal, Refused, Session, SessionCommand, SessionId, SessionState,
-    SlashCommand, Space, UserSettings, Words, Workbench,
+    AgentCommand, AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings,
+    ChainId, Command, Deed, DutyId, Item, ItemId, Matter, MissionId, Mode, Need, NewSession,
+    PageId, Presence, ProjectId, Proposal, Refused, Session, SessionCommand, SessionId,
+    SessionState, Space, UserSettings, Words, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -188,7 +188,7 @@ struct Memory {
 struct Offered {
     agent: AgentId,
     project: Option<ProjectId>,
-    commands: Vec<SlashCommand>,
+    commands: Vec<AgentCommand>,
 }
 
 impl Default for Memory {
@@ -1875,7 +1875,7 @@ impl Desk {
     }
 
     /// What this agent offers after a slash in this project, as far as it has ever run there.
-    pub fn commands(&self, agent: &AgentId, project: Option<ProjectId>) -> &[SlashCommand] {
+    pub fn commands(&self, agent: &AgentId, project: Option<ProjectId>) -> &[AgentCommand] {
         let mut offered = self.memory.offered.iter();
         let offered = offered.find(|it| it.agent == *agent && it.project == project);
         offered.map_or(&[], |it| &it.commands)
@@ -1885,7 +1885,7 @@ impl Desk {
     pub fn keep_commands(
         &mut self,
         session: SessionId,
-        commands: Vec<SlashCommand>,
+        commands: Vec<AgentCommand>,
         cx: &mut Context<Self>,
     ) {
         let Some(session) = self.workbench.session(session) else {

@@ -89,7 +89,9 @@ pub use id::{
 };
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decided, Decision, Item, ItemError, ItemState, Past};
-pub use live::{Activity, Context, Live, Retry, Running, SlashCommand, Step, StepState, Update};
+pub use live::{
+    Activity, AgentCommand, Context, Live, Prefix, Retry, Running, Step, StepState, Update,
+};
 pub use mailbox::{Hold, MailStep, Receiver};
 pub use memory::{
     LONG_TERM_SOFT_MAX_BYTES, LONG_TERM_SOFT_MAX_ITEMS, MAX_MEMORY_BYTES, MAX_TTL_DAYS,

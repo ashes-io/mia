@@ -14,8 +14,8 @@ use std::{
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Answer, Approval, Context, Decision, Effect, Entry, InputId, Inquiry, InquiryId, Notice,
-    Outcome, Passage, Response, Retry, Running, Signal, SlashCommand, Subject, ToolCall, ToolEnd,
+    AgentCommand, Answer, Approval, Context, Decision, Effect, Entry, InputId, Inquiry, InquiryId,
+    Notice, Outcome, Passage, Prefix, Response, Retry, Running, Signal, Subject, ToolCall, ToolEnd,
     Update, Usage,
 };
 use mia_terminal::{Event as TermEvent, State as TermState, Status, Terminal};
@@ -388,8 +388,10 @@ fn run_action(client: &Client, shared: &Shared, action: Action) {
                 let mut answer = client.ask("GET", path, None).unwrap_or_default();
                 Vec::<Offered>::deserialize(answer["data"].take()).unwrap_or_default()
             };
-            let mut offered = list("/api/command");
-            offered.extend(list("/api/skill"));
+            let mut offered = ["/api/command", "/api/skill", "/api/agent"]
+                .map(list)
+                .concat();
+            offered.retain(Offered::is_for_the_user);
             lock(&shared.session).offer(offered);
         }
         Action::DeleteInbox { session, inbox_id } => {
@@ -470,39 +472,40 @@ impl Session {
     fn send(&mut self, input: Input) -> Vec<Action> {
         match input.author {
             Author::User => {
-                let files: Vec<Value> = input
-                    .pictures
-                    .iter()
-                    .map(|path| {
-                        let name = path
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| "image.png".into());
-                        json!({
-                            "uri": format!("file://{}", path.display()),
-                            "name": name,
-                        })
-                    })
-                    .collect();
                 let mut body = json!({
                     "text": input.text,
                     "delivery": "steer",
                 });
-                if !files.is_empty() {
-                    body["files"] = Value::Array(files);
+                // OpenCode takes a prefix for a part of the text.
+                let pictures = input.pictures.iter().map(|it| wire::attachment(it));
+                let mut files: Vec<_> = pictures.collect();
+                let (mut skills, mut agents) = (Vec::new(), Vec::new());
+                for name in Prefix::At.names_in(&input.text) {
+                    let file = self.folder.join(name);
+                    match self.offered.iter().find(|it| it.called() == name) {
+                        Some(it) if it.is_agent() => agents.push(json!({"name": name})),
+                        Some(Offered { id: Some(id), .. }) => skills.push(json!({"id": id})),
+                        _ if file.exists() => files.push(wire::attachment(&file)),
+                        _ => {}
+                    }
                 }
-                // OpenCode takes a slash for a part of the text.
                 let mut way = "prompt";
-                if let Some((name, rest)) = SlashCommand::read(&input.text)
-                    && let Some(offered) = self.offered.iter().find(|it| it.command() == name)
+                if let Some((name, rest)) = AgentCommand::read(&input.text)
+                    && let Some(offered) = self.offered.iter().find(|it| it.called() == name)
+                    && !offered.is_agent()
                 {
                     match &offered.id {
-                        Some(id) => body["skills"] = json!([{"id": id}]),
+                        Some(id) => skills.push(json!({"id": id})),
                         None => {
                             way = "command";
                             body["name"] = json!(name);
                             body["text"] = json!(rest);
                         }
+                    }
+                }
+                for (what, named) in [("files", files), ("skills", skills), ("agents", agents)] {
+                    if !named.is_empty() {
+                        body[what] = named.into();
                     }
                 }
                 vec![Action::PostInput {
@@ -554,10 +557,18 @@ impl Session {
     }
 
     fn offer(&mut self, offered: Vec<Offered>) {
-        let commands = offered.iter().map(|it| SlashCommand {
-            name: it.command().to_owned(),
-            description: it.description.clone(),
-            hint: None,
+        let commands = offered.iter().flat_map(|it| {
+            let prefixes: &[Prefix] = match (&it.id, it.is_agent()) {
+                (None, _) => &[Prefix::Slash],
+                (Some(_), false) => &[Prefix::Slash, Prefix::At],
+                (Some(_), true) => &[Prefix::At],
+            };
+            prefixes.iter().map(|&prefix| AgentCommand {
+                prefix,
+                name: it.called().to_owned(),
+                description: it.description.clone().unwrap_or_default(),
+                hint: None,
+            })
         });
         self.tell(Update::Commands(commands.collect()));
         self.offered = offered;

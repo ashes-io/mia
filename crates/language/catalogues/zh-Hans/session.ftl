@@ -4,7 +4,9 @@
 what-to-say = 消息
 mention-someone = 提及对象
 commands-of-the-agent = agent的命令
-with-what-can-be-completed = { $invitation }   / 命令 · @ 名字和文件
+a-slash-for-commands = / 命令
+a-dollar-for-skills = $ 技能
+an-at-sign-for-names = @ 名字和文件
 write-to = 发送消息给{ $name }…
 write-to-a-worker-of = 发送消息给{ $name }的worker…
 send = 发送

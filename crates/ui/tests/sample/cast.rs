@@ -19,6 +19,7 @@ pub fn added(agent: &CustomAgent) -> Profile {
         reports_usage: false,
         has_tools: true,
         takes_pictures: is_chat,
+        marks_files: false,
     };
     let permissions = vec![PermissionMode::Ask, PermissionMode::FullAccess];
     Profile {
@@ -51,6 +52,7 @@ pub fn cast() -> Vec<Cast> {
             reports_usage: true,
             has_tools: true,
             takes_pictures: true,
+            marks_files: id == "claude",
         };
         Cast {
             profile: Profile {

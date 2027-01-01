@@ -50,6 +50,7 @@ impl Agent for Claude {
             reports_usage: true,
             has_tools: true,
             takes_pictures: true,
+            marks_files: true,
         };
         Profile {
             id: AgentId("claude".into()),

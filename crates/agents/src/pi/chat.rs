@@ -10,8 +10,8 @@ use std::{
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Answer, Approval, Decision, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage,
-    Response, Retry, Running, Signal, SlashCommand, Subject, ToolEnd, Update, Usage,
+    AgentCommand, Answer, Approval, Decision, Effect, Entry, Inquiry, InquiryId, Notice, Outcome,
+    Passage, Prefix, Response, Retry, Running, Signal, Subject, ToolEnd, Update, Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -300,7 +300,8 @@ impl Reader {
         if id == COMMANDS {
             let known = Commands::deserialize(data).unwrap_or_default().commands;
             let commands = known.into_iter().filter(|it| it.name != OWN_COMMAND);
-            let commands = commands.map(|command| SlashCommand {
+            let commands = commands.map(|command| AgentCommand {
+                prefix: Prefix::Slash,
                 name: command.name,
                 description: command.description,
                 hint: None,

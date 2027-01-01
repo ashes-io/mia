@@ -8,9 +8,9 @@ use std::{
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Answer, Approval, Context, Decision, Dialog, Effect, Entry, InputId, Inquiry, InquiryId,
-    Notice, Outcome, Passage, Response, Retry, Running, Signal, SlashCommand, Subject, ToolCall,
-    ToolKind, Update, Usage,
+    AgentCommand, Answer, Approval, Context, Decision, Dialog, Effect, Entry, InputId, Inquiry,
+    InquiryId, Notice, Outcome, Passage, Prefix, Response, Retry, Running, Signal, Subject,
+    ToolCall, ToolKind, Update, Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -203,7 +203,8 @@ impl Conversation {
     }
 
     fn offer_skills(&self) {
-        let commands = self.skills.iter().map(|skill| SlashCommand {
+        let commands = self.skills.iter().map(|skill| AgentCommand {
+            prefix: Prefix::Dollar,
             name: skill.name.clone(),
             description: (skill.short_description.as_ref())
                 .unwrap_or(&skill.description)
@@ -286,11 +287,11 @@ impl Connection for Conversation {
                 let mut parts: Vec<_> = pictures
                     .map(|file| json!({"type": "localImage", "path": file}))
                     .collect();
-                // Codex takes a slash for a part of the text.
-                let named = SlashCommand::read(&text).map(|(name, _)| name);
-                let skill = self.skills.iter().find(|it| Some(&*it.name) == named);
-                if let Some(wire::Skill { name, path, .. }) = skill {
-                    parts.push(json!({"type": "skill", "name": name, "path": path}));
+                let named = Prefix::Dollar.names_in(&text);
+                for wire::Skill { name, path, .. } in &self.skills {
+                    if named.contains(&&**name) {
+                        parts.push(json!({"type": "skill", "name": name, "path": path}));
+                    }
                 }
                 if !text.is_empty() {
                     parts.push(json!({"type": "text", "text": text, "text_elements": []}));

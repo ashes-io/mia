@@ -28,6 +28,7 @@ impl Agent for Antigravity {
             reports_usage: true,
             has_tools: true,
             takes_pictures: true,
+            marks_files: true,
         };
         Profile {
             id: AgentId("antigravity".into()),

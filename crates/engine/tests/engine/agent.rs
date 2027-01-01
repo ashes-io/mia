@@ -118,6 +118,7 @@ impl Agent for ScriptedAgent {
             reports_usage: true,
             has_tools: true,
             takes_pictures: true,
+            marks_files: false,
         };
         Profile {
             id: AgentId(self.id.into()),
