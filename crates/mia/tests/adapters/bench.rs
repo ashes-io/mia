@@ -64,7 +64,16 @@ pub struct Subject {
     /// The file in which a project describes a skill "release", and the name by which that is
     /// offered.
     pub skill: (&'static str, &'static str),
+    /// When its model hears of a command that the user has run.
+    pub hears_of_commands: Hears,
     pub terminal: Option<OwnInterface>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Hears {
+    AtOnce,
+    WithTheNextWords,
+    Never,
 }
 
 /// What a user of the CLI's own interface does and sees.
@@ -279,6 +288,16 @@ impl Session {
     pub fn send(&self, text: &str, author: Author) -> InputId {
         let id = Uuid::new_v4().into();
         self.agent().send(Input::new(id, text.into(), author));
+        id
+    }
+
+    /// The user has the shell run this.
+    pub fn run(&self, line: &str) -> InputId {
+        let id = Uuid::new_v4().into();
+        self.agent().send(Input {
+            for_shell: true,
+            ..Input::new(id, line.into(), Author::User)
+        });
         id
     }
 

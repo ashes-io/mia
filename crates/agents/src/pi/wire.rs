@@ -46,6 +46,11 @@ pub enum Line {
         result: ToolResult,
         is_error: bool,
     },
+    /// What the user has written for the shell has printed more.
+    BashExecutionUpdate {
+        id: String,
+        delta: String,
+    },
     AutoRetryStart {
         attempt: u32,
         max_attempts: u32,
@@ -164,6 +169,15 @@ pub enum CompactionReason {
     Manual,
     #[serde(other)]
     Other,
+}
+
+/// How a command of the user's has ended.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Ran {
+    pub output: String,
+    pub exit_code: Option<i32>,
+    pub cancelled: bool,
 }
 
 #[derive(Deserialize)]

@@ -62,6 +62,7 @@ pub(crate) const ANTIGRAVITY: Subject = Subject {
     },
     command: None,
     skill: (".agents/skills/release/SKILL.md", "release"),
+    hears_of_commands: Hears::Never,
     terminal: Some(OwnInterface {
         set_up: |home, _| {
             let cache = home.join(".gemini/antigravity-cli/cache");

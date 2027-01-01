@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gpui_kit::{Role, TestAppContext};
-use mia_domain::{AgentCommand, BuiltIn, Live, Mode, Prefix, SessionCommand, Words};
+use mia_domain::{AgentCommand, BuiltIn, Live, Mode, Prefix, SessionCommand, SessionState, Words};
 use mia_ui::Language;
 use serde_json::json;
 
@@ -189,6 +189,44 @@ async fn what_mia_has_a_place_for_goes_to_no_agent(cx: &mut TestAppContext) {
     let compact = "/compact (Sum up the conversation, to make room)";
     assert_eq!(offered(&mut user), [compact]);
     assert_eq!(user.asked(), []);
+}
+
+#[gpui_kit::test]
+async fn an_exclamation_mark_makes_a_command_for_the_shell(cx: &mut TestAppContext) {
+    let mut user = looking_at(idle(), offers(), cx).await;
+    user.click("Message");
+    user.type_in("It runs!");
+    assert!(!user.sees("Runs in the shell"));
+    user.press("ctrl-a");
+    user.type_in("!cat @");
+    // That is the shell's business now.
+    assert_eq!(offered(&mut user), [""; 0]);
+    assert!(user.sees("Runs in the shell"));
+    user.type_in("home");
+    user.press("enter");
+    let said = SessionCommand::Say {
+        session: id(SESSION),
+        words: Words {
+            for_shell: true,
+            ..Words::from("!cat @home")
+        },
+        steer: false,
+    };
+    assert_eq!(user.asked(), [said.into()]);
+}
+
+#[gpui_kit::test]
+async fn a_command_cannot_go_in_the_middle_of_a_turn(cx: &mut TestAppContext) {
+    let mut user = looking_at(SessionState::Working, offers(), cx).await;
+    user.click("Message");
+    user.type_in("Only the parser");
+    assert!(user.sees("Say it now"));
+    for command in ["/compact", "!make test"] {
+        user.press("ctrl-a");
+        user.type_in(command);
+        assert!(!user.sees("Say it now"), "{command}");
+    }
+    assert!(user.sees("Runs in the shell after this turn"));
 }
 
 #[gpui_kit::test]

@@ -683,7 +683,7 @@ impl Core {
                 .map(|session| self.users_input(session, prompt))
         }) {
             // What stands behind the name of a command changes what that does.
-            if AgentCommand::read(&input.text).is_none() {
+            if !input.for_shell && AgentCommand::read(&input.text).is_none() {
                 let recall = self.take_auto_recall(id, &input.text);
                 input.text += &recall;
                 input.text += &self.take_memory_freshness_note(id);

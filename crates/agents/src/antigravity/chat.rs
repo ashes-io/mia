@@ -1,6 +1,6 @@
 //! Antigravity CLI without its own interface.
 
-use std::process::Command;
+use std::{process::Command, sync::Arc};
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{BuiltIn, InquiryId, PermissionMode, Response, Usage};
@@ -22,6 +22,10 @@ pub struct Chat(acp::Chat);
 impl Chat {
     pub fn open(command: Command, setup: Setup, reporter: Reporter) -> Result<Self, OpenError> {
         acp::Chat::open(command, setup, Box::new(Quirks), reporter).map(Self)
+    }
+
+    pub fn reporter(&self) -> Arc<Reporter> {
+        self.0.reporter()
     }
 }
 

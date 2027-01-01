@@ -20,6 +20,7 @@ use crate::{
     Agent, Cli, Connection, Leash, OpenError, Setup, Updates, View,
     catalog::{self, CatalogEntry},
     reporter::Reporter,
+    shell::WithShell,
 };
 
 pub struct Claude;
@@ -51,6 +52,7 @@ impl Agent for Claude {
             has_tools: true,
             takes_pictures: true,
             marks_files: true,
+            runs_commands: true,
         };
         Profile {
             id: AgentId("claude".into()),
@@ -65,6 +67,7 @@ impl Agent for Claude {
             terminal: Some(Capabilities {
                 takes_settings: false,
                 reports_usage: false,
+                runs_commands: false,
                 ..chat.clone()
             }),
             chat: Some(chat),
@@ -100,8 +103,10 @@ impl Agent for Claude {
                     .arg("--allow-dangerously-skip-permissions")
                     .args(arguments(&setup, None))
                     .env("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1");
+                let shell = cli.shell(&setup);
                 let chat = chat::Chat::open(command, setup.settings, &setup.leash, reporter)?;
-                Ok(Box::new(chat))
+                let reporter = chat.reporter();
+                Ok(Box::new(WithShell::new(chat, reporter, shell, chat::told)))
             }
             View::Terminal(start) => {
                 let reporter = reporter(Mode::Terminal)?;

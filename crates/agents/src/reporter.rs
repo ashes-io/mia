@@ -123,6 +123,26 @@ impl Reporter {
         }
     }
 
+    /// What the user has written for the shell begins to run. Returns the call as which it is
+    /// shown, by the name of the input.
+    pub fn runs(&self, id: InputId, line: &str) -> ToolCall {
+        let call = ToolCall {
+            id: id.to_string(),
+            kind: ToolKind::Run,
+            title: line.into(),
+            input: String::new(),
+            changes: Vec::new(),
+        };
+        let mut state = self.state();
+        state.tell(Update::Signal(Signal::Working));
+        state.tell(Update::Taken(id));
+        state.tell(Update::Running(Running {
+            call: call.clone(),
+            output: String::new(),
+        }));
+        call
+    }
+
     /// The user wants a command that only the agent's own interface has, if any. So that is all
     /// there is to it.
     pub fn knows_no_such_command(&self, id: InputId, name: &str) {

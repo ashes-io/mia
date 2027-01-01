@@ -16,8 +16,8 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    AgentChoice, Animal, BuiltIn, Character, ConnectError, Person, Project, ProjectCommand,
-    ProjectId, Selection, SessionId, Setup, WishedMission, Words,
+    AgentChoice, Animal, BuiltIn, Capabilities, Character, ConnectError, Person, Project,
+    ProjectCommand, ProjectId, Selection, SessionId, Setup, WishedMission, Words,
 };
 use uuid::Uuid;
 
@@ -541,7 +541,7 @@ impl Start {
         let desk = self.desk.read(cx);
         let agent = setup.as_ref().map(|setup| &setup.agent.agent);
         let project = desk.trusted_start_project();
-        // What mia does by itself is no beginning of a task.
+        // Neither what mia does by itself nor what a shell does is the beginning of a task.
         let commands = agent.map(|agent| {
             let commands = desk.commands(agent, project).iter();
             let commands = commands.filter(|it| !it.built_in.is_some_and(BuiltIn::is_mias));
@@ -549,6 +549,10 @@ impl Start {
         });
         let known = agent.and_then(|agent| desk.agents().read(cx).profile(agent));
         let capabilities = known.and_then(|it| it.chat.clone());
+        let capabilities = capabilities.map(|it| Capabilities {
+            runs_commands: false,
+            ..it
+        });
         self.words.update(cx, |words, _| {
             words.write_to(commands.unwrap_or_default(), capabilities.as_ref());
         });

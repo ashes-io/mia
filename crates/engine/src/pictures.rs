@@ -105,6 +105,18 @@ impl Core {
         let Prompt {
             id, words, post, ..
         } = prompt;
+        let profile = self.agent(&session.agent.agent).map(|(_, profile)| profile);
+        let capabilities = profile
+            .as_ref()
+            .and_then(|it| it.capabilities(session.mode));
+        if let Some(line) = words.for_shell()
+            && capabilities.is_some_and(|it| it.runs_commands)
+        {
+            return Input {
+                for_shell: true,
+                ..Input::new(id, line.into(), Author::User)
+            };
+        }
         let folder = self.pictures(session.id);
         let pictures = words.pictures.iter();
         let wish = words.wish;
@@ -123,10 +135,6 @@ impl Core {
                 .collect(),
             ..Input::new(id, text, Author::User)
         };
-        let profile = self.agent(&session.agent.agent).map(|(_, profile)| profile);
-        let capabilities = profile
-            .as_ref()
-            .and_then(|it| it.capabilities(session.mode));
         match capabilities.is_some_and(|it| it.takes_pictures) {
             true => input,
             false => input.with_paths(),

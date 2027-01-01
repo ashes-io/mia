@@ -77,6 +77,7 @@ const fn codex(
         options: |request| request.options["reasoning"]["effort"].clone(),
         command: None,
         skill: (".agents/skills/release/SKILL.md", "release"),
+        hears_of_commands: Hears::WithTheNextWords,
         terminal: Some(OwnInterface {
             set_up: |_, _| {},
             accept: Key::Enter,

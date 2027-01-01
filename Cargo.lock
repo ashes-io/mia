@@ -5352,6 +5352,7 @@ dependencies = [
  "jiff 1.1.1",
  "mia-bridge",
  "mia-domain",
+ "mia-program",
  "mia-terminal",
  "percent-encoding",
  "rustix",

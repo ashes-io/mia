@@ -10,7 +10,7 @@ use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
     AgentCommand, Answer, Approval, BuiltIn, Context, Decision, Dialog, Effect, Entry, InputId,
     Inquiry, InquiryId, Notice, Outcome, Passage, Prefix, Response, Retry, Running, Signal,
-    Subject, ToolCall, ToolKind, Update, Usage,
+    Subject, ToolCall, ToolEnd, ToolKind, Update, Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -69,6 +69,8 @@ struct State {
     turn: Option<String>,
     /// What Codex calls that turn when it is to stop it. A review has another name for that.
     stopped_as: String,
+    /// The user has stopped it. What fails from then on has failed because of that.
+    is_stopped: bool,
     /// The last request of mia's that is to start a turn, until one has started.
     starting: Option<Value>,
     /// The last request to stop a turn, until Codex has answered it, and which turn that is.
@@ -260,7 +262,7 @@ impl Conversation {
     fn command(&self, id: InputId, name: &str, rest: &str) -> Option<&'static str> {
         let built_in = BUILT_IN.iter().find(|(known, _)| *known == name);
         let goal = |more| ("thread/goal/set", more, true);
-        let (method, mut params, begins_turn) =
+        let (method, params, begins_turn) =
             match (built_in.map(|(_, built_in)| built_in), rest.trim()) {
                 (Some(BuiltIn::Init), _) => return Some(INIT),
                 (Some(BuiltIn::Compact), _) => ("thread/compact/start", json!({}), true),
@@ -283,6 +285,12 @@ impl Conversation {
                     return None;
                 }
             };
+        self.order(id, method, params, begins_turn);
+        None
+    }
+
+    /// Has Codex do something for which there is a request.
+    fn order(&self, id: InputId, method: &str, mut params: Value, begins_turn: bool) {
         let mut state = lock(&self.shared.state);
         params["threadId"] = json!(state.thread);
         let request = request(method, params);
@@ -295,7 +303,6 @@ impl Conversation {
             begins_turn,
         });
         self.client.send(&request);
-        None
     }
 
     fn thread(&self) -> String {
@@ -362,7 +369,11 @@ impl Connection for Conversation {
             text,
             pictures,
             author,
+            for_shell,
         } = input;
+        if for_shell {
+            return self.order(id, "thread/shellCommand", json!({"command": text}), true);
+        }
         match author {
             Author::User => {
                 let text = match AgentCommand::read(&text) {
@@ -414,6 +425,7 @@ impl Connection for Conversation {
         let request = request("turn/interrupt", params);
         self.client.send(&request);
         state.stopping = Some((request["id"].clone(), turn));
+        state.is_stopped = true;
     }
 
     fn answer(&self, inquiry: &InquiryId, response: Response) {
@@ -576,6 +588,7 @@ impl Reader {
             News::TurnStarted { thread_id, turn } if self.is_shown(&thread_id) => {
                 let mut state = lock(&self.shared.state);
                 state.stopped_as.clone_from(&turn.id);
+                state.is_stopped = false;
                 state.turn = Some(turn.root_turn_id.unwrap_or(turn.id));
                 state.starting = None;
                 let taken = state.take_accepted();
@@ -736,9 +749,13 @@ impl Reader {
             Item::Compacted => Update::Entry(Entry::Notice(Notice::Compacted)),
             Item::Tool(tool) => {
                 self.processes.remove(&tool.call.id);
+                let end = match tool.end {
+                    ToolEnd::Failed if lock(&self.shared.state).is_stopped => ToolEnd::Canceled,
+                    end => end,
+                };
                 Update::Entry(Entry::Tool {
                     call: tool.call,
-                    end: tool.end,
+                    end,
                     output: tool.output,
                 })
             }

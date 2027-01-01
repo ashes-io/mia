@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    BuiltIn, Entry, PictureId, Prefix, Prompt, Session, SessionCommand, SessionId, SessionState,
-    WishedMission, Words,
+    BuiltIn, Capabilities, Entry, PictureId, Prefix, Prompt, Session, SessionCommand, SessionId,
+    SessionState, WishedMission, Words,
 };
 
 pub use self::queue::queue;
@@ -358,6 +358,11 @@ impl Composer {
             return None;
         } else if self.desk.read(cx).text_question(self.session, cx).is_some() {
             l.answers_the_question()
+        } else if self.words.read(cx).words(cx).for_shell().is_some() {
+            match in_turn(session) {
+                true => l.runs_in_the_shell_after_this_turn(),
+                false => l.runs_in_the_shell(),
+            }
         } else if in_turn(session) {
             l.waits_for_the_end_of_the_turn()
         } else if is_limited(session, self.desk.read(cx).now()) {
@@ -390,7 +395,9 @@ impl Composer {
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         });
         let limited = is_limited(session, self.desk.read(cx).now());
-        let now = (!is_empty && !answers_question && (in_turn || limited)).then(|| {
+        let is_command = self.words.read(cx).words(cx).is_command();
+        let can_go_now = in_turn && !is_command || limited;
+        let now = (!is_empty && !answers_question && can_go_now).then(|| {
             small_button("now", l.say_it_now())
                 .tooltip("Ctrl Enter")
                 .on_click(cx.listener(|this, _, _, cx| this.go(true, cx)))
@@ -494,6 +501,12 @@ impl Composer {
         let commands = desk.commands(agent, session.project).to_vec();
         let known = desk.agents().read(cx).profile(agent);
         let capabilities = known.and_then(|it| it.capabilities(session.mode)).cloned();
+        // What answers a question of the agent is for nobody else.
+        let is_answer = desk.text_question(self.session, cx).is_some();
+        let capabilities = capabilities.map(|it| Capabilities {
+            runs_commands: it.runs_commands && !is_answer,
+            ..it
+        });
         self.words.update(cx, |words, _| {
             words.write_to(commands, capabilities.as_ref());
         });
@@ -518,10 +531,14 @@ impl Composer {
         });
         let commands = desk.commands(&session.agent.agent, session.project);
         let has = |prefix: Prefix| commands.iter().any(|it| it.prefix == prefix);
+        let known = desk.agents().read(cx).profile(&session.agent.agent);
+        let known = known.and_then(|it| it.capabilities(session.mode));
+        let runs_commands = known.is_some_and(|it| it.runs_commands);
         let prefixes = [
             has(Prefix::Slash).then(|| l.a_slash_for_commands()),
             has(Prefix::Dollar).then(|| l.a_dollar_for_skills()),
             Some(l.an_at_sign_for_names()),
+            runs_commands.then(|| l.an_exclamation_mark_for_the_shell()),
         ];
         let prefixes: Vec<_> = prefixes.into_iter().flatten().collect();
         let has_room = matches!(self.room, Room::Enough);

@@ -189,6 +189,10 @@ impl Chat {
         })
     }
 
+    pub fn reporter(&self) -> Arc<Reporter> {
+        self.shared.reporter.clone()
+    }
+
     /// Offers `deliver` what waits for the end of the turn, for agents that can take it earlier in
     /// a way of their own. It says whether the agent has taken all of it.
     pub fn hand_over(&self, deliver: impl FnOnce(&VecDeque<Input>) -> bool) {

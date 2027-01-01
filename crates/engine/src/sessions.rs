@@ -4,10 +4,9 @@ use std::{collections::HashMap, mem};
 
 use jiff::Timestamp;
 use mia_domain::{
-    AgentCommand, AgentId, AgentSettings, Approval, ChainId, Effect, InputId, Limits, MailStep,
-    MessageId, MissionId, Mode, NewSession, NoReport, Nudge, Obstacle, Outcome, PermissionMode,
-    Refused, Response, Role, Run, Session, SessionCommand, SessionId, SessionState, Signal,
-    Subject, Words,
+    AgentId, AgentSettings, Approval, ChainId, Effect, InputId, Limits, MailStep, MessageId,
+    MissionId, Mode, NewSession, NoReport, Nudge, Obstacle, Outcome, PermissionMode, Refused,
+    Response, Role, Run, Session, SessionCommand, SessionId, SessionState, Signal, Subject, Words,
 };
 
 use crate::{
@@ -213,7 +212,9 @@ impl Core {
         self.take_pictures(id, &words)?;
         let prompt = new_id();
         let session = self.existing(id)?;
-        session.name_after(&words.text);
+        if words.for_shell().is_none() {
+            session.name_after(&words.text);
+        }
         session.queue.add(prompt, words, chain);
         self.try_again(id);
         self.stirred = true;
@@ -227,9 +228,9 @@ impl Core {
         let session = self.ledger.workbench().session(id);
         if session.is_some_and(|session| {
             let mut prompts = session.queue.prompts().iter();
-            let words = prompts.find(|it| it.id == prompt).map(|it| &it.words);
+            let prompt = prompts.find(|it| it.id == prompt);
             // An agent does not run a command in the middle of a turn, and may end that for it.
-            let is_command = words.is_some_and(|it| AgentCommand::read(&it.text).is_some());
+            let is_command = prompt.is_some_and(|it| it.words.is_command());
             is_in_turn(&session.state) && !is_command || session.state.waits_until(now).is_some()
         }) {
             self.send_prompt(id, prompt);

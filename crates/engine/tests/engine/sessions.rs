@@ -94,6 +94,40 @@ fn a_command_waits_for_the_end_of_the_turn_even_if_it_is_to_go_at_once() {
 }
 
 #[test]
+fn only_what_the_user_has_written_for_the_shell_goes_there() {
+    let bench = Bench::new();
+    let (session, agent) = bench.session();
+    let say = |for_shell, steer| {
+        bench.does(SessionCommand::Say {
+            session,
+            words: Words {
+                for_shell,
+                ..Words::from("! make test")
+            },
+            steer,
+        });
+    };
+    say(true, false);
+    let input = agent.is_sent();
+    assert_eq!((&*input.text, input.for_shell), ("make test", true));
+    agent.takes(&input);
+    // The agent's work is not called after it, and it waits like any command.
+    assert_eq!(bench.now().session(session).unwrap().title, "");
+    say(true, true);
+    a_while();
+    assert!(agent.is_left_alone());
+    agent.ends(Outcome::Completed);
+    let input = agent.is_sent();
+    assert!(input.for_shell);
+    agent.takes(&input);
+    agent.ends(Outcome::Completed);
+
+    say(false, false);
+    let input = agent.is_sent();
+    assert_eq!((&*input.text, input.for_shell), ("! make test", false));
+}
+
+#[test]
 fn an_agent_that_takes_a_steering_word_only_after_its_turn_gets_nothing_else_meanwhile() {
     let bench = Bench::new();
     let (session, agent) = bench.session();

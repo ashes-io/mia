@@ -23,6 +23,7 @@ use crate::{
     Author, Connection, Input, Leash, OpenError, Settings,
     program::{Output, PATIENCE, Program, Said},
     reporter::Reporter,
+    shell::Printed,
 };
 
 const ALLOW: &str = "allow";
@@ -150,10 +151,28 @@ impl Chat {
         Ok(chat)
     }
 
+    pub fn reporter(&self) -> Arc<Reporter> {
+        self.reporter.clone()
+    }
+
     fn request(&self, request: Value) {
         let id = Uuid::new_v4().to_string();
         self.program.send(&control_request(&id, request));
     }
+}
+
+/// What Claude Code's own interface tells the model when the user has run a command there. The
+/// model answers to that.
+pub fn told(line: &str, printed: &Printed) -> Option<String> {
+    let plain = |text: &str| {
+        let text = text.trim_end().replace('&', "&amp;");
+        text.replace('<', "&lt;").replace('>', "&gt;")
+    };
+    let [line, output, errors] = [line, &printed.output, &printed.errors].map(plain);
+    Some(format!(
+        "<bash-input>{line}</bash-input>\n<bash-stdout>{output}</bash-stdout>\
+         <bash-stderr>{errors}</bash-stderr>"
+    ))
 }
 
 impl Connection for Chat {

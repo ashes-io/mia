@@ -99,6 +99,7 @@ pub(crate) const OPENCODE: Subject = Subject {
     },
     command: Some(".opencode/commands/release.md"),
     skill: (".agents/skills/release/SKILL.md", "release"),
+    hears_of_commands: Hears::WithTheNextWords,
     terminal: Some(OwnInterface {
         set_up: |_, _| {},
         accept: Key::Enter,

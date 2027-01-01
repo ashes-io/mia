@@ -793,6 +793,7 @@ mod tests {
             has_tools,
             takes_pictures: false,
             marks_files: false,
+            runs_commands: false,
         };
         let profile = |has_tools| Profile {
             id: AgentId("pi".into()),

@@ -95,6 +95,15 @@ pub(crate) enum Action {
     CancelShell {
         shell_id: String,
     },
+    /// Has the shell run what the user has written for it.
+    Run {
+        session: String,
+        command: String,
+    },
+    /// Ends such a command.
+    EndShell {
+        shell_id: String,
+    },
     InterruptSession {
         session: String,
     },
@@ -147,6 +156,14 @@ struct RunningShell {
     file: Option<PathBuf>,
 }
 
+/// What the user has written for the shell, while that runs.
+struct UsersCommand {
+    input: InputId,
+    /// As soon as OpenCode has begun with it.
+    shell_id: Option<String>,
+    is_to_end: bool,
+}
+
 #[derive(Default)]
 struct TurnState {
     attempts: u32,
@@ -191,6 +208,7 @@ struct Session {
     asked: HashMap<InquiryId, Asked>,
     model: String,
     turn: TurnState,
+    users_command: Option<UsersCommand>,
 }
 
 pub(crate) struct Opened {
@@ -253,6 +271,7 @@ impl Conversation {
                 asked: HashMap::new(),
                 model: String::new(),
                 turn: TurnState::default(),
+                users_command: None,
             }),
             shown_ready: Condvar::new(),
         });
@@ -374,7 +393,7 @@ fn spawn_worker(client: Weak<Client>, shared: Arc<Shared>, actions: Receiver<Act
     });
 }
 
-fn run_action(client: &Client, shared: &Shared, action: Action) {
+fn run_action(client: &Client, shared: &Arc<Shared>, action: Action) {
     match action {
         Action::PostInput {
             session,
@@ -424,6 +443,22 @@ fn run_action(client: &Client, shared: &Shared, action: Action) {
                 &format!("/api/experimental/job/{shell_id}/cancel?quiet=true"),
                 None,
             );
+        }
+        Action::Run { session, command } => {
+            let shared = shared.clone();
+            let path = format!("/api/session/{session}/shell");
+            client.post_aside(path, json!({"command": command}), move |reply| {
+                // That it was run is told by events, which also come if the answer does not.
+                if let Ok((status, reply)) = reply
+                    && !(200..300).contains(&status)
+                {
+                    let reason = wire::error_message(status, &reply);
+                    lock(&shared.session).ran(ToolEnd::Failed, reason);
+                }
+            });
+        }
+        Action::EndShell { shell_id } => {
+            let _ = client.call("DELETE", &format!("/api/shell/{shell_id}"), None);
         }
         Action::InterruptSession { session } => {
             let _ = client.call(
@@ -487,6 +522,18 @@ impl Session {
     }
 
     fn send(&mut self, input: Input) -> Vec<Action> {
+        if input.for_shell {
+            self.reporter.runs(input.id, &input.text);
+            self.users_command = Some(UsersCommand {
+                input: input.id,
+                shell_id: None,
+                is_to_end: false,
+            });
+            return vec![Action::Run {
+                session: self.session.clone(),
+                command: input.text,
+            }];
+        }
         match input.author {
             Author::User => {
                 let mut body = json!({
@@ -649,8 +696,30 @@ impl Session {
         None
     }
 
+    /// What the user has written for the shell has ended.
+    fn ran(&mut self, end: ToolEnd, output: String) {
+        let Some(command) = self.users_command.take() else {
+            return;
+        };
+        if let Some(call) = self.reporter.running(&command.input.to_string()) {
+            self.tell(Update::Entry(Entry::Tool { call, end, output }));
+        }
+        if !self.executing {
+            let outcome = match end {
+                ToolEnd::Canceled => Outcome::Interrupted,
+                _ => Outcome::Completed,
+            };
+            self.finish_turn(outcome, None);
+        }
+    }
+
     fn interrupt(&mut self) -> Vec<Action> {
         let (mut actions, waking_only) = self.abort_active_turn();
+        if let Some(command) = &mut self.users_command {
+            command.is_to_end = true;
+            let shell_id = command.shell_id.clone();
+            actions.extend(shell_id.map(|shell_id| Action::EndShell { shell_id }));
+        }
         actions.push(Action::InterruptSession {
             session: self.session.clone(),
         });
@@ -1025,6 +1094,27 @@ impl Session {
                         .and_then(|path| fs::read_to_string(path).ok())
                         .unwrap_or_default();
                     self.tell(Update::Entry(Entry::Tool { call, end, output }));
+                }
+            }
+            Event::UsersShellStarted {
+                session_id,
+                shell_id,
+            } if self.is_shown(&session_id) => {
+                if let Some(command) = &mut self.users_command {
+                    command.shell_id = Some(shell_id.clone());
+                    if command.is_to_end {
+                        return vec![Action::EndShell { shell_id }];
+                    }
+                }
+            }
+            Event::UsersShellEnded {
+                shell_id,
+                end,
+                output,
+            } => {
+                let runs = self.users_command.as_ref();
+                if runs.is_some_and(|it| it.shell_id.as_ref() == Some(&shell_id)) {
+                    self.ran(end, output);
                 }
             }
             Event::ToolSuccess {

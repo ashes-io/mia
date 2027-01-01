@@ -12,6 +12,7 @@ base64.workspace = true
 jiff.workspace = true
 mia-bridge.workspace = true
 mia-domain.workspace = true
+mia-program.workspace = true
 mia-terminal.workspace = true
 percent-encoding.workspace = true
 serde.workspace = true

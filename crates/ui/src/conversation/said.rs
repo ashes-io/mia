@@ -57,8 +57,10 @@ impl Conversation {
             Entry::Notice(notice) => self.notice(place, &notice, cx),
             Entry::Ended { outcome, .. } => self.ended(place, &outcome, cx),
             Entry::Act(act) => self.mission(place, &act, cx),
-            // These are steps.
-            Entry::Passage(Passage::Reasoning(_)) | Entry::Tool { .. } => div().into_any_element(),
+            // What the user has run. It looks as it did while it ran.
+            Entry::Tool { .. } => self.steps(&[Step::Entry(place)], true, cx),
+            // This is a step.
+            Entry::Passage(Passage::Reasoning(_)) => div().into_any_element(),
         }
     }
 

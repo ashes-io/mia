@@ -36,6 +36,7 @@ pub(crate) const MESSAGES: Subject = Subject {
         || selection("anthropic-messages/small", "low"),
         || selection("anthropic-messages/large", "high"),
     ],
+    hears_of_commands: Hears::WithTheNextWords,
     options: |request| match request.options["thinking"]["budget_tokens"].as_u64() {
         Some(1111) => json!("low"),
         Some(3333) => json!("high"),
@@ -59,6 +60,7 @@ const RESPONSES: Subject = Subject {
         || selection("openai-responses/small", "low"),
         || selection("openai-responses/large", "high"),
     ],
+    hears_of_commands: Hears::WithTheNextWords,
     options: |request| request.options["reasoning"]["effort"].clone(),
     command: Some(".pi/prompts/release.md"),
     skill: (".agents/skills/release/SKILL.md", "skill:release"),
@@ -440,6 +442,27 @@ fn an_interrupt_dismisses_a_dialog_outside_of_a_turn() {
 #[test]
 fn what_only_its_own_interface_has_stays_away_from_the_model() {
     goes_no_further(&MESSAGES, "settings");
+}
+
+#[test]
+fn a_second_mark_keeps_a_command_from_the_model() {
+    let bench = Bench::new(&MESSAGES);
+    bench.mock.agent.always(Answer::new().text("Fine."));
+    let mut session = bench.open(bench.setup());
+
+    session.run("!echo $((6 * 7)) secrets");
+    let updates = session.turn();
+    let Entry::Tool { call, output, .. } = &entries(&updates)[0] else {
+        panic!("{updates:#?}");
+    };
+    assert_eq!(
+        (&*call.title, &**output),
+        ("echo $((6 * 7)) secrets", "42 secrets")
+    );
+    session.say("Hello");
+    session.turn();
+    let request = &bench.mock.agent.requests()[0];
+    assert!(!mentions(request, "42 secrets"), "{request:#?}");
 }
 
 #[test]

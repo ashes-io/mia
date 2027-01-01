@@ -138,6 +138,9 @@ pub struct Input {
     /// [`Capabilities::takes_pictures`](mia_domain::Capabilities::takes_pictures).
     pub pictures: Vec<PathBuf>,
     pub author: Author,
+    /// The user has written the text for the shell, which is to run it. Only an agent that
+    /// [`runs_commands`](mia_domain::Capabilities::runs_commands) gets such a thing.
+    pub for_shell: bool,
 }
 
 impl Input {
@@ -148,6 +151,7 @@ impl Input {
             text,
             pictures: Vec::new(),
             author,
+            for_shell: false,
         }
     }
 

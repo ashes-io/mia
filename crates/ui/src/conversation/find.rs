@@ -203,9 +203,9 @@ impl Conversation {
         if let Row::Steps(steps) = &self.rows.all()[row] {
             let start = self.start(steps, cx);
             self.open_work.insert(start);
-            if hit.part != Part::Title {
-                self.opened.insert(step.clone(), true);
-            }
+        }
+        if hit.part != Part::Title {
+            self.opened.insert(step.clone(), true);
         }
         let event = self.closeup.read(cx).event(hit.place);
         if event.is_some_and(|event| !is_shown(&event.entry, &hit)) {

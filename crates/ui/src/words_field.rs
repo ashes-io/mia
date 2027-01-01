@@ -42,6 +42,7 @@ pub struct WordsField {
     goes: Option<bool>,
     commands: Vec<AgentCommand>,
     marks_files: bool,
+    runs_commands: bool,
     sources: Sources,
     /// The files of the project, for as long as one is being named.
     files: Vec<String>,
@@ -115,6 +116,7 @@ impl WordsField {
             goes: None,
             commands: Vec::new(),
             marks_files: false,
+            runs_commands: false,
             sources: Sources::default(),
             files: Vec::new(),
             names_file: None,
@@ -168,6 +170,7 @@ impl WordsField {
     pub fn write_to(&mut self, commands: Vec<AgentCommand>, agent: Option<&Capabilities>) {
         self.commands = commands;
         self.marks_files = agent.is_some_and(|it| it.marks_files);
+        self.runs_commands = agent.is_some_and(|it| it.runs_commands);
     }
 
     /// Whether the user is offered something for the word at the cursor.
@@ -181,8 +184,14 @@ impl WordsField {
         Words {
             text: self.text.read(cx).value().into(),
             pictures: self.pictures.iter().copied().filter(is_there).collect(),
+            for_shell: self.is_for_shell(cx),
             ..Words::default()
         }
+    }
+
+    fn is_for_shell(&self, cx: &App) -> bool {
+        let text = self.text.read(cx).value();
+        self.runs_commands && self.pictures.is_empty() && text.starts_with('!')
     }
 
     /// The same, without blanks around the text.
@@ -471,7 +480,7 @@ impl WordsField {
     /// What can complete the word at the cursor, if there is anything.
     fn offers(&self, cx: &App) -> Option<(Begun, Vec<Offer>)> {
         let begun = Begun::in_field(self.text.read(cx))?;
-        if self.closed.is_some() {
+        if self.closed.is_some() || self.is_for_shell(cx) {
             return None;
         }
         let word = &begun.word;

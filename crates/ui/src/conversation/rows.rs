@@ -1,6 +1,8 @@
 //! Which rows a conversation has: one for whatever is said, one for each stretch of work in
 //! between, and one for each turn that is over, which stands for all that was done in it.
 
+use std::mem;
+
 use mia_domain::{Act, Entry, Inquiry, Live, Notice, Passage, Subject};
 
 use crate::closeup::Place;
@@ -108,6 +110,8 @@ pub struct Rows {
     settled_steps: usize,
     /// The first row of the turn that is not over.
     present: usize,
+    /// The user has written something for the shell, and what came of it is not known yet.
+    awaits_shell: bool,
 }
 
 impl Rows {
@@ -135,7 +139,13 @@ impl Rows {
             _ => self.rows.len(),
         };
         let present = self.present;
-        let has_folded = add_entries(&mut self.rows, &mut self.present, entries, may_fold);
+        let has_folded = add_entries(
+            &mut self.rows,
+            &mut self.present,
+            &mut self.awaits_shell,
+            entries,
+            may_fold,
+        );
         self.settled = self.rows.len();
         self.settled_steps = match self.rows.last() {
             Some(Row::Steps(steps)) => steps.len(),
@@ -150,7 +160,7 @@ impl Rows {
     pub fn precede<'a>(&mut self, entries: impl Iterator<Item = (Place, &'a Entry)>) -> Earlier {
         let mut earlier = Vec::new();
         let mut present = 0;
-        add_entries(&mut earlier, &mut present, entries, true);
+        add_entries(&mut earlier, &mut present, &mut false, entries, true);
         let (mut gone, mut within) = (0, Vec::new());
         match self.rows.first_mut() {
             _ if self.present == 0 => self.present = present,
@@ -262,12 +272,19 @@ fn fold(rows: Vec<Row>) -> Vec<Row> {
 fn add_entries<'a>(
     rows: &mut Vec<Row>,
     present: &mut usize,
+    awaits_shell: &mut bool,
     entries: impl Iterator<Item = (Place, &'a Entry)>,
     may_fold: bool,
 ) -> bool {
     let mut has_folded = false;
     for (place, entry) in entries {
         match entry {
+            Entry::User(words) => {
+                *awaits_shell = words.for_shell().is_some();
+                rows.push(Row::Entry(place));
+            }
+            // The user wants to see what it printed.
+            Entry::Tool { .. } if mem::take(awaits_shell) => rows.push(Row::Entry(place)),
             entry if is_step(entry) => add_step(rows, Step::Entry(place)),
             Entry::Act(Act::Proposed(..) | Act::Began(_)) => rows.push(Row::Entry(place)),
             Entry::Act(_) => add_step(rows, Step::Act(place)),
@@ -283,6 +300,7 @@ fn add_entries<'a>(
                 rows.push(Row::Aside(place));
             }
             Entry::Ended { .. } => {
+                *awaits_shell = false;
                 if may_fold {
                     let turn = rows.split_off(*present);
                     rows.extend(fold(turn));

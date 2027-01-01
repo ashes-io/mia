@@ -103,6 +103,7 @@ impl Agent for OpenCode {
             has_tools: true,
             takes_pictures: true,
             marks_files: true,
+            runs_commands: true,
         };
         Profile {
             id: AgentId("opencode".into()),
@@ -115,7 +116,10 @@ impl Agent for OpenCode {
             needs: Some(Version(2, 6, 7)),
             guide: Some("https://opencode.ai/docs".into()),
             chat: Some(capabilities.clone()),
-            terminal: Some(capabilities),
+            terminal: Some(Capabilities {
+                runs_commands: false,
+                ..capabilities
+            }),
         }
     }
 

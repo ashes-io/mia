@@ -5,6 +5,7 @@ use std::{
     mem,
     process::Command,
     sync::{Arc, Mutex},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -115,11 +116,17 @@ impl Chat {
             return Err(OpenError::ConversationLost);
         }
         reporter.tell(Update::Signal(Signal::Ready));
-        let program = Arc::new(program);
+        let (program, reporter) = (Arc::new(program), Arc::new(reporter));
+        let outbox = Outbox::new(Arc::downgrade(&program), {
+            let reporter = reporter.clone();
+            move |input| {
+                reporter.runs(input.id, input.text.trim_start_matches('!'));
+            }
+        });
         let chat = Self {
-            outbox: Arc::new(Mutex::new(Outbox::new(Arc::downgrade(&program)))),
+            outbox: Arc::new(Mutex::new(outbox)),
             program,
-            reporter: Arc::new(reporter),
+            reporter,
             asked: Arc::default(),
             settings: Mutex::new(settings),
         };
@@ -129,6 +136,7 @@ impl Chat {
             asked: chat.asked.clone(),
             session,
             is_working: false,
+
             denied: HashSet::new(),
             outcome: Outcome::Completed,
             usage: Usage::default(),
@@ -158,6 +166,16 @@ impl Connection for Chat {
 
     fn interrupt(&self) {
         lock(&self.outbox).stop();
+        let outbox = Arc::downgrade(&self.outbox);
+        // Pi only ends a command that it has begun with, and does not say when it has.
+        thread::spawn(move || {
+            while let Some(outbox) = outbox.upgrade()
+                && lock(&outbox).end_command()
+            {
+                drop(outbox);
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
         // An extension can also ask outside of a turn, where Pi stops nothing.
         let asked: Vec<_> = lock(&self.asked).drain().collect();
         for (id, asker) in asked {
@@ -321,6 +339,7 @@ impl Reader {
                     self.remark(error);
                 }
             }
+            Line::BashExecutionUpdate { id, delta } => self.reporter.printed(&id, &delta),
             Line::ExtensionUiRequest { id, request } => self.dialog(InquiryId(id), request),
             Line::ExtensionError { error } => self.remark(error),
             Line::Response { id: None, .. } | Line::CompactionStart { .. } | Line::Other => {}
@@ -351,6 +370,9 @@ impl Reader {
             }
             return;
         };
+        if input.for_shell {
+            return self.ran(&input, error, data);
+        }
         // Mail goes in through a command, and announces itself when Pi begins with it.
         let is_command = input.author == Author::User
             && (data["disposition"] == "handled" || to_compact(&input.text).is_some());
@@ -373,6 +395,29 @@ impl Reader {
             None => {}
         }
         if !self.is_working {
+            self.end();
+        }
+    }
+
+    /// What the user has written for the shell has ended.
+    fn ran(&mut self, input: &Input, error: Option<String>, data: &Value) {
+        lock(&self.outbox).begun(Some(input.id));
+        let ran = Ran::deserialize(data).unwrap_or_default();
+        let (end, outcome) = match ran {
+            Ran {
+                cancelled: true, ..
+            } => (ToolEnd::Canceled, Outcome::Interrupted),
+            Ran {
+                exit_code: Some(0), ..
+            } => (ToolEnd::Succeeded, Outcome::Completed),
+            _ => (ToolEnd::Failed, Outcome::Completed),
+        };
+        if let Some(call) = self.reporter.running(&input.id.to_string()) {
+            let output = error.unwrap_or(ran.output);
+            self.tell(Update::Entry(Entry::Tool { call, end, output }));
+        }
+        if !self.is_working {
+            self.outcome = outcome;
             self.end();
         }
     }

@@ -133,7 +133,7 @@ impl Conversation {
     pub(super) fn steps(
         &mut self,
         steps: &[Step],
-        is_last: bool,
+        goes_on: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let told: Vec<_> = self.told(steps, cx);
@@ -143,7 +143,6 @@ impl Conversation {
         let start = self.start(steps, cx);
         let (count, folds) = (told.len(), told.len() > TOLD);
         let is_open = self.open_work.contains(&start);
-        let goes_on = is_last && self.state(cx).is_some_and(|it| it.state.is_running());
         let untold = match (folds && !is_open, goes_on) {
             (false, _) => 0,
             (true, false) => count,

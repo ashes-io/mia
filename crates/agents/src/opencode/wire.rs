@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use mia_domain::ToolEnd;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
@@ -311,6 +312,16 @@ pub enum Event {
         shell_id: String,
         succeeded: bool,
     },
+    /// The shell runs what the user has written for it.
+    UsersShellStarted {
+        session_id: String,
+        shell_id: String,
+    },
+    UsersShellEnded {
+        shell_id: String,
+        end: ToolEnd,
+        output: String,
+    },
     ToolSuccess {
         session_id: String,
         id: String,
@@ -533,6 +544,28 @@ fn parse_event(raw: &Value) -> Option<Event> {
             Event::ShellExited {
                 shell_id,
                 succeeded: exit == 0 && !status_failed,
+            }
+        }
+        "session.shell.started" => Event::UsersShellStarted {
+            session_id: sid()?,
+            shell_id: data["shell"]["id"].as_str()?.to_owned(),
+        },
+        "session.shell.ended" => {
+            let shell = &data["shell"];
+            let end = match (shell["status"].as_str(), shell["exit"].as_i64()) {
+                (Some("killed"), _) => ToolEnd::Canceled,
+                (_, Some(0)) => ToolEnd::Succeeded,
+                _ => ToolEnd::Failed,
+            };
+            let output = data["output"]["output"].as_str();
+            Event::UsersShellEnded {
+                shell_id: shell["id"].as_str()?.to_owned(),
+                end,
+                // Of one that was killed OpenCode only says that there is none any more.
+                output: output
+                    .filter(|_| end != ToolEnd::Canceled)
+                    .unwrap_or_default()
+                    .to_owned(),
             }
         }
         "session.tool.success" => Event::ToolSuccess {
