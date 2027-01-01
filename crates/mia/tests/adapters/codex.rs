@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use crate::{
     bench::*,
     on_terminal::native_id,
-    scenarios::{goes_no_further, respond},
+    scenarios::{goes_no_further, headers_of_a_turn, respond},
 };
 
 /// Most of its models are offered one tool, which runs scripts that call the others.
@@ -982,38 +982,24 @@ fn the_interface_does_not_outlive_its_server() {
 }
 
 #[test]
-fn codex_keeps_its_own_user_agent_and_originator() {
+fn a_provider_hears_of_mia() {
     for mode in [Mode::Chat, Mode::Terminal] {
-        let bench = Bench::new(&CODEX);
-        bench.mock.agent.always(Answer::new().text("Fine."));
-        let mut session = bench.open_in(mode, bench.setup());
-        match mode {
-            Mode::Chat => {
-                session.say("Hello");
-            }
-            Mode::Terminal => session.enter("Hello"),
-        }
-        session.turn();
-        session.close();
+        goes_by("mia", &Bench::new(&CODEX), mode);
+    }
+}
 
-        let requests = bench.mock.agent.requests();
-        assert!(!requests.is_empty(), "{mode:?}: expected a request");
-        for request in requests {
-            let headers = &request.http.headers;
-            let originator = headers.get("originator").map(String::as_str);
-            assert_eq!(originator, Some("codex_cli_rs"), "{mode:?}: {headers:#?}");
-            let user_agent = headers
-                .get("user-agent")
-                .map(String::as_str)
-                .unwrap_or_default();
-            assert!(
-                user_agent.starts_with("codex_cli_rs/"),
-                "{mode:?}: {user_agent:?}"
-            );
-            assert!(
-                !user_agent.to_ascii_lowercase().contains("mia"),
-                "{mode:?}: {user_agent:?}"
-            );
-        }
+#[test]
+fn the_user_can_have_codex_go_by_its_own_name() {
+    let mut bench = Bench::new(&CODEX);
+    let (variable, name) = ("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "codex_cli_rs");
+    bench.cli.environment.push((variable.into(), name.into()));
+    goes_by(name, &bench, Mode::Chat);
+}
+
+fn goes_by(name: &str, bench: &Bench, mode: Mode) {
+    for headers in headers_of_a_turn(bench, mode) {
+        assert_eq!(headers["originator"], name, "{mode:?}");
+        let agent = &headers["user-agent"];
+        assert!(agent.starts_with(&format!("{name}/")), "{mode:?}: {agent}");
     }
 }

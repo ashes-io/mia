@@ -20,7 +20,7 @@ use uuid::Uuid;
 use super::{Defaults, model_ref, permission_rules, wire};
 use crate::{
     Leash, OpenError, Settings,
-    program::{Output, PATIENCE, Program, Said},
+    program::{CLIENT, Output, PATIENCE, Program, Said},
 };
 
 const CONNECTING: Duration = Duration::from_secs(10);
@@ -54,6 +54,8 @@ impl Server {
         command
             .args(["serve", "--stdio", "--port", "0", "--hostname", "127.0.0.1"])
             .env("OPENCODE_DISABLE_MODELS_FETCH", "1")
+            // It passes the name on to its provider.
+            .env("OPENCODE_CLIENT", CLIENT)
             .env("OPENCODE_PASSWORD", &password);
         let (program, output) = Program::start(command, leash)?;
         let end = Instant::now() + PATIENCE;

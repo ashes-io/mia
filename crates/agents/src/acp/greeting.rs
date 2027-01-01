@@ -10,7 +10,7 @@ use super::{MODE, Quirks, options::Options, wire::*};
 use crate::{
     Leash, Mia, OpenError,
     catalog::{self, CatalogEntry},
-    program::{Output, PATIENCE, Program, Said},
+    program::{CLIENT, Output, PATIENCE, Program, Said},
 };
 
 /// The version of the protocol. A higher number stands for one that is not compatible.
@@ -37,7 +37,7 @@ impl Greeting {
         };
         let introduction = json!({
             "protocolVersion": VERSION,
-            "clientInfo": {"name": "mia", "version": env!("CARGO_PKG_VERSION")},
+            "clientInfo": {"name": CLIENT, "version": env!("CARGO_PKG_VERSION")},
             "clientCapabilities": {
                 "elicitation": {"form": {}},
                 "session": {"configOptions": {"boolean": {}}, "notices": {}, "compaction": {}},
