@@ -214,6 +214,7 @@ impl Staff<'_> {
             return row.clone();
         }
         let mut preferred = self.templates.duty_agents(&duty);
+        preferred.retain(|it| !self.settings.is_blocked(&it.agent));
         match preferred.len() {
             0 => self.usual_row(bot, duty, judges),
             1 => TeamRow {
@@ -236,7 +237,9 @@ impl Staff<'_> {
     /// `judges`, the other agents stand behind that.
     pub fn usual_row(&self, bot: &Bot, duty: Duty, judges: bool) -> TeamRow {
         let others = self.agents.iter().map(|agent| agent.id.clone());
-        let others = others.filter(|agent| judges && *agent != bot.agent.agent);
+        let others = others.filter(|agent| {
+            judges && *agent != bot.agent.agent && !self.settings.is_blocked(agent)
+        });
         let others = others.map(|agent| {
             let selection = Selection::default();
             Who::Agent(AgentChoice { agent, selection })
@@ -712,6 +715,30 @@ mod tests {
         let reviewed = staff.choose(ada, &review, Some(&built.runs)).unwrap();
         assert_eq!(reviewed.runs, runs("claude", None));
         assert_eq!(reviewed.shares, Some(AgentAndModel));
+    }
+
+    #[test]
+    fn nobody_proposes_an_agent_that_the_user_has_blocked() {
+        let mut house = House::new();
+        let blocked = AgentPreferences {
+            blocked: true,
+            ..AgentPreferences::default()
+        };
+        let codex = AgentId("codex".into());
+        house.settings.agents.insert(codex, blocked);
+        let mut templates = TemplateSettings::default();
+        templates.set_agent("builder", Some(runs("codex/small", None)));
+        let (ada, staff) = (&house.bots[0], house.staff_with(&templates));
+        let who = |duty: Duty, judges| {
+            let row = staff.duty_row(ada, duty, judges, None);
+            let who = row.entries.into_iter().map(|entry| entry.who);
+            who.collect::<Vec<_>>()
+        };
+        assert_eq!(who(Duty::Build, false), [Who::AsTheBot]);
+        assert_eq!(
+            who(Duty::Review, true),
+            [Who::AsTheBot, agent("pi"), agent("own")]
+        );
     }
 
     #[test]

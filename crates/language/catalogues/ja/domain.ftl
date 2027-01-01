@@ -82,6 +82,7 @@ did-it-arrive = { $count ->
 project-is-no-longer-here = プロジェクトはもうMiaにありません
 project-is-not-trusted = このプロジェクトはまだ信頼されていません
 does-not-know-the-agent = Miaは{ $name }というエージェントを知りません
+you-have-blocked-this-agent = このエージェントはブロックされています
 agent-does-not-have-this-mode = このエージェントにはこのモードがありません
 is-not-installed = { $program }がインストールされていません
 program-does-not-run = { $program }を実行できません：{ $reason }

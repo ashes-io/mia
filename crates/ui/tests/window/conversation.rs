@@ -1039,6 +1039,16 @@ async fn an_agent_that_cannot_start_has_a_way_out(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn a_session_goes_on_once_its_agent_is_unblocked(cx: &mut TestAppContext) {
+    let state = SessionState::CannotStart(Obstacle::Blocked);
+    let mut user = looking_at(state, Talk::default(), cx).await;
+    assert!(user.sees("You have blocked this agent"));
+    assert!(!user.sees("Try again"));
+    user.click("Unblock");
+    assert_eq!(user.asked(), [SessionCommand::Resume(id(SESSION)).into()]);
+}
+
+#[gpui_kit::test]
 async fn what_was_said_is_found_from_the_end_on(cx: &mut TestAppContext) {
     let mut user = looking_at(idle(), long_talk(300).over(), cx).await;
     user.press("ctrl-f");

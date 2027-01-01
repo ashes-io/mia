@@ -423,6 +423,21 @@ impl Core {
         is_free.then_some(()).ok_or(Refused::AtWork)
     }
 
+    pub fn is_blocked(&self, agent: &AgentId) -> bool {
+        let settings: AgentSettings = self.setting(AgentSettings::NAME);
+        settings.is_blocked(agent)
+    }
+
+    /// Agents that the user has blocked finish what they are doing, and are not started again.
+    pub fn let_the_blocked_end(&mut self) {
+        let settings: AgentSettings = self.setting(AgentSettings::NAME);
+        let workbench = self.ledger.workbench();
+        for (id, program) in &mut self.programs {
+            let session = workbench.session(*id);
+            program.outdated |= session.is_some_and(|it| settings.is_blocked(&it.agent.agent));
+        }
+    }
+
     /// The mode for a session with this agent: the one that is `wanted`, or else the one chosen
     /// for the agent, or else the only one it has.
     pub fn mode(&self, agent: &AgentId, wanted: Option<Mode>) -> Result<Mode, Obstacle> {
@@ -588,7 +603,8 @@ impl Core {
         if let Some(program) = program {
             // Starting again would cost the user what they have half-typed there.
             if program.outdated && !program.has_draft() {
-                return at_once(Step::End { restart: true });
+                let restart = !self.is_blocked(&session.agent.agent);
+                return at_once(Step::End { restart });
             }
             if let Some(nudge) = &program.nudge {
                 return at_once(Step::Nudge(nudge.clone()));

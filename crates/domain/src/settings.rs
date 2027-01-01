@@ -23,6 +23,8 @@ pub struct AgentSettings {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentPreferences {
+    /// Mia starts it for nothing, chooses it for nothing and offers it nowhere.
+    pub blocked: bool,
     pub mode: Option<Mode>,
     /// What new bots and sessions may do.
     pub permission: PermissionMode,
@@ -45,6 +47,15 @@ pub enum Variable {
 impl AgentSettings {
     /// The part of the settings that holds this.
     pub const NAME: &str = "agents";
+
+    pub fn is_blocked(&self, agent: &AgentId) -> bool {
+        self.agents.get(agent).is_some_and(|it| it.blocked)
+    }
+
+    /// The [default](Self::default), unless the user has blocked it.
+    pub fn usual_agent(&self) -> Option<&AgentId> {
+        self.default.as_ref().filter(|it| !self.is_blocked(it))
+    }
 
     pub fn mode(&self, agent: &AgentId) -> Mode {
         let chosen = self.agents.get(agent).and_then(|agent| agent.mode);

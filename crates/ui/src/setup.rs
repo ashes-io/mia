@@ -71,7 +71,7 @@ pub fn successors(desk: &Entity<Desk>, session: &Session, cx: &mut App) -> Vec<P
         };
         profile.id != session.agent.agent && staff.why_not(&Who::Agent(choice)).is_none()
     };
-    people.profiles.iter().filter(can_work).cloned().collect()
+    people.offered().filter(can_work).cloned().collect()
 }
 
 impl Setup {

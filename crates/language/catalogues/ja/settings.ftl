@@ -206,6 +206,7 @@ how-much-they-do = 作業量
 connection = 接続
 agent-is-ready = 使用可能
 agent-cannot-be-used = 使用不可
+use-named = { $agent }を使う
 start-and-version = 起動とバージョン
 starts-and-is = 自動起動の設定と、このMiaのバージョン
 in-the-background = バックグラウンド

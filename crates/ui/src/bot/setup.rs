@@ -1,30 +1,50 @@
 use std::rc::Rc;
 
-use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::{Installation, Mode, ModelSpec, Obstacle, Profile, Setup};
+use gpui_kit::{
+    component::{StyledExt as _, WindowExt as _},
+    prelude::*,
+    *,
+};
+use mia_domain::{Bot, Installation, Mode, ModelSpec, Obstacle, Profile, Setup};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, Row, TextSize as _, Tile,
-    agent_tile, agents::Agents, button, choice, model_control, pictured_chip, problem_note, pt,
-    spoken, tiles, window::desk::Desk,
+    agent_tile,
+    agents::Agents,
+    button, choice, model_control, pictured_chip, problem_note, pt, spoken, tiles,
+    views::settings::unblock,
+    window::desk::{Desk, Spot},
 };
 
 /// How somebody new is run: with the user's default agent, or else that of the newest bot or the
-/// first one there is, as far as the user has it. `None` if mia knows no agent at all.
+/// first one there is, as far as the user has it. `None` if the user has blocked them all.
 pub fn usual_setup(desk: &Entity<Desk>, cx: &mut App) -> Option<Setup> {
     let agents = desk.read(cx).agents().clone();
     let settings = desk.read(cx).agent_settings();
     let newest = desk.read(cx).workbench().bots.last();
     let newest = newest.map(|bot| bot.agent.agent.clone());
-    let agent = settings.default.clone().or_else(|| {
+    let newest = newest.filter(|it| !settings.is_blocked(it));
+    let agent = settings.usual_agent().cloned().or_else(|| {
         agents.update(cx, |agents, cx| {
-            let known = agents.profiles().iter().map(|it| it.id.clone());
+            let known = agents.offered().map(|it| it.id.clone());
             let all: Vec<_> = newest.into_iter().chain(known).collect();
             let there = all.iter().find(|it| !agents.is_missing(it, cx));
             there.or(all.first()).cloned()
         })
     })?;
     Some(Setup::of(agent, &settings))
+}
+
+/// A bot as it begins something new, which it does with the usual agent while the user has blocked
+/// its own.
+pub fn as_it_runs(desk: &Entity<Desk>, bot: &Bot, cx: &mut App) -> Bot {
+    let mut bot = bot.clone();
+    if desk.read(cx).agent_settings().is_blocked(&bot.agent.agent)
+        && let Some(usual) = usual_setup(desk, cx)
+    {
+        (bot.agent, bot.mode) = (usual.agent, usual.mode);
+    }
+    bot
 }
 
 /// Is told how the user wants a setup to be.
@@ -43,7 +63,7 @@ pub fn setup_lines(
     let on_change: OnChange = Rc::new(on_change);
     let settings = desk.read(cx).agent_settings();
     let agents = desk.read(cx).agents().clone();
-    let profiles = agents.read(cx).profiles().to_vec();
+    let profiles: Vec<_> = agents.read(cx).offered().cloned().collect();
     let agent = agent_control(
         desk,
         setup,
@@ -53,9 +73,7 @@ pub fn setup_lines(
         cx,
     );
     let agent_label = cx.language().agent();
-    let chosen = profiles
-        .iter()
-        .find(|profile| profile.id == setup.agent.agent);
+    let chosen = agents.read(cx).profile(&setup.agent.agent);
     let Some(profile) = chosen.cloned() else {
         return vec![FormLine::new(agent_label, agent)];
     };
@@ -85,9 +103,9 @@ pub fn agent_menu(
     let l = cx.language();
     let settings = Rc::new(desk.read(cx).agent_settings());
     let agents = desk.read(cx).agents().clone();
-    let profiles = agents.read(cx).profiles().to_vec();
-    let chosen = profiles.iter().find(|it| it.id == setup.agent.agent);
-    let model = chosen.map(|profile| {
+    let profiles: Vec<_> = agents.read(cx).offered().cloned().collect();
+    let chosen = agents.read(cx).profile(&setup.agent.agent).cloned();
+    let model = chosen.as_ref().map(|profile| {
         let change = on_change.clone();
         model_part("model", desk, setup, profile, change, window, cx)
     });
@@ -269,13 +287,21 @@ pub fn look_again(name: &'static str, agents: &Entity<Agents>) -> impl IntoEleme
 }
 
 /// Why an agent cannot be used, and what the user can do about it.
-pub fn obstacle_note(
-    profile: &Profile,
-    obstacle: &Obstacle,
-    agents: &Entity<Agents>,
-    cx: &App,
-) -> Div {
+pub fn obstacle_note(profile: &Profile, obstacle: &Obstacle, desk: &Entity<Desk>, cx: &App) -> Div {
     let l = cx.language();
+    if *obstacle == Obstacle::Blocked {
+        let words = spoken(l.what_blocked_means(&profile.name));
+        let (desk, agent) = (desk.clone(), profile.id.clone());
+        let again =
+            button("unblock", l.unblock()).on_click(move |_, _, cx| unblock(&desk, &agent, cx));
+        return div()
+            .v_flex()
+            .items_start()
+            .gap(pt(6.))
+            .child(words.list().text_color(cx.palette().soft))
+            .child(again);
+    }
+    let agents = desk.read(cx).agents();
     let words = match obstacle {
         Obstacle::NotInstalled(_) if profile.guide.is_some() => l.install_it(&profile.name),
         Obstacle::NotInstalled(program) => l.no_such_program(program),
@@ -300,8 +326,11 @@ pub fn obstacle_note(
 }
 
 /// What keeps an agent from being used that is to run like this, and what the user can do about it.
-/// Whoever has none of them is shown how to get one.
-pub fn agent_hurdle(desk: &Entity<Desk>, setup: &Setup, cx: &mut App) -> Option<Div> {
+/// Whoever has none of them is shown how to get one. Without a `setup` all agents are blocked.
+pub fn agent_hurdle(desk: &Entity<Desk>, setup: Option<&Setup>, cx: &mut App) -> Option<Div> {
+    let Some(setup) = setup else {
+        return Some(all_blocked(desk, cx));
+    };
     let agents = desk.read(cx).agents().clone();
     let (profile, obstacle) = agents.update(cx, |agents, cx| {
         let profile = agents.profile(&setup.agent.agent)?.clone();
@@ -309,16 +338,16 @@ pub fn agent_hurdle(desk: &Entity<Desk>, setup: &Setup, cx: &mut App) -> Option<
         Some((profile, obstacle))
     })?;
     let has_none = agents.update(cx, |agents, cx| {
-        let all: Vec<_> = agents.profiles().iter().map(|it| it.id.clone()).collect();
+        let all: Vec<_> = agents.offered().map(|it| it.id.clone()).collect();
         // All of them are looked for at once.
         let missing = all.iter().filter(|it| agents.is_missing(it, cx)).count();
         missing == all.len()
     });
     if !has_none {
-        return Some(obstacle_note(&profile, &obstacle, &agents, cx));
+        return Some(obstacle_note(&profile, &obstacle, desk, cx));
     }
     let l = cx.language();
-    let profiles = agents.read(cx).profiles().to_vec();
+    let profiles: Vec<_> = agents.read(cx).offered().cloned().collect();
     let guides = profiles.into_iter().filter_map(|profile| {
         let guide = profile.guide?;
         let id = ElementId::Name(format!("guide-{}", profile.id.0).into());
@@ -348,6 +377,22 @@ pub fn agent_hurdle(desk: &Entity<Desk>, setup: &Setup, cx: &mut App) -> Option<
                     .child(look_again(l.look_again(), &agents)),
             ),
     )
+}
+
+/// What is said where nothing can begin because the user has blocked every agent.
+fn all_blocked(desk: &Entity<Desk>, cx: &App) -> Div {
+    let (l, desk) = (cx.language(), desk.clone());
+    let words = spoken(l.all_agents_are_blocked()).list();
+    let choose = button("agents", l.choose_agents()).on_click(move |_, window, cx| {
+        window.close_dialog(cx);
+        desk.update(cx, |desk, cx| desk.open_settings(Spot::Agents, cx));
+    });
+    div()
+        .v_flex()
+        .items_start()
+        .gap(pt(6.))
+        .child(words.text_color(cx.palette().soft))
+        .child(choose)
 }
 
 /// The model of the chosen agent with its options, or what keeps the user from choosing one.
@@ -390,7 +435,7 @@ pub fn models_or_note(
         (found, models.flatten())
     });
     if let Some(Err(obstacle)) = found {
-        return Err(obstacle_note(profile, &obstacle, &agents, cx).into_any_element());
+        return Err(obstacle_note(profile, &obstacle, desk, cx).into_any_element());
     }
     match models {
         Some(Ok(models)) if models.is_empty() => Err(div().into_any_element()),
@@ -412,6 +457,7 @@ pub fn models_or_note(
 impl Language {
     pub fn short_obstacle(self, obstacle: &Obstacle) -> &'static str {
         match obstacle {
+            Obstacle::Blocked => self.is_blocked(),
             Obstacle::NotInstalled(_) => self.not_installed(),
             Obstacle::TooOld { .. } => self.agent_is_too_old(),
             _ => self.agent_does_not_run(),

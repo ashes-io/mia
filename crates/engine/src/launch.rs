@@ -359,10 +359,14 @@ pub fn find(
     keyring: &dyn Keyring,
 ) -> Result<Cli, Obstacle> {
     let AgentPreferences {
+        blocked,
         program,
         environment,
         ..
     } = installation;
+    if blocked {
+        return Err(Obstacle::Blocked);
+    }
     let profile = agent.profile();
     let value = |(name, variable): (String, Variable)| match variable {
         Variable::Text(text) => Ok((name, text)),

@@ -667,7 +667,7 @@ fn settings(desk: &Desk, l: Language, cx: &App) -> impl Iterator<Item = Entry> {
     let templates: TemplateSettings = desk.part(TemplateSettings::NAME);
     let own: MissionSettings = desk.part(MissionSettings::NAME);
     let agents = desk.agents().read(cx);
-    places::all(agents.profiles(), &templates, &own.duties, l)
+    places::all(agents.all(), &templates, &own.duties, l)
         .into_iter()
         .map(|it| Entry::new(Goal::Setting(it.spot), it.name, it.about).also(it.also))
 }

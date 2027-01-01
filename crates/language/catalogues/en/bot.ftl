@@ -39,6 +39,10 @@ how-to-install-it = How to install it
 install-it = { $agent } is not installed. Install it and sign in there once; until then nothing can start with it.
 how-to-install = How to install { $agent }
 no-agent-yet = Mia works through agents such as these, and has found none. Choose one to see how to install it, and sign in to it once.
+what-blocked-means = You have blocked { $agent }. Mia starts it for nothing and offers it nowhere.
+all-agents-are-blocked = You have blocked every agent, so nothing can begin.
+choose-agents = Choose agents
+unblock = Unblock
 no-such-program = There is no program { $program } that Mia could start.
 
 # What is lost with a bot, or with a project that bots work in. $things are those that follow, as

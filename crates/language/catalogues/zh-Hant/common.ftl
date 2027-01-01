@@ -43,6 +43,7 @@ look-again = 重新尋找
 looking-for-it = 正在尋找…
 name = 名字
 not-installed = 未安裝
+is-blocked = 已封鎖
 off = 關
 open-the-folder = 開啟資料夾
 project = 專案

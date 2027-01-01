@@ -90,7 +90,7 @@ impl Core {
     ) -> Result<Session, String> {
         let workbench = self.ledger.workbench();
         let bot = workbench.bot(space.bot);
-        let bot = bot.ok_or("this bot was deleted")?;
+        let bot = self.as_it_runs(bot.ok_or("this bot was deleted")?);
         let mode = self
             .mode(&bot.agent.agent, bot.mode)
             .map_err(|obstacle| obstacle.to_string())?;

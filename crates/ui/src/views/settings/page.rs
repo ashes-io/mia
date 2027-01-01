@@ -232,6 +232,7 @@ pub struct Entry {
     name: SharedString,
     about: SharedString,
     state: Option<(Option<Sign>, SharedString)>,
+    control: Option<AnyElement>,
     on_click: OnClick,
 }
 
@@ -248,6 +249,7 @@ impl Entry {
             name: name.into(),
             about: about.into(),
             state: None,
+            control: None,
             on_click: Box::new(on_click),
         }
     }
@@ -260,6 +262,12 @@ impl Entry {
     /// How it stands, or how much of it there is.
     pub fn state(mut self, sign: Option<Sign>, words: impl Into<SharedString>) -> Self {
         self.state = Some((sign, words.into()));
+        self
+    }
+
+    /// What can be done with it without opening it.
+    pub fn control(mut self, control: impl IntoElement) -> Self {
+        self.control = Some(control.into_any_element());
         self
     }
 }
@@ -285,31 +293,34 @@ impl RenderOnce for Entry {
         });
         let about = (!self.about.is_empty())
             .then(|| (div().truncate().second().text_color(p.faint)).child(self.about));
-        div().p(pt(4.)).child(
-            base::Button::new(self.id)
-                .accessibility_label(cx.language().row(&all))
-                .on_click(self.on_click)
-                .keyboard_ring(cx)
-                .h_flex()
-                .justify_start()
-                .w_full()
-                .min_h(height::SETTING - pt(8.))
-                .px(pt(8.))
-                .gap(pt(12.))
-                .rounded(radius::CONTROL)
-                .text_color(p.ink)
-                .hover(|row| row.bg(p.hover))
-                .children(self.picture)
-                .child(
-                    div()
-                        .v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child((div().truncate().list().font_weight(STRONG)).child(self.name))
-                        .children(about),
-                )
-                .children(state)
-                .child(Icon::Forward.regular().flex_none().text_color(p.faint)),
-        )
+        let row = base::Button::new(self.id)
+            .accessibility_label(cx.language().row(&all))
+            .on_click(self.on_click)
+            .keyboard_ring(cx)
+            .h_flex()
+            .justify_start()
+            .flex_1()
+            .min_w_0()
+            .min_h(height::SETTING - pt(8.))
+            .px(pt(8.))
+            .gap(pt(12.))
+            .rounded(radius::CONTROL)
+            .text_color(p.ink)
+            .hover(|row| row.bg(p.hover))
+            .children(self.picture)
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child((div().truncate().list().font_weight(STRONG)).child(self.name))
+                    .children(about),
+            )
+            .children(state)
+            .child(Icon::Forward.regular().flex_none().text_color(p.faint));
+        let control = (self.control).map(|control| div().flex_none().px(pt(8.)).child(control));
+        (div().h_flex().gap(pt(4.)).p(pt(4.)))
+            .child(row)
+            .children(control)
     }
 }

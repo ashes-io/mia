@@ -323,6 +323,7 @@ impl Core {
         then: impl FnOnce(&mut Self, Result<Found, String>) + Send + 'static,
     ) {
         let workbench = self.ledger.workbench();
+        let bot = self.as_it_runs(&bot);
         if row.entries.iter().all(|entry| entry.who == Who::AsTheBot) {
             let found = Found {
                 waits_until: workbench.limited_until(&bot.agent.agent, self.now()),
@@ -333,11 +334,11 @@ impl Core {
             return then(self, Ok(found));
         }
         let choices = row.entries.iter().filter_map(|entry| match &entry.who {
-            Who::AsTheBot => Some(&bot.agent),
-            Who::Agent(choice) => Some(choice),
-            Who::Bot(id) => workbench.bot(*id).map(|bot| &bot.agent),
+            Who::AsTheBot => Some(bot.agent.clone()),
+            Who::Agent(choice) => Some(choice.clone()),
+            Who::Bot(id) => workbench.bot(*id).map(|bot| self.as_it_runs(bot).agent),
         });
-        let choices = choices.cloned().collect();
+        let choices = choices.collect();
         self.look_into(choices, cancel, move |core, agents| {
             let found = agents.and_then(|mut agents| {
                 let workbench = core.ledger.workbench();
@@ -348,7 +349,7 @@ impl Core {
                 // Whoever does not work in this project does not take part there either.
                 let bots = workbench.bots.iter().map(|bot| Bot {
                     paused: workbench.is_paused(mission.space.of(bot.id)),
-                    ..bot.clone()
+                    ..core.as_it_runs(bot)
                 });
                 let staff = Staff {
                     bots: &bots.collect::<Vec<_>>(),
@@ -553,13 +554,14 @@ impl Core {
     /// Who can do a duty, the first one first.
     pub(crate) fn row(&self, mission: &Mission, bot: &Bot, duty: &Duty) -> TeamRow {
         let judges = duty.manner(&mission.terms.duties) == Manner::Judges;
-        let agents = all_agents(&self.agents, &self.setting(AgentSettings::NAME));
+        let settings: AgentSettings = self.setting(AgentSettings::NAME);
+        let agents = all_agents(&self.agents, &settings);
         let agents = agents.iter().map(|agent| agent.profile());
         let agents = agents.map(|profile| AgentNow::new(&profile, None, None, None));
         let staff = Staff {
             bots: &[],
             agents: &agents.collect::<Vec<_>>(),
-            settings: &AgentSettings::default(),
+            settings: &settings,
             templates: &self.setting(TemplateSettings::NAME),
         };
         staff.duty_row(bot, duty.clone(), judges, mission.terms.team.as_ref())

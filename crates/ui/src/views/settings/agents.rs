@@ -7,7 +7,7 @@ use super::page::{Entry, group, page};
 use crate::{
     ActiveLanguage as _, FormLine, Icon, Language, Sign, agent_tile,
     bot::look_again,
-    choice, form, long_choice, main_button, pt,
+    choice, form, long_choice, main_button, pt, switch,
     window::{
         desk::{Desk, Spot},
         words::joined,
@@ -60,6 +60,11 @@ pub fn change_one(
     change(desk, change_it, cx);
 }
 
+/// Has an agent used again that the user has blocked.
+pub fn unblock(desk: &Entity<Desk>, agent: &AgentId, cx: &mut App) {
+    change_one(desk, agent, |it| it.blocked = false, cx);
+}
+
 impl Agents {
     /// What holds for all of them.
     fn usual(&self, profiles: &[Profile], l: Language, cx: &App) -> Div {
@@ -70,7 +75,7 @@ impl Agents {
         let first = l.first_installed().into();
         let names = profiles.iter().map(|it| it.name.clone().into());
         let names: Vec<SharedString> = std::iter::once(first).chain(names).collect();
-        let chosen = known.iter().position(|it| *it == settings.default);
+        let chosen = (known.iter()).position(|it| it.as_ref() == settings.usual_agent());
         let desk = self.0.clone();
         let agent = long_choice(
             "default-agent",
@@ -115,7 +120,8 @@ impl Render for Agents {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let agents = self.0.read(cx).agents().clone();
-        let profiles = agents.read(cx).profiles().to_vec();
+        let profiles = agents.read(cx).all().to_vec();
+        let offered: Vec<_> = agents.read(cx).offered().cloned().collect();
         let entries = profiles.iter().map(|profile| {
             let found = agents.update(cx, |agents, cx| {
                 agents.installation(&profile.id, cx).cloned()
@@ -124,12 +130,18 @@ impl Render for Agents {
             let open = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 desk.update(cx, |desk, cx| desk.open_settings(spot.clone(), cx));
             };
+            let (desk, agent) = (self.0.clone(), profile.id.clone());
+            let is_used = found != Some(Err(Obstacle::Blocked));
+            let id = ElementId::Name(format!("use-{}", profile.id.0).into());
+            let is_used = switch(id, l.use_named(&profile.name), is_used)
+                .on_change(move |on, _, cx| change_one(&desk, &agent, |it| it.blocked = !on, cx));
             let (sign, state) = l.readiness(found.as_ref());
             let id = ElementId::Name(profile.id.0.clone().into());
             let about = l.whereabouts(profile, found.as_ref());
             Entry::new(id, profile.name.clone(), about, open)
                 .picture(agent_tile(profile.tile, pt(30.)))
                 .state(sign, state)
+                .control(is_used)
         });
         let entries: Vec<_> = entries.collect();
         let desk = self.0.clone();
@@ -142,7 +154,7 @@ impl Render for Agents {
         let known = group(l.agents_on_this_machine(), form(entries, cx))
             .action(look_again(l.look_again(), &agents))
             .action(add);
-        let new = group(l.new_sessions(), self.usual(&profiles, l, cx));
+        let new = group(l.new_sessions(), self.usual(&offered, l, cx));
         page(l.agents(), l.about_agents())
             .left([known])
             .right([new])
@@ -157,7 +169,9 @@ impl Language {
         found: Option<&Result<Installation, Obstacle>>,
     ) -> SharedString {
         match found {
-            None | Some(Err(Obstacle::NotInstalled(_))) => profile.program.clone().into(),
+            None | Some(Err(Obstacle::NotInstalled(_) | Obstacle::Blocked)) => {
+                profile.program.clone().into()
+            }
             Some(Ok(it)) => {
                 let version = it.version.map(|version| version.to_string());
                 joined(
@@ -180,6 +194,7 @@ impl Language {
             None => (None, self.looking_for_it()),
             Some(Ok(_)) => (Some(Sign::Done), self.agent_is_ready()),
             Some(Err(Obstacle::NotInstalled(_))) => (None, self.not_installed()),
+            Some(Err(Obstacle::Blocked)) => (None, self.is_blocked()),
             Some(Err(_)) => (Some(Sign::Failed), self.agent_cannot_be_used()),
         }
     }

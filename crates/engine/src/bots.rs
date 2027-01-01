@@ -297,11 +297,18 @@ impl Core {
     }
 
     /// The session in which a bot and the user talk in this space, which the bot has from then on.
-    /// Its agent starts with the first word there.
+    /// Its agent starts with the first word there. If the user has blocked that one, they talk in
+    /// another session, because no other agent knows the conversation.
     pub fn home(&mut self, space: Space) -> Result<SessionId, Refused> {
         let workbench = self.ledger.workbench();
         if let Some(home) = workbench.home(space) {
-            return Ok(home.id);
+            let (home, agent) = (home.id, &home.agent.agent);
+            let bot = workbench.bot(space.bot).filter(|_| self.is_blocked(agent));
+            let bot = bot.map(|bot| self.as_it_runs(bot));
+            return match bot.filter(|bot| !self.is_blocked(&bot.agent.agent)) {
+                Some(bot) => self.open_bot_home_session(new_id(), space, bot.name),
+                None => Ok(home),
+            };
         }
         if let Some(project) = space.project {
             workbench.project(project).ok_or(Refused::Gone)?;
@@ -327,6 +334,7 @@ impl Core {
         let bot = bot
             .and_then(|bot| self.ledger.workbench().bot(bot))
             .ok_or(Refused::Gone)?;
+        let bot = self.as_it_runs(bot);
         let mode = self.mode(&bot.agent.agent, bot.mode)?;
         let session = Session {
             title,

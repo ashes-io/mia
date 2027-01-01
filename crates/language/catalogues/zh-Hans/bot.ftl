@@ -39,6 +39,10 @@ how-to-install-it = 安装方法
 install-it = 未安装{ $agent }。安装并登录后，才能用它启动会话。
 how-to-install = { $agent }的安装方法
 no-agent-yet = Mia通过以下agent工作，目前还没有找到任何一个。点选其一查看安装方法，装好后登录一次即可。
+what-blocked-means = 你已屏蔽{ $agent }。Mia不会启动它，也不会在任何地方提供它。
+all-agents-are-blocked = 所有agent都已屏蔽，无法开始任务。
+choose-agents = 选择agent
+unblock = 解除屏蔽
 no-such-program = 找不到程序{ $program }
 
 bot-goes-with = 将一并删除：{ $things }。存有身份和笔记的文件夹会保留，worker尚未合并的改动也会保留。

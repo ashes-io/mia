@@ -67,9 +67,15 @@ impl Agents {
         cx.notify();
     }
 
-    /// All there are, whether the user has them or not.
-    pub fn profiles(&self) -> &[Profile] {
+    /// All there are, whether the user has them or not, and even if they have blocked them.
+    pub fn all(&self) -> &[Profile] {
         &self.profiles
+    }
+
+    /// Those to choose from, whether the user has them or not.
+    pub fn offered(&self) -> impl Iterator<Item = &Profile> {
+        let is_offered = |it: &&Profile| !self.settings.is_blocked(&it.id);
+        self.profiles.iter().filter(is_offered)
     }
 
     pub fn profile(&self, agent: &AgentId) -> Option<&Profile> {
@@ -82,6 +88,10 @@ impl Agents {
         agent: &AgentId,
         cx: &mut Context<Self>,
     ) -> Option<&Result<Installation, Obstacle>> {
+        static BLOCKED: Result<Installation, Obstacle> = Err(Obstacle::Blocked);
+        if self.settings.is_blocked(agent) {
+            return Some(&BLOCKED);
+        }
         self.ask(
             agent,
             |host, agent, cx| host.find(agent, cx),
@@ -101,6 +111,10 @@ impl Agents {
         agent: &AgentId,
         cx: &mut Context<Self>,
     ) -> Option<&Result<Vec<ModelSpec>, Refused>> {
+        static BLOCKED: Result<Vec<ModelSpec>, Refused> = Err(Refused::Agent(Obstacle::Blocked));
+        if self.settings.is_blocked(agent) {
+            return Some(&BLOCKED);
+        }
         self.ask(
             agent,
             |host, agent, cx| host.models(agent, cx),
@@ -166,6 +180,7 @@ fn start<'a>(settings: &'a AgentSettings, agent: &AgentId) -> impl PartialEq + u
     let preferences = settings.agents.get(agent);
     (
         command,
+        settings.is_blocked(agent),
         preferences.and_then(|it| it.program.as_ref()),
         // To have no variables is the same as to have no preferences.
         preferences

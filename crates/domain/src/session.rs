@@ -445,6 +445,8 @@ pub enum Obstacle {
     NotTrusted,
     #[error("mia does not know the agent `{0}`")]
     UnknownAgent(String),
+    #[error("the user has blocked the agent")]
+    Blocked,
     #[error("the agent does not have this mode")]
     NoSuchMode,
     #[error("`{0}` is not installed")]

@@ -241,6 +241,7 @@ connection = Connection
 # Whether mia can use an agent.
 agent-is-ready = Ready
 agent-cannot-be-used = Cannot be used
+use-named = Use { $agent }
 
 # When mia starts by itself, and which one it is.
 start-and-version = Start and version

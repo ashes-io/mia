@@ -212,7 +212,7 @@ impl Writer {
             agent,
             selection: Selection::default(),
         };
-        let candidates = match &self.settings.default {
+        let candidates = match self.settings.usual_agent() {
             Some(agent) => vec![as_usual(agent.clone())],
             None => {
                 let agents = self.agents.iter().map(|agent| agent.profile());

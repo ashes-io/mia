@@ -20,7 +20,7 @@ fn runs(agent: &str) -> Who {
 
 impl Bench {
     /// Sets the team of the active mission.
-    fn sets_team(&self, rows: &[(Duty, &[Who])]) -> Team {
+    pub fn sets_team(&self, rows: &[(Duty, &[Who])]) -> Team {
         let rows = rows.iter().map(|(duty, entries)| TeamRow {
             duty: duty.clone(),
             entries: entries.iter().cloned().map(Into::into).collect(),

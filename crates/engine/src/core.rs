@@ -335,14 +335,15 @@ impl Core {
             _ => {}
         }
         let is_for_the_browser = name == BrowserSettings::NAME;
-        let is_for_helpers = name == AgentSettings::NAME;
+        let is_for_agents = name == AgentSettings::NAME;
         let is_for_templates = name == TemplateSettings::NAME;
         self.ledger.set(name, value);
         if is_for_the_browser {
             self.set_up_browser();
         }
-        if is_for_helpers {
+        if is_for_agents {
             self.resume_helpers();
+            self.let_the_blocked_end();
         }
         if is_for_templates {
             for program in self.programs.values_mut() {

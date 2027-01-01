@@ -218,6 +218,7 @@ connection = 連線
 
 agent-is-ready = 可用
 agent-cannot-be-used = 不可用
+use-named = 使用{ $agent }
 
 start-and-version = 啟動和版本
 starts-and-is = Mia何時自動啟動，以及目前是哪個版本

@@ -61,6 +61,7 @@ look-again = Look again
 looking-for-it = Looking for it…
 name = Name
 not-installed = Not installed
+is-blocked = Blocked
 off = Off
 open-the-folder = Open the folder
 project = Project

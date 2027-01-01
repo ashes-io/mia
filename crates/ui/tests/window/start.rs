@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use gpui_kit::{Role, TestAppContext, test::TestWindowExt as _};
 use mia_domain::{
-    AgentChoice, AgentId, Command, FolderEntry, Formation, Obstacle, PermissionMode,
-    ProjectCommand, Refused, RemoteLine, Selection, Session, SessionId, SessionState, Setup, Space,
-    WishedMission, Words, Workbench,
+    AgentChoice, AgentId, AgentPreferences, AgentSettings, Command, FolderEntry, Formation,
+    Obstacle, PermissionMode, ProjectCommand, Refused, RemoteLine, Selection, Session, SessionId,
+    SessionState, Setup, Space, WishedMission, Words, Workbench,
 };
 use mia_ui::{Away, Language};
 
@@ -269,6 +269,53 @@ async fn the_agent_and_what_it_may_do_are_chosen_in_the_field(cx: &mut TestAppCo
         user.press("enter");
         assert_eq!(chosen_setup(&user.asked()), Some(codex.clone()));
     }
+}
+
+/// As somebody begins who has blocked these agents.
+fn without(agents: &[&str]) -> Workbench {
+    let mut workbench = fresh();
+    let blocked = AgentPreferences {
+        blocked: true,
+        ..AgentPreferences::default()
+    };
+    let settings = AgentSettings {
+        // It was the usual one before.
+        default: Some(AgentId("claude".into())),
+        agents: (agents.iter())
+            .map(|id| (AgentId((*id).into()), blocked.clone()))
+            .collect(),
+        ..AgentSettings::default()
+    };
+    let settings = serde_json::to_value(settings).unwrap();
+    workbench
+        .settings
+        .insert(AgentSettings::NAME.into(), settings);
+    workbench
+}
+
+#[gpui_kit::test]
+async fn a_task_is_given_to_no_agent_that_is_blocked(cx: &mut TestAppContext) {
+    let mut user = User::of(without(&["claude"]), cx).await;
+    user.resize(1400., 1200.);
+    user.click("Model: Codex");
+    assert!(user.sees("Codex, 0.180.0") && !user.sees("Claude Code, 2.1.357"));
+    user.press("escape");
+    user.click("What is to be done");
+    user.type_in(WISH);
+    user.press("enter");
+    assert!(started_session(&user.asked()).is_some());
+}
+
+#[gpui_kit::test]
+async fn whoever_has_blocked_every_agent_is_led_to_them(cx: &mut TestAppContext) {
+    let all = ["claude", "codex", "pi"];
+    let mut user = User::of(without(&all), cx).await;
+    user.type_in(WISH);
+    user.press("enter");
+    assert_eq!(user.asked(), []);
+    assert!(user.sees("You have blocked every agent, so nothing can begin."));
+    user.click("Choose agents");
+    assert!(user.sees("Claude Code, claude, Blocked"));
 }
 
 #[gpui_kit::test]

@@ -21,7 +21,7 @@ use super::{BriefForm, LineUp, MissionBounds, Wanted, formation_choice};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, LiveLines, LiveText,
     Measures as _, Surfaces as _, TextSize as _,
-    bot::Paper,
+    bot::{Paper, as_it_runs},
     button, icon_button, main_button, note, problem_note, pt, radius, rows,
     setup::permission_of_members,
     small_button, small_heading, spoken,
@@ -345,6 +345,7 @@ impl ProposalCard {
     fn team(&self, l: Language, cx: &mut Context<Self>) -> Option<Div> {
         let desk = self.desk.clone();
         let bot = desk.read(cx).workbench().bot(self.bot)?.clone();
+        let bot = as_it_runs(&desk, &bot, cx);
         let team = self.terms.team.as_ref();
         let named = team.into_iter().flat_map(|team| &team.rows);
         let named = named.flat_map(|row| &row.entries).map(|it| it.who.clone());

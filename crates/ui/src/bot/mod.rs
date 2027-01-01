@@ -12,8 +12,8 @@ pub use self::{
     files::{Files, ProjectMemorySaved, show_instructions},
     paper::Paper,
     setup::{
-        OnChange, agent_hurdle, agent_menu, look_again, model_part, models_or_note, obstacle_note,
-        setup_lines, usual_setup, way_lines,
+        OnChange, agent_hurdle, agent_menu, as_it_runs, look_again, model_part, models_or_note,
+        obstacle_note, setup_lines, usual_setup, way_lines,
     },
     spaces::pause_in,
     templates::{

@@ -91,7 +91,7 @@ impl CommandForm {
                 if name.is_empty() {
                     return Err(Problem::Missing);
                 }
-                let agents = desk.read(cx).agents().read(cx).profiles();
+                let agents = desk.read(cx).agents().read(cx).all();
                 if agents.iter().any(|it| it.name == name && it.id != id) {
                     return Err(Problem::Taken);
                 }

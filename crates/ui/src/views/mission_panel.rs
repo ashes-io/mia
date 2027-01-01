@@ -26,7 +26,9 @@ use uuid::Uuid;
 use super::mission::{Scene, draw_items};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, Sign, Surfaces as _,
-    TextSize as _, button, main_button,
+    TextSize as _,
+    bot::as_it_runs,
+    button, main_button,
     mission::{Everybody, LineUp, MissionBounds},
     pt, radius, section_label,
     setup::permission_of_members,
@@ -143,7 +145,7 @@ impl MissionPanel {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let l = cx.language();
-        let bot = workbench.bot(mission.space.bot)?.clone();
+        let bot = as_it_runs(&self.desk, workbench.bot(mission.space.bot)?, cx);
         let team = mission.terms.team.as_ref();
         let named = team
             .into_iter()

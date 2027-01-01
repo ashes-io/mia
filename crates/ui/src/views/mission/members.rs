@@ -206,6 +206,7 @@ impl MissionView {
                 for entry in &duty_row.entries {
                     if let mia_domain::Who::Agent(choice) = &entry.who
                         && choice != &session.agent
+                        && scene.people.offered().any(|it| it.id == choice.agent)
                         && !handover_options.iter().any(|(known, _)| known == choice)
                     {
                         let label = l.runs_on(choice, &scene.people).1;
@@ -213,7 +214,7 @@ impl MissionView {
                     }
                 }
             }
-            for profile in &scene.people.profiles {
+            for profile in scene.people.offered() {
                 if profile.id == session.agent.agent {
                     continue;
                 }

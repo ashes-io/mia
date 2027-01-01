@@ -32,6 +32,7 @@ look-again = もう一度探す
 looking-for-it = 探しています…
 name = 名前
 not-installed = 未インストール
+is-blocked = ブロック中
 off = オフ
 open-the-folder = フォルダーを開く
 project = プロジェクト

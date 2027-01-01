@@ -267,9 +267,12 @@ impl Start {
         });
     }
 
-    /// How the bot of the next task is run. `None` if mia knows no agent at all.
+    /// How the bot of the next task is run. `None` if the user has blocked every agent.
     fn setup(&self, cx: &mut App) -> Option<Setup> {
-        if let Some(setup) = &self.setup {
+        let settings = self.desk.read(cx).agent_settings();
+        if let Some(setup) = &self.setup
+            && !settings.is_blocked(&setup.agent.agent)
+        {
             return Some(setup.clone());
         }
         let templates = template_settings(&self.desk, cx);
@@ -282,7 +285,6 @@ impl Start {
         let Some(agent) = agent.filter(is_there) else {
             return usual_setup(&self.desk, cx);
         };
-        let settings = self.desk.read(cx).agent_settings();
         Some(Setup {
             agent: agent.clone(),
             ..Setup::of(agent.agent, &settings)
@@ -485,7 +487,7 @@ impl Start {
             return;
         };
         let setup = self.setup(cx);
-        if setup.is_some_and(|it| agent_hurdle(&self.desk, &it, cx).is_some()) {
+        if agent_hurdle(&self.desk, setup.as_ref(), cx).is_some() {
             return;
         }
         let words = Words {
@@ -534,9 +536,7 @@ impl Start {
         let name = l.project();
         let projects = select(&self.projects, name, cx).placeholder(name);
         let setup = self.setup(cx);
-        let agent_hurdle = setup
-            .as_ref()
-            .and_then(|setup| agent_hurdle(&self.desk, setup, cx));
+        let agent_hurdle = agent_hurdle(&self.desk, setup.as_ref(), cx);
         let is_able = agent_hurdle.is_none();
         let desk = self.desk.read(cx);
         let agent = setup.as_ref().map(|setup| &setup.agent.agent);
