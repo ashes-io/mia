@@ -21,7 +21,7 @@ use super::{
 };
 use crate::{
     Leash, OpenError,
-    program::{Output, PATIENCE, Program, Said},
+    program::{CLIENT, Output, PATIENCE, Program, Said},
 };
 
 /// How long to wait before trying again to reach it.
@@ -60,21 +60,16 @@ impl Client {
 
 impl Server {
     /// Starts a server for mia alone.
-    pub fn start(mut command: Command, version: &str, leash: &Leash) -> Result<Self, OpenError> {
+    pub fn start(mut command: Command, leash: &Leash) -> Result<Self, OpenError> {
         command.arg("app-server");
         let (program, output) = Program::start(command, leash)?;
         let socket = None;
-        Self::greet(Client { program, socket }, output, version)
+        Self::greet(Client { program, socket }, output)
     }
 
     /// Starts a server on this socket, where others can talk to it as well.
     #[cfg(unix)]
-    pub fn listen(
-        mut command: Command,
-        socket: &Path,
-        version: &str,
-        leash: &Leash,
-    ) -> Result<Self, OpenError> {
+    pub fn listen(mut command: Command, socket: &Path, leash: &Leash) -> Result<Self, OpenError> {
         command.args(["app-server", "--listen", &address(socket)]);
         let (program, output) = Program::start(command, leash)?;
         let end = Instant::now() + PATIENCE;
@@ -92,20 +87,11 @@ impl Server {
         };
         let (socket, messages) = socket::greet(stream)?;
         let socket = Some(socket);
-        Self::greet(
-            Client { program, socket },
-            output.instead(messages),
-            version,
-        )
+        Self::greet(Client { program, socket }, output.instead(messages))
     }
 
     #[cfg(windows)]
-    pub fn listen(
-        mut command: Command,
-        socket: &Path,
-        version: &str,
-        leash: &Leash,
-    ) -> Result<Self, OpenError> {
+    pub fn listen(mut command: Command, socket: &Path, leash: &Leash) -> Result<Self, OpenError> {
         let port = TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port();
         let ws = format!("ws://127.0.0.1:{port}");
         if let Some(parent) = socket.parent() {
@@ -129,22 +115,18 @@ impl Server {
         };
         let (socket, messages) = socket::greet(stream)?;
         let socket = Some(socket);
-        Self::greet(
-            Client { program, socket },
-            output.instead(messages),
-            version,
-        )
+        Self::greet(Client { program, socket }, output.instead(messages))
     }
 
     /// Introduces the client to the server.
-    fn greet(client: Client, output: Output, version: &str) -> Result<Self, OpenError> {
+    fn greet(client: Client, output: Output) -> Result<Self, OpenError> {
         let mut server = Self {
             client,
             output,
             news: Vec::new(),
         };
-        // Codex derives its HTTP originator and User-Agent from clientInfo, so keep its own identity.
-        let info = json!({"name": "codex_cli_rs", "title": "Codex", "version": version});
+        // Codex passes the name on to its provider.
+        let info = json!({"name": CLIENT, "title": "Mia", "version": env!("CARGO_PKG_VERSION")});
         server.ask(
             "initialize",
             json!({"clientInfo": info, "capabilities": {"experimentalApi": true}}),

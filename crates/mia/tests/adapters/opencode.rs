@@ -124,6 +124,16 @@ fn a_file_that_the_user_names_is_read() {
 }
 
 #[test]
+fn a_provider_hears_of_mia() {
+    for mode in [Mode::Chat, Mode::Terminal] {
+        for headers in scenarios::headers_of_a_turn(&Bench::new(&OPENCODE), mode) {
+            let agent = &headers["user-agent"];
+            assert!(agent.ends_with("/mia"), "{mode:?}: {agent}");
+        }
+    }
+}
+
+#[test]
 fn a_subagent_that_the_user_names_is_to_do_it() {
     let bench = Bench::new(&OPENCODE);
     bench.mock.agent.push(Answer::new().text("Found."));

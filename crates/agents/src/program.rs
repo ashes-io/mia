@@ -25,6 +25,10 @@ use serde::Serialize;
 
 use crate::{Leash, Speaker, Tap, reporter::Reporter};
 
+/// What Mia is called where an agent wants to know who drives it. Agents tell it to their providers, so
+/// it is never the name of another program.
+pub const CLIENT: &str = "mia";
+
 /// How long a program may take to end once it is asked to.
 #[cfg(unix)]
 const GRACE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });

@@ -21,7 +21,7 @@ use uuid::Uuid;
 use super::{permission_mode, steps::Steps, tools, wire::*};
 use crate::{
     Author, Connection, Input, Leash, OpenError, Settings,
-    program::{Output, PATIENCE, Program, Said},
+    program::{CLIENT, Output, PATIENCE, Program, Said},
     reporter::Reporter,
     shell::Printed,
 };
@@ -31,8 +31,10 @@ const ALLOW_FOR_SESSION: &str = "allow_for_session";
 const DENY: &str = "deny";
 
 /// Starts the command, and waits until Claude Code has introduced itself.
-pub fn start(command: Command, leash: &Leash) -> Result<(Program, Output, Value), OpenError> {
+pub fn start(mut command: Command, leash: &Leash) -> Result<(Program, Output, Value), OpenError> {
     const GREETING: &str = "greeting";
+    // Claude Code passes the name on to its provider.
+    command.env("CLAUDE_CODE_ENTRYPOINT", CLIENT);
     let (program, output) = Program::start(command, leash)?;
     program.send(&control_request(GREETING, json!({"subtype": "initialize"})));
     let end = Instant::now() + PATIENCE;

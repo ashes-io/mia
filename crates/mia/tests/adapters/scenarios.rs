@@ -1,6 +1,6 @@
 //! What every agent has to do in the same way.
 
-use std::{fs, path::PathBuf, thread, time::Duration};
+use std::{collections::BTreeMap, fs, path::PathBuf, thread, time::Duration};
 
 use image::{Rgb, RgbImage};
 use mia_agents::{Author, OpenError, Settings};
@@ -340,6 +340,24 @@ pub fn goes_no_further(subject: &Subject, name: &str) {
         panic!("{requests:#?}");
     };
     assert!(!mentions(request, &format!("/{name}")), "{request:#?}");
+}
+
+/// What the agent tells its provider about itself in one turn, request by request.
+pub fn headers_of_a_turn(bench: &Bench, mode: Mode) -> Vec<BTreeMap<String, String>> {
+    bench.mock.agent.always(Answer::new().text("Fine."));
+    let mut session = bench.open_in(mode, bench.setup());
+    match mode {
+        Mode::Chat => {
+            session.say("Hello");
+        }
+        Mode::Terminal => session.enter("Hello"),
+    }
+    session.turn();
+    session.close();
+    let requests = bench.mock.agent.requests();
+    assert!(!requests.is_empty(), "{mode:?}");
+    let headers = requests.into_iter().map(|request| request.http.headers);
+    headers.collect()
 }
 
 /// The agent reads the files that the user names, before it asks its model.

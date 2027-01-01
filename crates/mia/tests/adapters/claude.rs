@@ -80,6 +80,16 @@ fn a_file_that_the_user_names_is_read() {
 }
 
 #[test]
+fn a_provider_hears_of_mia_where_it_takes_the_place_of_the_interface() {
+    for (mode, name) in [(Mode::Chat, "mia"), (Mode::Terminal, "cli")] {
+        for headers in scenarios::headers_of_a_turn(&Bench::new(&CLAUDE), mode) {
+            let agent = &headers["user-agent"];
+            assert!(agent.ends_with(&format!("(external, {name})")), "{agent}");
+        }
+    }
+}
+
+#[test]
 fn a_subagent_that_the_user_names_is_to_do_it() {
     let bench = Bench::new(&CLAUDE);
     bench.mock.agent.push(Answer::new().text("Found."));
