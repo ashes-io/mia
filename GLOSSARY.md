@@ -136,9 +136,16 @@ _Avoid_: Backlog, outbox
 To say something to an **Agent** in the middle of its **Turn**, instead of adding it to the **Queue**. Only the user can.
 _Avoid_: Interject, inject
 
-**Slash command**:
-What an **Agent** does when the user's words begin with a slash and its name. The agent declares it; it comes with the agent, or from the **Project** or the user, and can be a skill.
-_Avoid_: Macro, prompt template, shortcut
+**Agent command**:
+What the user can name in their words and the **Agent** knows, behind the prefix that it has in the agent's own interface: `/`, `$` or `@`. It is a command, a skill or a subagent, and comes with the agent, or from the **Project** or the user.
+_Avoid_: Slash command, macro, prompt template, shortcut
+
+**Built-in command**:
+An **Agent command** that the agent's own interface carries out by itself, such as the choice of the model. In Chat Mia has a place for it or asks the agent for it.
+
+**Command for the shell**:
+What the user writes behind an exclamation mark at the beginning. It is run where the **Agent** works, without asking, and only the user can write one.
+_Avoid_: Bash mode, shell escape
 
 **Picture**:
 An image that the user gives an **Agent** with their words. Mia keeps it with the **Session**, and shows the agent the picture itself or tells it where the file is.

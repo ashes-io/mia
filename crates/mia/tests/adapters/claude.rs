@@ -15,7 +15,7 @@ use serde_json::json;
 use crate::{
     bench::*,
     on_terminal::{begin, native_id},
-    scenarios::respond,
+    scenarios::{self, offers, respond},
 };
 
 pub(crate) const CLAUDE: Subject = Subject {
@@ -48,6 +48,7 @@ pub(crate) const CLAUDE: Subject = Subject {
     options: |request| request.options["output_config"]["effort"].clone(),
     command: Some(".claude/commands/release.md"),
     skill: (".claude/skills/release/SKILL.md", "release"),
+    hears_of_commands: Hears::AtOnce,
     terminal: Some(OwnInterface {
         set_up: |home, folder| {
             let config = json!({
@@ -72,6 +73,48 @@ fn selection(model: &str, effort: &str) -> Selection {
 
 crate::every_scenario!(CLAUDE);
 crate::every_scenario_on_a_terminal!(CLAUDE);
+
+#[test]
+fn a_file_that_the_user_names_is_read() {
+    scenarios::a_file_that_the_user_names_is_read(&CLAUDE);
+}
+
+#[test]
+fn a_subagent_that_the_user_names_is_to_do_it() {
+    let bench = Bench::new(&CLAUDE);
+    bench.mock.agent.push(Answer::new().text("Found."));
+    let mut session = bench.try_open(Mode::Chat, bench.setup()).unwrap();
+    session.until(|update| offers(update, r#"@"Explore (agent)""#));
+
+    session.say(r#"@"Explore (agent)" find the tests"#);
+    session.turn();
+    let request = &bench.mock.agent.requests()[0];
+    assert!(mentions(request, "invoke the agent"), "{request:#?}");
+}
+
+#[test]
+fn what_is_said_while_the_users_command_runs_is_read_after_it() {
+    let bench = Bench::new(&CLAUDE);
+    bench.mock.agent.always(Answer::new().text("I see."));
+    let mut session = bench.open(bench.setup());
+
+    session.run("sleep 0.5; echo '<done>' >&2");
+    let words = session.say("And now?");
+    let updates = session.until(|update| *update == Update::Taken(words));
+    let ran = |entry: &Entry| {
+        matches!(
+            entry,
+            Entry::Tool {
+                end: ToolEnd::Succeeded,
+                ..
+            }
+        )
+    };
+    assert!(entries(&updates).iter().any(ran), "{updates:#?}");
+    let told = "<bash-stdout></bash-stdout><bash-stderr>&lt;done&gt;</bash-stderr>";
+    let request = &bench.mock.agent.wait_for(1)[0];
+    assert!(mentions(request, told), "{request:#?}");
+}
 
 #[test]
 fn a_command_that_leaves_the_model_alone_tells_its_answer() {

@@ -228,13 +228,16 @@ impl Queue<'_> {
             session: self.session.id,
             prompt: prompt.id,
         };
+        let waits = self.session.state.is_running() && prompt.words.is_command();
+        let now = (!waits)
+            .then(|| act("now", Icon::Send, l.say_it_now()).on_click(self.send_now(prompt)));
         div()
             .h_flex()
             .flex_none()
             .gap(pt(4.))
             .children(move_up)
             .children(move_down)
-            .child(act("now", Icon::Send, l.say_it_now()).on_click(self.send_now(prompt)))
+            .children(now)
             .children(change)
             .child(act("take back", Icon::Close, l.take_back()).on_click(self.order(take_back)))
     }

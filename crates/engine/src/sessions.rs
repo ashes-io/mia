@@ -212,7 +212,9 @@ impl Core {
         self.take_pictures(id, &words)?;
         let prompt = new_id();
         let session = self.existing(id)?;
-        session.name_after(&words.text);
+        if words.for_shell().is_none() {
+            session.name_after(&words.text);
+        }
         session.queue.add(prompt, words, chain);
         self.try_again(id);
         self.stirred = true;
@@ -225,7 +227,11 @@ impl Core {
         let now = self.now();
         let session = self.ledger.workbench().session(id);
         if session.is_some_and(|session| {
-            is_in_turn(&session.state) || session.state.waits_until(now).is_some()
+            let mut prompts = session.queue.prompts().iter();
+            let prompt = prompts.find(|it| it.id == prompt);
+            // An agent does not run a command in the middle of a turn, and may end that for it.
+            let is_command = prompt.is_some_and(|it| it.words.is_command());
+            is_in_turn(&session.state) && !is_command || session.state.waits_until(now).is_some()
         }) {
             self.send_prompt(id, prompt);
         }

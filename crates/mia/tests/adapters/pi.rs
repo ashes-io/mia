@@ -18,7 +18,10 @@ use mock_api::Answer;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::{bench::*, scenarios::respond};
+use crate::{
+    bench::*,
+    scenarios::{goes_no_further, respond},
+};
 
 pub(crate) const MESSAGES: Subject = Subject {
     agent: "pi",
@@ -33,6 +36,7 @@ pub(crate) const MESSAGES: Subject = Subject {
         || selection("anthropic-messages/small", "low"),
         || selection("anthropic-messages/large", "high"),
     ],
+    hears_of_commands: Hears::WithTheNextWords,
     options: |request| match request.options["thinking"]["budget_tokens"].as_u64() {
         Some(1111) => json!("low"),
         Some(3333) => json!("high"),
@@ -56,6 +60,7 @@ const RESPONSES: Subject = Subject {
         || selection("openai-responses/small", "low"),
         || selection("openai-responses/large", "high"),
     ],
+    hears_of_commands: Hears::WithTheNextWords,
     options: |request| request.options["reasoning"]["effort"].clone(),
     command: Some(".pi/prompts/release.md"),
     skill: (".agents/skills/release/SKILL.md", "skill:release"),
@@ -83,6 +88,8 @@ fn prepare(protocol: &str, url: &str, home: &Path) -> Vec<(String, String)> {
         "defaultModel": "usual",
         "retry": {"maxRetries": 1, "baseDelayMs": 10},
         "thinkingBudgets": {"low": 1111, "medium": 2222, "high": 3333},
+        // Else it finds nothing to compact in the few words of a test.
+        "compaction": {"keepRecentTokens": 1},
     });
     let folder = home.join(".pi/agent");
     fs::create_dir_all(&folder).unwrap();
@@ -322,7 +329,6 @@ fn what_a_command_printed_is_shown_whether_it_failed_or_not() {
 #[test]
 fn the_user_is_told_when_the_conversation_was_compacted() {
     let bench = Bench::new(&MESSAGES);
-    set(&bench, "compaction", json!({"keepRecentTokens": 1}));
     install(
         &bench,
         r#"export default (pi) => pi.registerCommand("shrink", { handler: (_, ctx) =>
@@ -431,6 +437,54 @@ fn an_interrupt_dismisses_a_dialog_outside_of_a_turn() {
     session.say("Still there?");
     let updates = session.until(|update| *update == Update::Entry(text("Here I am.")));
     assert!(!updates.is_empty());
+}
+
+#[test]
+fn what_only_its_own_interface_has_stays_away_from_the_model() {
+    goes_no_further(&MESSAGES, "settings");
+}
+
+#[test]
+fn a_second_mark_keeps_a_command_from_the_model() {
+    let bench = Bench::new(&MESSAGES);
+    bench.mock.agent.always(Answer::new().text("Fine."));
+    let mut session = bench.open(bench.setup());
+
+    session.run("!echo $((6 * 7)) secrets");
+    let updates = session.turn();
+    let Entry::Tool { call, output, .. } = &entries(&updates)[0] else {
+        panic!("{updates:#?}");
+    };
+    assert_eq!(
+        (&*call.title, &**output),
+        ("echo $((6 * 7)) secrets", "42 secrets")
+    );
+    session.say("Hello");
+    session.turn();
+    let request = &bench.mock.agent.requests()[0];
+    assert!(!mentions(request, "42 secrets"), "{request:#?}");
+}
+
+#[test]
+fn compacting_can_be_stopped() {
+    let bench = Bench::new(&MESSAGES);
+    let answer = Answer::new().text("Much was said.");
+    bench.mock.agent.always(answer);
+    bench.mock.plain.always(Answer::new().hold("never"));
+    let mut session = bench.open(bench.setup());
+    for words in ["Talk", "Talk more"] {
+        session.say(words);
+        session.turn();
+    }
+
+    session.say("/compact");
+    bench.mock.plain.wait_for(1);
+    session.agent().interrupt();
+    let updates = session.turn();
+    assert_eq!(outcome(&updates), Outcome::Interrupted, "{updates:#?}");
+
+    session.say("Go on");
+    assert_eq!(outcome(&session.turn()), Outcome::Completed);
 }
 
 #[test]

@@ -12,14 +12,14 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{PictureId, Refused, SlashCommand, Words};
+use mia_domain::{AgentCommand, BuiltIn, Capabilities, PictureId, Prefix, Refused, Words};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Host, Icon, Measures as _, Surfaces as _,
     album::{Album, Thing, in_words, small_picture},
     completion::{
-        Begun, MentionCandidate, Offer, Opening, Sources, matching, matching_files,
-        rank_of_command, rank_of_somebody,
+        Begun, MentionCandidate, Offer, Sources, is_behind, matching, matching_files,
+        rank_of_command, rank_of_somebody, with_folders,
     },
     main_icon_button, pt,
 };
@@ -40,7 +40,9 @@ pub struct WordsField {
     next_file: u64,
     /// It goes once the last picture or file is there. If this is true, at once.
     goes: Option<bool>,
-    commands: Vec<SlashCommand>,
+    commands: Vec<AgentCommand>,
+    marks_files: bool,
+    runs_commands: bool,
     sources: Sources,
     /// The files of the project, for as long as one is being named.
     files: Vec<String>,
@@ -61,6 +63,8 @@ pub enum Wrote {
     Change,
     /// All that is in it is to go. `at_once` does not wait for the end of a turn.
     Go { at_once: bool },
+    /// It holds a command that is no matter for the agent, but for mia.
+    Wants(BuiltIn),
     /// This cannot be shown.
     Refused(Refused),
 }
@@ -111,6 +115,8 @@ impl WordsField {
             next_file: 0,
             goes: None,
             commands: Vec::new(),
+            marks_files: false,
+            runs_commands: false,
             sources: Sources::default(),
             files: Vec::new(),
             names_file: None,
@@ -159,9 +165,12 @@ impl WordsField {
         self.sources.files = Some(Rc::new(files));
     }
 
-    /// Offers these commands after a slash, and no others.
-    pub fn set_commands(&mut self, commands: Vec<SlashCommand>) {
+    /// Has the user write as in the own interface of the agent that gets the words: it offers
+    /// these commands, and no others.
+    pub fn write_to(&mut self, commands: Vec<AgentCommand>, agent: Option<&Capabilities>) {
         self.commands = commands;
+        self.marks_files = agent.is_some_and(|it| it.marks_files);
+        self.runs_commands = agent.is_some_and(|it| it.runs_commands);
     }
 
     /// Whether the user is offered something for the word at the cursor.
@@ -175,8 +184,14 @@ impl WordsField {
         Words {
             text: self.text.read(cx).value().into(),
             pictures: self.pictures.iter().copied().filter(is_there).collect(),
+            for_shell: self.is_for_shell(cx),
             ..Words::default()
         }
+    }
+
+    fn is_for_shell(&self, cx: &App) -> bool {
+        let text = self.text.read(cx).value();
+        self.runs_commands && self.pictures.is_empty() && text.starts_with('!')
     }
 
     /// The same, without blanks around the text.
@@ -199,12 +214,22 @@ impl WordsField {
 
     /// The user wants it to go, which it does as soon as the last picture is there.
     pub fn go(&mut self, at_once: bool, cx: &mut Context<Self>) {
-        if self.is_empty(cx) {
+        if let Some(built_in) = self.wanted(cx) {
+            cx.emit(Wrote::Wants(built_in));
+        } else if self.is_empty(cx) {
         } else if self.is_waiting() {
             self.goes = Some(at_once);
         } else {
             cx.emit(Wrote::Go { at_once });
         }
+    }
+
+    /// What mia is to do by the command in it, if that is one of mia's.
+    fn wanted(&self, cx: &App) -> Option<BuiltIn> {
+        let text = self.text.read(cx).value();
+        let (name, _) = AgentCommand::read(&text)?;
+        let command = self.commands.iter().find(|it| it.name == name)?;
+        command.built_in.filter(|built_in| built_in.is_mias())
     }
 
     /// Replaces all that is in it.
@@ -419,7 +444,7 @@ impl WordsField {
         let begun = Begun::in_field(self.text.read(cx));
         self.closed
             .take_if(|closed| !begun.as_ref().is_some_and(|it| it.goes_on_from(closed)));
-        self.look_for_files(begun.filter(|begun| begun.opening == Opening::At), cx);
+        self.look_for_files(begun.filter(|begun| begun.prefix == Prefix::At), cx);
         self.changed(cx);
     }
 
@@ -439,7 +464,7 @@ impl WordsField {
         let task = cx.spawn(async move |field, cx| {
             let files = files.await;
             let show = |field: &mut Self, cx: &mut Context<Self>| {
-                field.files = files;
+                field.files = with_folders(files);
                 cx.notify();
             };
             field.update(cx, show).ok();
@@ -455,22 +480,33 @@ impl WordsField {
     /// What can complete the word at the cursor, if there is anything.
     fn offers(&self, cx: &App) -> Option<(Begun, Vec<Offer>)> {
         let begun = Begun::in_field(self.text.read(cx))?;
-        if self.closed.is_some() {
+        if self.closed.is_some() || self.is_for_shell(cx) {
             return None;
         }
         let word = &begun.word;
-        let offers: Vec<_> = match begun.opening {
-            Opening::Slash => {
-                let is_meant = |it: &&SlashCommand, word: &str| rank_of_command(it, word);
-                let commands = matching(&self.commands, word, is_meant).into_iter();
-                commands.cloned().map(Offer::Command).collect()
+        let commands = self
+            .commands
+            .iter()
+            .filter(|it| is_behind(it, begun.prefix));
+        let commands = matching(commands, word, |it, word| rank_of_command(it, word));
+        let l = cx.language();
+        let commands = commands.into_iter().cloned().map(|mut command| {
+            if let Some(built_in) = command.built_in {
+                command.description = l.built_in(built_in).into();
             }
-            Opening::At => {
+            Offer::Command(command)
+        });
+        let offers: Vec<_> = match begun.prefix {
+            Prefix::Slash | Prefix::Dollar => commands.collect(),
+            Prefix::At => {
                 let mentions = self.sources.mentions.as_ref().map(|mentions| mentions(cx));
                 let mentions = matching(mentions.unwrap_or_default(), word, rank_of_somebody);
-                let files = matching_files(&self.files, word);
                 let mentions = mentions.into_iter().map(Offer::Somebody);
-                mentions.chain(files.into_iter().map(Offer::File)).collect()
+                let files = matching_files(&self.files, word).into_iter();
+                mentions
+                    .chain(commands)
+                    .chain(files.map(Offer::File))
+                    .collect()
             }
         };
         (!offers.is_empty()).then_some((begun, offers))
@@ -479,7 +515,8 @@ impl WordsField {
     /// Whether what the keys are at stands there already.
     fn is_complete(&self, cx: &App) -> bool {
         self.offers(cx).is_some_and(|(begun, offers)| {
-            let written = offers[self.selected.min(offers.len() - 1)].written();
+            let offer = &offers[self.selected.min(offers.len() - 1)];
+            let written = offer.written(self.marks_files);
             self.text.read(cx).value()[begun.range] == *written.trim_end()
         })
     }
@@ -509,7 +546,7 @@ impl WordsField {
             return;
         };
         let nth = nth.unwrap_or(self.selected).min(offers.len() - 1);
-        let written = offers[nth].written();
+        let written = offers[nth].written(self.marks_files);
         self.closed = None;
         self.selected = 0;
         self.text.update(cx, |state, cx| {
@@ -529,6 +566,9 @@ impl WordsField {
             }
             state.focus(window, cx);
         });
+        if self.wanted(cx).is_some() {
+            self.go(false, cx);
+        }
         cx.notify();
     }
 
@@ -653,10 +693,12 @@ impl RenderOnce for WordsText {
                 anchor_bounds.bottom() + px(4.)
             };
             let origin = point(anchor_bounds.left(), y);
-            let (name, width) = match begun.opening {
-                Opening::At => (l.mention_someone(), 340.),
-                Opening::Slash => (l.commands_of_the_agent(), 520.),
+            let name = match begun.prefix {
+                Prefix::At => l.mention_someone(),
+                Prefix::Slash | Prefix::Dollar => l.commands_of_the_agent(),
             };
+            let has_commands = offers.iter().any(|it| matches!(it, Offer::Command(_)));
+            let width = if has_commands { 520. } else { 340. };
 
             let selected = state.selected.min(offers.len() - 1);
             let lines = offers.iter().enumerate().map(|(nth, offer)| {

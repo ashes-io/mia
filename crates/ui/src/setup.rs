@@ -145,6 +145,7 @@ impl Setup {
             }
         };
         Popover::new("model")
+            .open(self.choosing.is_some())
             .anchor(Anchor::BottomRight)
             .trigger(trigger)
             .on_open_change(move |open, _, cx| {
@@ -154,6 +155,14 @@ impl Setup {
                 });
             })
             .content(content)
+    }
+
+    /// Lets the user choose the model and its options.
+    pub fn choose_model(&mut self, cx: &mut Context<Self>) {
+        let session = self.desk.read(cx).workbench().session(self.session);
+        if let Some(session) = session.cloned() {
+            self.begin_choosing(&session, cx);
+        }
     }
 
     fn begin_choosing(&mut self, session: &Session, cx: &mut Context<Self>) {

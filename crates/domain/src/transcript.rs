@@ -241,6 +241,11 @@ pub enum Notice {
     Compacted,
     /// Something the agent wants the user to know, in its own words.
     Remark(String),
+    /// The user wanted a command by this name that the chat does not have. The agent never heard
+    /// of it.
+    NoSuchCommand(String),
+    /// The user wanted to know or to drop the goal that the agent pursues. There is none now.
+    NoGoal,
     Crashed(Crash),
     /// mia itself had something to say to the agent.
     Nudged(Nudge),

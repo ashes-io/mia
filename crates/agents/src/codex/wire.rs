@@ -137,8 +137,11 @@ pub struct Skill {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Turn {
     pub id: String,
+    /// A review runs in a turn within another one, and everything in it goes by that one's name.
+    pub root_turn_id: Option<String>,
     pub status: TurnStatus,
     pub error: Option<Failure>,
 }

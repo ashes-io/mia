@@ -73,6 +73,7 @@ mod opencode;
 mod pi;
 mod program;
 mod reporter;
+mod shell;
 mod tap;
 mod terminal;
 

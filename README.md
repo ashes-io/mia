@@ -81,7 +81,7 @@ On Windows, download `mia-*-windows-x86_64.zip` from the releases, unpack it and
 3. Write down on Start what is to be done. Below the field you choose the project, how it is worked on, what may be done without asking, and the agent with its model; what is there already will do. Mia finds or spawns the bots that the work needs. If you want one agent and nobody between, press **Direct session…**.
 4. Do something else. A coral mark says that somebody needs you, a blue dot that something has finished, and `Ctrl J` leads from one to the next.
 
-`Ctrl K` finds everything and does most things. `Ctrl N` begins something new. In a field, `/` offers the commands of the agent, and `@` its files and everybody you can speak to.
+`Ctrl K` finds everything and does most things. `Ctrl N` begins something new. In a field, you write as in the agent's own CLI: `/` offers its commands, `$` the skills of Codex, `@` files, subagents and everybody you can speak to, and `!` runs the rest in the shell.
 
 Mia is a service that works and a window that shows it. If you close the window while something goes on, or lose it with your display, the work goes on, and starting Mia again brings the window back. With nothing left to do, Mia ends by itself.
 

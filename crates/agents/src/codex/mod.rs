@@ -52,6 +52,8 @@ impl Agent for Codex {
             reports_usage: true,
             has_tools: true,
             takes_pictures: true,
+            marks_files: false,
+            runs_commands: true,
         };
         Profile {
             id: AgentId("codex".into()),
@@ -64,7 +66,10 @@ impl Agent for Codex {
             needs: Some(MINIMUM),
             guide: Some("https://developers.openai.com/codex/cli".into()),
             chat: Some(capabilities.clone()),
-            terminal: Some(capabilities),
+            terminal: Some(Capabilities {
+                runs_commands: false,
+                ..capabilities
+            }),
         }
     }
 

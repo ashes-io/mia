@@ -233,6 +233,15 @@ async fn another_project_is_chosen_as_soon_as_it_is_added(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+async fn a_task_is_never_run_by_the_shell(cx: &mut TestAppContext) {
+    let mut user = User::of(fresh(), cx).await;
+    user.type_in("!important: mend the cart");
+    user.press("enter");
+    let (_, _, words) = started_session(&user.asked()).unwrap();
+    assert_eq!(words, "!important: mend the cart".into());
+}
+
+#[gpui_kit::test]
 async fn the_agent_and_what_it_may_do_are_chosen_in_the_field(cx: &mut TestAppContext) {
     let mut user = User::of(fresh(), cx).await;
     user.resize(1400., 1200.);

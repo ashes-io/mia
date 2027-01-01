@@ -71,12 +71,11 @@ fn project_say_on_untrusted_refuses_and_on_trusted_auto_spawns_gender_matched_te
     bench.does(ProjectCommand::Say {
         project,
         words: Words {
-            text: "实现高性能解码器".into(),
-            pictures: Vec::new(),
             wish: Some(WishedMission {
                 formation: Formation::Swarm,
                 team: None,
             }),
+            ..Words::from("实现高性能解码器")
         },
     });
 

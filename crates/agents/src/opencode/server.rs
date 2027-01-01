@@ -4,6 +4,7 @@ use std::{
     io::{BufRead as _, BufReader},
     path::Path,
     process::Command,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -33,8 +34,14 @@ pub struct Server {
 
 pub struct Client {
     program: Program,
-    http: Agent,
     sse: Agent,
+    line: Line,
+}
+
+/// The way to the server, which does not hold on to its program.
+#[derive(Clone)]
+struct Line {
+    http: Agent,
     base: String,
     directory: String,
     auth: HeaderValue,
@@ -95,11 +102,13 @@ impl Server {
         let directory = utf8_percent_encode(&folder, NON_ALPHANUMERIC).to_string();
         let client = Client {
             program,
-            http,
             sse,
-            base: base.clone(),
-            directory,
-            auth,
+            line: Line {
+                http,
+                base: base.clone(),
+                directory,
+                auth,
+            },
         };
         Ok(Self {
             client,
@@ -112,7 +121,7 @@ impl Server {
     /// Connects to `/api/event` before any turn runs and streams every event followed by `Said::End`.
     pub fn events(self) -> Result<(Client, Output), OpenError> {
         let Self { client, output, .. } = self;
-        let uri: Uri = format!("{}/api/event", client.base)
+        let uri: Uri = format!("{}/api/event", client.line.base)
             .parse()
             .map_err(|_| OpenError::Refused("invalid server address".into()))?;
         let mut request = Request::builder()
@@ -123,7 +132,7 @@ impl Server {
             .expect("valid request");
         request
             .headers_mut()
-            .insert("authorization", client.auth.clone());
+            .insert("authorization", client.line.auth.clone());
         let response = client
             .sse
             .run(request)
@@ -157,38 +166,20 @@ impl Client {
     ) -> Result<(u16, Value), OpenError> {
         self.program
             .is_told(&json!({"method": method, "path": path, "body": body}));
-        let join = if path.contains('?') { '&' } else { '?' };
-        let url = format!("{}{path}{join}directory={}", self.base, self.directory);
-        let uri: Uri = url
-            .parse()
-            .map_err(|_| OpenError::Refused("invalid request address".into()))?;
-        let mut request = Request::builder()
-            .method(method)
-            .uri(&uri)
-            .header("content-type", "application/json")
-            .body(())
-            .expect("valid request");
-        request
-            .headers_mut()
-            .insert("authorization", self.auth.clone());
-        let response = match body {
-            Some(body) => self.http.run(request.map(|()| body.to_string())),
-            None => self.http.run(request),
-        };
-        let response = response.map_err(|error| OpenError::Refused(error.to_string()))?;
-        let (parts, mut body) = response.into_parts();
-        let bytes = body
-            .read_to_vec()
-            .map_err(|error| OpenError::Refused(error.to_string()))?;
-        let parsed = serde_json::from_slice(&bytes).unwrap_or_else(|_| {
-            let text = String::from_utf8_lossy(&bytes).trim().to_owned();
-            if text.is_empty() {
-                Value::Null
-            } else {
-                Value::String(text)
-            }
-        });
-        Ok((parts.status.as_u16(), parsed))
+        self.line.call(method, path, body)
+    }
+
+    /// Asks for something that can take as long as it likes, and lets `then` have the answer.
+    pub fn post_aside(
+        &self,
+        path: String,
+        body: Value,
+        then: impl FnOnce(Result<(u16, Value), OpenError>) + Send + 'static,
+    ) {
+        self.program
+            .is_told(&json!({"method": "POST", "path": path, "body": body}));
+        let line = self.line.clone();
+        thread::spawn(move || then(line.call("POST", &path, Some(&body))));
     }
 
     pub fn ask(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, OpenError> {
@@ -245,8 +236,50 @@ impl Client {
     }
 
     pub fn end(&self) {
-        self.http.clone().shutdown();
+        self.line.http.clone().shutdown();
         self.sse.clone().shutdown();
         self.program.end();
+    }
+}
+
+impl Line {
+    fn call(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<(u16, Value), OpenError> {
+        let join = if path.contains('?') { '&' } else { '?' };
+        let url = format!("{}{path}{join}directory={}", self.base, self.directory);
+        let uri: Uri = url
+            .parse()
+            .map_err(|_| OpenError::Refused("invalid request address".into()))?;
+        let mut request = Request::builder()
+            .method(method)
+            .uri(&uri)
+            .header("content-type", "application/json")
+            .body(())
+            .expect("valid request");
+        request
+            .headers_mut()
+            .insert("authorization", self.auth.clone());
+        let response = match body {
+            Some(body) => self.http.run(request.map(|()| body.to_string())),
+            None => self.http.run(request),
+        };
+        let response = response.map_err(|error| OpenError::Refused(error.to_string()))?;
+        let (parts, mut body) = response.into_parts();
+        let bytes = body
+            .read_to_vec()
+            .map_err(|error| OpenError::Refused(error.to_string()))?;
+        let parsed = serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+            let text = String::from_utf8_lossy(&bytes).trim().to_owned();
+            if text.is_empty() {
+                Value::Null
+            } else {
+                Value::String(text)
+            }
+        });
+        Ok((parts.status.as_u16(), parsed))
     }
 }

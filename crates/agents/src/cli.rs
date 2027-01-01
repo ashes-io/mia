@@ -12,7 +12,7 @@ use std::{
 
 use mia_domain::{Profile, Version};
 
-use crate::Setup;
+use crate::{Setup, shell::Shell};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -104,6 +104,37 @@ impl Cli {
         let mut command = self.prepare(Command::new(&self.program), setup.folder.path());
         command.envs(setup.mia.access.clone());
         command
+    }
+
+    /// Has the user's shell run a line where the session works, much as the agent's own interface
+    /// does. That ends with mia, even if mia is killed.
+    #[cfg(unix)]
+    pub(crate) fn shell(&self, setup: &Setup) -> Shell {
+        let (cli, folder) = (self.clone(), setup.folder.path().to_owned());
+        let keeper = setup.mia.program.clone();
+        Box::new(move |line| {
+            let shell = env::var_os("SHELL").filter(|shell| !shell.is_empty());
+            let mut command = Command::new(&keeper);
+            command
+                .arg("keep")
+                .arg(shell.unwrap_or_else(|| "/bin/sh".into()))
+                .args(["-c", line]);
+            cli.prepare(command, &folder)
+        })
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn shell(&self, setup: &Setup) -> Shell {
+        let (cli, folder) = (self.clone(), setup.folder.path().to_owned());
+        Box::new(move |line| {
+            let shell = env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
+            let mut command = Command::new(shell);
+            // It takes everything between the first quote and the last one as it is.
+            command
+                .args(["/D", "/S", "/C"])
+                .raw_arg(format!("\"{line}\""));
+            cli.prepare(command, &folder)
+        })
     }
 
     fn prepare(&self, mut command: Command, folder: &Path) -> Command {

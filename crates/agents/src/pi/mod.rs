@@ -51,6 +51,8 @@ impl Agent for Pi {
             reports_usage: true,
             has_tools: true,
             takes_pictures: true,
+            marks_files: false,
+            runs_commands: true,
         };
         Profile {
             id: AgentId("pi".into()),
@@ -64,6 +66,7 @@ impl Agent for Pi {
             guide: Some("https://pi.dev".into()),
             terminal: Some(Capabilities {
                 takes_pictures: false,
+                runs_commands: false,
                 ..chat.clone()
             }),
             chat: Some(chat),

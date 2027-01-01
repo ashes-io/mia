@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Entry, PictureId, Prompt, Session, SessionCommand, SessionId, SessionState, WishedMission,
-    Words,
+    BuiltIn, Capabilities, Entry, PictureId, Prefix, Prompt, Session, SessionCommand, SessionId,
+    SessionState, WishedMission, Words,
 };
 
 pub use self::queue::queue;
@@ -32,7 +32,10 @@ use crate::{
     pt,
     setup::{Room, Setup},
     small_button, spoken,
-    window::desk::Desk,
+    window::{
+        NewSession,
+        desk::{Desk, Panel},
+    },
     words_field::{WordsField, Wrote},
 };
 
@@ -99,6 +102,7 @@ impl Composer {
                 this.keep(cx);
             }
             Wrote::Go { at_once } => this.say(*at_once, window, cx),
+            Wrote::Wants(built_in) => this.go_to(*built_in, window, cx),
             Wrote::Refused(refused) => {
                 (this.desk).update(cx, |desk, cx| desk.refuse(refused.clone(), cx));
             }
@@ -158,6 +162,19 @@ impl Composer {
     pub fn quote(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.words
             .update(cx, |words, cx| words.quote(text, window, cx));
+    }
+
+    /// Goes to the place that mia has for what the agent's own interface does by a command.
+    fn go_to(&mut self, built_in: BuiltIn, window: &mut Window, cx: &mut Context<Self>) {
+        self.write(Words::default(), window, cx);
+        match built_in {
+            BuiltIn::Model => self.setup.update(cx, |setup, cx| setup.choose_model(cx)),
+            BuiltIn::NewSession => window.dispatch_action(Box::new(NewSession), cx),
+            BuiltIn::Changes => {
+                (self.desk).update(cx, |desk, cx| desk.open_side(Panel::Changes, cx));
+            }
+            BuiltIn::Compact | BuiltIn::Review | BuiltIn::Init | BuiltIn::Goal => {}
+        }
     }
 
     /// Gives the agent what is written and shown. `at_once` does not wait for the end of its turn.
@@ -341,6 +358,11 @@ impl Composer {
             return None;
         } else if self.desk.read(cx).text_question(self.session, cx).is_some() {
             l.answers_the_question()
+        } else if self.words.read(cx).words(cx).for_shell().is_some() {
+            match in_turn(session) {
+                true => l.runs_in_the_shell_after_this_turn(),
+                false => l.runs_in_the_shell(),
+            }
         } else if in_turn(session) {
             l.waits_for_the_end_of_the_turn()
         } else if is_limited(session, self.desk.read(cx).now()) {
@@ -373,7 +395,9 @@ impl Composer {
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         });
         let limited = is_limited(session, self.desk.read(cx).now());
-        let now = (!is_empty && !answers_question && (in_turn || limited)).then(|| {
+        let is_command = self.words.read(cx).words(cx).is_command();
+        let can_go_now = in_turn && !is_command || limited;
+        let now = (!is_empty && !answers_question && can_go_now).then(|| {
             small_button("now", l.say_it_now())
                 .tooltip("Ctrl Enter")
                 .on_click(cx.listener(|this, _, _, cx| this.go(true, cx)))
@@ -473,11 +497,19 @@ impl Composer {
 
     fn offer_commands(&self, session: &Session, cx: &mut Context<Self>) {
         let desk = self.desk.read(cx);
-        let commands = desk
-            .commands(&session.agent.agent, session.project)
-            .to_vec();
-        self.words
-            .update(cx, |words, _| words.set_commands(commands));
+        let agent = &session.agent.agent;
+        let commands = desk.commands(agent, session.project).to_vec();
+        let known = desk.agents().read(cx).profile(agent);
+        let capabilities = known.and_then(|it| it.capabilities(session.mode)).cloned();
+        // What answers a question of the agent is for nobody else.
+        let is_answer = desk.text_question(self.session, cx).is_some();
+        let capabilities = capabilities.map(|it| Capabilities {
+            runs_commands: it.runs_commands && !is_answer,
+            ..it
+        });
+        self.words.update(cx, |words, _| {
+            words.write_to(commands, capabilities.as_ref());
+        });
     }
 
     /// Says to whom the user speaks here.
@@ -498,9 +530,20 @@ impl Composer {
             None => l.write_to(&who),
         });
         let commands = desk.commands(&session.agent.agent, session.project);
+        let has = |prefix: Prefix| commands.iter().any(|it| it.prefix == prefix);
+        let known = desk.agents().read(cx).profile(&session.agent.agent);
+        let known = known.and_then(|it| it.capabilities(session.mode));
+        let runs_commands = known.is_some_and(|it| it.runs_commands);
+        let prefixes = [
+            has(Prefix::Slash).then(|| l.a_slash_for_commands()),
+            has(Prefix::Dollar).then(|| l.a_dollar_for_skills()),
+            Some(l.an_at_sign_for_names()),
+            runs_commands.then(|| l.an_exclamation_mark_for_the_shell()),
+        ];
+        let prefixes: Vec<_> = prefixes.into_iter().flatten().collect();
         let has_room = matches!(self.room, Room::Enough);
         let invitation = match is_free && has_room && !commands.is_empty() {
-            true => l.with_what_can_be_completed(&invitation).into(),
+            true => format!("{invitation}   {}", prefixes.join(" · ")).into(),
             false => invitation,
         };
         if self.invitation != invitation {

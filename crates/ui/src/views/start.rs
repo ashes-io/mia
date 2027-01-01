@@ -16,8 +16,8 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    AgentChoice, Animal, Character, ConnectError, Person, Project, ProjectCommand, ProjectId,
-    Selection, SessionId, Setup, WishedMission, Words,
+    AgentChoice, Animal, BuiltIn, Capabilities, Character, ConnectError, Person, Project,
+    ProjectCommand, ProjectId, Selection, SessionId, Setup, WishedMission, Words,
 };
 use uuid::Uuid;
 
@@ -142,7 +142,7 @@ impl Start {
             Wrote::Refused(refused) => {
                 (start.desk).update(cx, |desk, cx| desk.refuse(refused.clone(), cx));
             }
-            Wrote::Change => {}
+            Wrote::Wants(_) | Wrote::Change => {}
         })
         .detach();
         window.focus(&words.focus_handle(cx), cx);
@@ -539,12 +539,22 @@ impl Start {
             .and_then(|setup| agent_hurdle(&self.desk, setup, cx));
         let is_able = agent_hurdle.is_none();
         let desk = self.desk.read(cx);
-        let commands = setup.as_ref().map(|setup| {
-            let project = desk.trusted_start_project();
-            desk.commands(&setup.agent.agent, project).to_vec()
+        let agent = setup.as_ref().map(|setup| &setup.agent.agent);
+        let project = desk.trusted_start_project();
+        // Neither what mia does by itself nor what a shell does is the beginning of a task.
+        let commands = agent.map(|agent| {
+            let commands = desk.commands(agent, project).iter();
+            let commands = commands.filter(|it| !it.built_in.is_some_and(BuiltIn::is_mias));
+            commands.cloned().collect()
+        });
+        let known = agent.and_then(|agent| desk.agents().read(cx).profile(agent));
+        let capabilities = known.and_then(|it| it.chat.clone());
+        let capabilities = capabilities.map(|it| Capabilities {
+            runs_commands: false,
+            ..it
         });
         self.words.update(cx, |words, _| {
-            words.set_commands(commands.unwrap_or_default())
+            words.write_to(commands.unwrap_or_default(), capabilities.as_ref());
         });
         let (permission, agent) = setup.map(|it| self.setup_chips(&it, cx)).unzip();
         let this = cx.weak_entity();

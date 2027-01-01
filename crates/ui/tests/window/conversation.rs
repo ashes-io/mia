@@ -364,6 +364,39 @@ async fn work_that_goes_on_shows_its_last_steps_and_what_a_tool_says(cx: &mut Te
 }
 
 #[gpui_kit::test]
+async fn what_a_command_of_the_user_printed_stays_in_sight(cx: &mut TestAppContext) {
+    let commanded = Words {
+        for_shell: true,
+        ..Words::from("!git status")
+    };
+    let status = || call("status", ToolKind::Run, "git status", "");
+    let running = Live {
+        running: vec![Running {
+            call: status(),
+            output: "On branch main".into(),
+        }],
+        ..Live::default()
+    };
+    let script = Script::since(9).after(0, Entry::User(commanded));
+    let mut user = looking_at(SessionState::Working, script.now(running), cx).await;
+    assert!(user.sees("Output: On branch main"));
+
+    let clean = "On branch main\nnothing to commit";
+    let end = Script::since(0)
+        .after(0, tool(status(), ToolEnd::Succeeded, clean))
+        .after(1, reads(1))
+        .after(1, says("All is committed."))
+        .after(0, done(900, 60));
+    user.tell(end.over().events, Live::default());
+    assert!(user.sees("Ran git status"));
+    assert!(user.sees(&format!("Output: {clean}")));
+    // What the agent does by itself folds as ever.
+    assert!(!user.sees("Read src/file1.rs"));
+    user.click("Ran git status");
+    assert!(!user.sees(&format!("Output: {clean}")));
+}
+
+#[gpui_kit::test]
 async fn a_long_output_is_cut_until_the_user_asks_for_the_rest(cx: &mut TestAppContext) {
     let lines: Vec<_> = (1..=40).map(|n| format!("line {n}")).collect();
     let test = call("test", ToolKind::Run, "cargo test", "");

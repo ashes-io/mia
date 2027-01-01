@@ -6,8 +6,8 @@ use std::{
 };
 
 use mia_domain::{
-    AgentId, ChangeKind, Crash, Entry, Inquiry, InquiryId, Live, Mode, Notice, Outcome, Passage,
-    Response, Retry, Running, Signal, Subject, ToolCall, ToolEnd, ToolKind, Update, Usage,
+    AgentId, ChangeKind, Crash, Entry, InputId, Inquiry, InquiryId, Live, Mode, Notice, Outcome,
+    Passage, Response, Retry, Running, Signal, Subject, ToolCall, ToolEnd, ToolKind, Update, Usage,
 };
 
 use crate::{OpenError, Setup, Updates, catalog::ContextWindows, complaint::in_words};
@@ -120,6 +120,41 @@ impl Reporter {
         if let Some(mut running) = state.running(id) {
             running.output.push_str(&more.replace("\r\n", "\n"));
             state.pass_on(Update::Running(running));
+        }
+    }
+
+    /// What the user has written for the shell begins to run. Returns the call as which it is
+    /// shown, by the name of the input.
+    pub fn runs(&self, id: InputId, line: &str) -> ToolCall {
+        let call = ToolCall {
+            id: id.to_string(),
+            kind: ToolKind::Run,
+            title: line.into(),
+            input: String::new(),
+            changes: Vec::new(),
+        };
+        let mut state = self.state();
+        state.tell(Update::Signal(Signal::Working));
+        state.tell(Update::Taken(id));
+        state.tell(Update::Running(Running {
+            call: call.clone(),
+            output: String::new(),
+        }));
+        call
+    }
+
+    /// The user wants a command that only the agent's own interface has, if any. So that is all
+    /// there is to it.
+    pub fn knows_no_such_command(&self, id: InputId, name: &str) {
+        let mut state = self.state();
+        let was_busy = state.busy;
+        state.tell(Update::Signal(Signal::Working));
+        state.tell(Update::Taken(id));
+        state.tell(Update::Entry(Entry::Notice(Notice::NoSuchCommand(
+            name.into(),
+        ))));
+        if !was_busy {
+            state.tell(Update::Signal(Signal::Ended(Outcome::Completed)));
         }
     }
 

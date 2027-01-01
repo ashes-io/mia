@@ -96,6 +96,7 @@ impl RoomView {
         .detach();
         cx.subscribe_in(&words, window, |this, _, event, window, cx| match event {
             Wrote::Change => this.keep_draft(cx),
+            Wrote::Wants(_) => {}
             Wrote::Go { .. } => this.say(window, cx),
             Wrote::Refused(refused) => {
                 this.desk

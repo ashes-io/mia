@@ -329,7 +329,8 @@ impl Conversation {
             Row::Turn(turn) => self.turn(nth, &turn, cx),
             Row::Steps(steps) => {
                 let is_last = nth + 2 == self.rows.all().len();
-                self.steps(&steps, is_last, cx)
+                let goes_on = is_last && self.state(cx).is_some_and(|it| it.state.is_running());
+                self.steps(&steps, goes_on, cx)
             }
             Row::Writing => {
                 let text = match &self.closeup.read(cx).live().writing {

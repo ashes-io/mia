@@ -10,8 +10,9 @@ use std::{
 use jiff::Timestamp;
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Approval, Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage, PermissionMode,
-    Picture, Response, Retry, Running, Signal, SlashCommand, Subject, Update, Usage,
+    AgentCommand, Approval, BuiltIn, Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome,
+    Passage, PermissionMode, Picture, Prefix, Response, Retry, Running, Signal, Subject, Update,
+    Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -22,6 +23,7 @@ use crate::{
     Author, Connection, Input, Leash, OpenError, Settings,
     program::{Output, PATIENCE, Program, Said},
     reporter::Reporter,
+    shell::Printed,
 };
 
 const ALLOW: &str = "allow";
@@ -71,17 +73,35 @@ const NOT_OFFERED: [&str; 10] = [
     "workflow-launch-exec",
 ];
 
-fn commands(greeting: Value) -> Vec<SlashCommand> {
+/// What only its own interface has, and mia too.
+const BUILT_IN: [(&str, BuiltIn); 4] = [
+    ("model", BuiltIn::Model),
+    ("effort", BuiltIn::Model),
+    ("fast", BuiltIn::Model),
+    ("diff", BuiltIn::Changes),
+];
+
+fn commands(greeting: Value) -> Vec<AgentCommand> {
     let greeting = Greeting::deserialize(greeting).unwrap_or_default();
     let offered = greeting.commands.into_iter();
-    offered
-        .filter(|command| !NOT_OFFERED.contains(&&*command.name))
-        .map(|command| SlashCommand {
-            name: command.name,
-            description: command.menu_description.unwrap_or(command.description),
-            hint: Some(command.argument_hint).filter(|hint| !hint.is_empty()),
-        })
-        .collect()
+    let offered = offered.filter(|command| !NOT_OFFERED.contains(&&*command.name));
+    let commands = offered.map(|command| AgentCommand {
+        prefix: Prefix::Slash,
+        name: command.name,
+        description: command.menu_description.unwrap_or(command.description),
+        hint: Some(command.argument_hint).filter(|hint| !hint.is_empty()),
+        built_in: None,
+    });
+    let built_in = BUILT_IN.map(|(name, built_in)| AgentCommand::built_in(name, built_in));
+    let subagents = greeting.agents.into_iter().map(|agent| AgentCommand {
+        prefix: Prefix::At,
+        // By this, and not by the name alone, Claude Code knows that no file is meant.
+        name: format!("{} (agent)", agent.name),
+        description: agent.description,
+        hint: None,
+        built_in: None,
+    });
+    commands.chain(built_in).chain(subagents).collect()
 }
 
 pub struct Chat {
@@ -131,10 +151,28 @@ impl Chat {
         Ok(chat)
     }
 
+    pub fn reporter(&self) -> Arc<Reporter> {
+        self.reporter.clone()
+    }
+
     fn request(&self, request: Value) {
         let id = Uuid::new_v4().to_string();
         self.program.send(&control_request(&id, request));
     }
+}
+
+/// What Claude Code's own interface tells the model when the user has run a command there. The
+/// model answers to that.
+pub fn told(line: &str, printed: &Printed) -> Option<String> {
+    let plain = |text: &str| {
+        let text = text.trim_end().replace('&', "&amp;");
+        text.replace('<', "&lt;").replace('>', "&gt;")
+    };
+    let [line, output, errors] = [line, &printed.output, &printed.errors].map(plain);
+    Some(format!(
+        "<bash-input>{line}</bash-input>\n<bash-stdout>{output}</bash-stdout>\
+         <bash-stderr>{errors}</bash-stderr>"
+    ))
 }
 
 impl Connection for Chat {

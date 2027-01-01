@@ -6,9 +6,9 @@ use image::{Rgb, RgbImage};
 use mia_agents::{Author, OpenError, Settings};
 use mia_bridge::{Call, ToolResult};
 use mia_domain::{
-    ChangeKind, Choice, Dialog, Effect, Entry, Inquiry, Line, Mode, Notice, OptionKind, Outcome,
-    Passage, PermissionMode, Response, Signal, SlashCommand, Subject as About, ToolEnd, ToolKind,
-    Update, Usage,
+    AgentCommand, ChangeKind, Choice, Dialog, Effect, Entry, Inquiry, Line, Mode, Notice,
+    OptionKind, Outcome, Passage, PermissionMode, Prefix, Response, Signal, Subject as About,
+    ToolEnd, ToolKind, Update, Usage,
 };
 use mock_api::{Answer, Failure, Message};
 use serde_json::json;
@@ -27,6 +27,9 @@ macro_rules! every_scenario {
             a_command_is_offered_and_run
             a_skill_is_offered_and_run
             a_skill_of_the_project_is_offered_to_a_bot_with_a_folder_of_its_own
+            the_conversation_is_compacted_when_the_user_wants_it
+            what_the_user_writes_for_the_shell_is_run
+            a_command_of_the_user_can_be_stopped
             the_project_is_read_without_asking_and_changed_only_after_it
             an_allowed_tool_runs
             a_denied_tool_does_not_run
@@ -200,11 +203,16 @@ fn is_offered_and_run(subject: &Subject, name: &str, place: impl Fn(&Bench) -> P
     fs::write(&file, format!("---\n{description}\n---\n{task}\n")).unwrap();
 
     let mut session = bench.try_open(Mode::Chat, bench.setup()).unwrap();
-    let is_it = |command: &SlashCommand| {
+    let is_it = |command: &&AgentCommand| {
         command.name == name && command.description.contains("Releases a version.")
     };
-    session.until(|update| matches!(update, Update::Commands(all) if all.iter().any(is_it)));
-    let id = session.say(&format!("/{name} It is 1.2"));
+    let found = |update: &Update| match update {
+        Update::Commands(all) => all.iter().find(is_it).map(AgentCommand::written),
+        _ => None,
+    };
+    let offered = session.until(|update| found(update).is_some());
+    let written = offered.last().and_then(found).unwrap();
+    let id = session.say(&format!("{written} It is 1.2"));
     let updates = session.turn();
 
     assert!(taken(&updates, id).is_some(), "{updates:#?}");
@@ -217,6 +225,143 @@ fn is_offered_and_run(subject: &Subject, name: &str, place: impl Fn(&Bench) -> P
         "{request:#?}"
     );
     assert!(mentions(request, "It is 1.2"), "{request:#?}");
+}
+
+pub fn the_conversation_is_compacted_when_the_user_wants_it(subject: &Subject) {
+    let bench = Bench::new(subject);
+    for _ in 0..2 {
+        let answer = Answer::new().text("Much was said.");
+        bench.mock.agent.push(answer);
+    }
+    for model in [&bench.mock.agent, &bench.mock.plain] {
+        model.always(Answer::new().text(SUMMARY));
+    }
+    let mut session = bench.try_open(Mode::Chat, bench.setup()).unwrap();
+    session.until(|update| offers(update, "/compact"));
+    for words in ["Talk", "Talk more"] {
+        session.say(words);
+        session.turn();
+    }
+
+    let id = session.say("/compact");
+    let updates = session.turn();
+
+    assert!(taken(&updates, id).is_some(), "{updates:#?}");
+    assert_eq!(outcome(&updates), Outcome::Completed, "{updates:#?}");
+    let compacted = Entry::Notice(Notice::Compacted);
+    assert!(entries(&updates).contains(&compacted), "{updates:#?}");
+    session.say("Which was it?");
+    session.turn();
+    let requests = bench.mock.agent.requests();
+    let last = requests.last().unwrap();
+    assert!(mentions(last, "The user talked."), "{last:#?}");
+}
+
+/// Has every part that one of the agents insists on.
+const SUMMARY: &str = "## Objective\n- The user talked.\n\n## Requirements\n- (none)\n\n\
+    ## Decisions\n- (none)\n\n## Work State\n### Completed\n- (none)\n\n### Active\n- (none)\n\n\
+    ### Blocked\n- (none)\n\n## Next Move\n1. (none)\n\n## Relevant Files\n- (none)\n\n\
+    ## Important Context\n- (none)";
+
+/// It needs no approval, because it is the user who wants it.
+pub fn what_the_user_writes_for_the_shell_is_run(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let model = &bench.mock.agent;
+    model.always(Answer::new().text("I see."));
+    let mut session = bench.open(bench.setup());
+
+    let line = "echo $((6 * 7)) lines > made.txt; cat made.txt; exit 3";
+    let id = session.run(line);
+    let updates = session.turn();
+
+    assert!(taken(&updates, id).is_some(), "{updates:#?}");
+    assert_eq!(outcome(&updates), Outcome::Completed);
+    let Entry::Tool { call, end, output } = &entries(&updates)[0] else {
+        panic!("{updates:#?}");
+    };
+    assert_eq!((call.kind, &*call.title), (ToolKind::Run, line));
+    assert_eq!(*end, ToolEnd::Failed);
+    assert!(output.contains("42 lines"), "{output}");
+    assert!(bench.folder.join("made.txt").exists());
+
+    let hears = subject.hears_of_commands;
+    let asked = model.requests().len();
+    assert_eq!(asked, usize::from(hears == Hears::AtOnce));
+    session.say("What was it?");
+    session.turn();
+    let requests = model.requests();
+    let first_to_hear = requests.iter().position(|it| mentions(it, "42 lines"));
+    assert_eq!(first_to_hear, (hears != Hears::Never).then_some(0));
+}
+
+pub fn a_command_of_the_user_can_be_stopped(subject: &Subject) {
+    let bench = Bench::new(subject);
+    bench.mock.agent.always(Answer::new().text("Gladly."));
+    let mut session = bench.open(bench.setup());
+
+    session.run("sleep 2; touch made.txt");
+    session.until(|update| matches!(update, Update::Running(_)));
+    session.agent().interrupt();
+    let updates = session.turn();
+
+    assert_eq!(outcome(&updates), Outcome::Interrupted);
+    assert_eq!(ends(&updates), [ToolEnd::Canceled], "{updates:#?}");
+    assert!(bench.mock.agent.requests().is_empty());
+    session.say("Go on");
+    assert_eq!(outcome(&session.turn()), Outcome::Completed);
+    thread::sleep(Duration::from_secs(2));
+    assert!(!bench.folder.join("made.txt").exists());
+}
+
+/// Whether this can now be written to the agent and means something to it.
+pub fn offers(update: &Update, written: &str) -> bool {
+    matches!(update, Update::Commands(all) if all.iter().any(|it| it.written() == written))
+}
+
+/// The user writes a command that only the agent's own interface has, or none at all. They hear so,
+/// and the model does not hear of it.
+pub fn goes_no_further(subject: &Subject, name: &str) {
+    let bench = Bench::new(subject);
+    bench.mock.agent.always(Answer::new().text("Hello."));
+    let mut session = bench.try_open(Mode::Chat, bench.setup()).unwrap();
+    session.until(|update| offers(update, "/model") || offers(update, "/models"));
+
+    let id = session.say(&format!("/{name} now"));
+    let updates = session.turn();
+
+    assert!(taken(&updates, id).is_some(), "{updates:#?}");
+    assert_eq!(outcome(&updates), Outcome::Completed);
+    let notice = Entry::Notice(Notice::NoSuchCommand(name.into()));
+    assert!(entries(&updates).contains(&notice), "{updates:#?}");
+    session.say("Hello");
+    assert_eq!(outcome(&session.turn()), Outcome::Completed);
+    let requests = bench.mock.agent.requests();
+    let [request] = &requests[..] else {
+        panic!("{requests:#?}");
+    };
+    assert!(!mentions(request, &format!("/{name}")), "{request:#?}");
+}
+
+/// The agent reads the files that the user names, before it asks its model.
+pub fn a_file_that_the_user_names_is_read(subject: &Subject) {
+    let bench = Bench::new(subject);
+    bench.mock.agent.push(Answer::new().text("They differ."));
+    for (name, content) in [
+        ("note.txt", "Forty-two lines."),
+        ("a b.md", "Twelve words."),
+    ] {
+        fs::write(bench.folder.join(name), content).unwrap();
+    }
+    let mut session = bench.open(bench.setup());
+
+    let named = ["note.txt", "a b.md"].map(|name| Prefix::At.before(name));
+    session.say(&format!("Compare {}", named.join(" with ")));
+    session.turn();
+
+    let request = &bench.mock.agent.requests()[0];
+    for words in ["Compare @note.txt", "Forty-two lines.", "Twelve words."] {
+        assert!(mentions(request, words), "{words} is not in {request:#?}");
+    }
 }
 
 pub fn a_file_the_agent_writes_is_shown_as_a_change(subject: &Subject) {

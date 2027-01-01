@@ -11,7 +11,10 @@ use mia_domain::{
 };
 use serde_json::{Value, json};
 
-use crate::{Agent, Cli, Connection, OpenError, Setup, Updates, View, acp, reporter::Reporter};
+use crate::{
+    Agent, Cli, Connection, OpenError, Setup, Updates, View, acp, reporter::Reporter,
+    shell::WithShell,
+};
 
 pub struct Antigravity;
 
@@ -28,6 +31,8 @@ impl Agent for Antigravity {
             reports_usage: true,
             has_tools: true,
             takes_pictures: true,
+            marks_files: true,
+            runs_commands: true,
         };
         Profile {
             id: AgentId("antigravity".into()),
@@ -43,6 +48,7 @@ impl Agent for Antigravity {
                 keeps_drafts: false,
                 takes_settings: false,
                 reports_usage: false,
+                runs_commands: false,
                 ..chat.clone()
             }),
             chat: Some(chat),
@@ -81,7 +87,11 @@ impl Agent for Antigravity {
                 if let Some(project) = &setup.project {
                     command.arg("--add-dir").arg(project.path());
                 }
-                Ok(Box::new(chat::Chat::open(command, setup, reporter)?))
+                let shell = cli.shell(&setup);
+                let chat = chat::Chat::open(command, setup, reporter)?;
+                let reporter = chat.reporter();
+                // Its own interface keeps from the model what the user does there.
+                Ok(Box::new(WithShell::new(chat, reporter, shell, |_, _| None)))
             }
             View::Terminal(start) => {
                 if let Some(id) = &setup.resume

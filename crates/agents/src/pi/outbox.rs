@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, sync::Weak};
 
-use mia_domain::{InputId, Picture};
+use mia_domain::{AgentCommand, InputId, Picture};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -22,6 +22,8 @@ pub struct Outbox {
     unread: Vec<Input>,
     /// Pi has not answered an interrupt yet.
     is_stopping: bool,
+    /// Learns what the shell is to run now. Pi says nothing before that prints something.
+    runs: Box<dyn Fn(&Input) + Send>,
 }
 
 enum Command {
@@ -31,8 +33,9 @@ enum Command {
 }
 
 impl Outbox {
-    pub fn new(program: Weak<Program>) -> Self {
+    pub fn new(program: Weak<Program>, runs: impl Fn(&Input) + Send + 'static) -> Self {
         Self {
+            runs: Box::new(runs),
             program,
             waiting: VecDeque::new(),
             unanswered: Vec::new(),
@@ -64,12 +67,26 @@ impl Outbox {
         self.is_stopping
     }
 
+    /// Ends what the shell runs for the user. False if there is nothing like that.
+    pub fn end_command(&self) -> bool {
+        let is_run = |command: &Command| matches!(command, Command::Read(it) if it.for_shell);
+        let runs = self.unanswered.iter().any(|(_, command)| is_run(command));
+        if runs {
+            self.send(&json!({"type": "abort_bash"}));
+        }
+        runs
+    }
+
     /// Pi has answered a command. If that was something to read, and no interrupt has dropped it,
     /// this returns what it was.
     pub fn answered(&mut self, id: &str) -> Option<Input> {
         let index = self.unanswered.iter().position(|(sent, _)| sent == id)?;
         let (_, command) = self.unanswered.remove(index);
         let input = match command {
+            // This was no turn that could have gone on after the interrupt.
+            Command::Read(input) if input.for_shell || to_compact(&input.text).is_some() => {
+                Some(input)
+            }
             Command::Read(_) if self.is_stopping => {
                 self.write_stop();
                 None
@@ -112,7 +129,20 @@ impl Outbox {
             Command::Read(input) => {
                 self.unread.push(input.clone());
                 match input.author {
+                    _ if input.for_shell => {
+                        (self.runs)(input);
+                        // The second mark keeps it from the model.
+                        let hidden = input.text.strip_prefix('!');
+                        json!({
+                            "type": "bash",
+                            "command": hidden.unwrap_or(&input.text),
+                            "excludeFromContext": hidden.is_some(),
+                        })
+                    }
                     // During a turn it is read before the model is asked again.
+                    Author::User if let Some(what) = to_compact(&input.text) => {
+                        json!({"type": "compact", "customInstructions": what})
+                    }
                     Author::User => {
                         let (text, pictures) = input.clone().read();
                         json!({
@@ -130,7 +160,10 @@ impl Outbox {
             Command::Order(it) => order(it),
             Command::Stop => json!({"type": "abort"}),
         };
-        let id = Uuid::new_v4().to_string();
+        let id = match &command {
+            Command::Read(input) => input.id.to_string(),
+            Command::Order(_) | Command::Stop => Uuid::new_v4().to_string(),
+        };
         message["id"] = json!(id);
         self.send(&message);
         self.unanswered.push((id, command));
@@ -141,6 +174,13 @@ impl Outbox {
             program.send(message);
         }
     }
+}
+
+/// What the user wants to have kept, if they have asked Pi to compact the conversation. Only its
+/// own interface knows that command. Without a wish this is empty.
+pub fn to_compact(text: &str) -> Option<&str> {
+    let (name, what) = AgentCommand::read(text)?;
+    (name == "compact").then_some(what.trim())
 }
 
 fn picture(picture: &Picture) -> Value {
@@ -170,7 +210,8 @@ mod tests {
     fn outbox() -> (Outbox, Arc<Program>, Output) {
         let (program, output) = Program::start(Command::new("cat"), &Leash::default()).unwrap();
         let program = Arc::new(program);
-        (Outbox::new(Arc::downgrade(&program)), program, output)
+        let outbox = Outbox::new(Arc::downgrade(&program), |_| {});
+        (outbox, program, output)
     }
 
     /// The type of the next command and its id.

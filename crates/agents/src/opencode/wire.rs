@@ -1,9 +1,14 @@
 //! What OpenCode's loopback HTTP endpoints and Server-Sent Events say, as far as Mia uses them.
 
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
+use mia_domain::ToolEnd;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Deserializer};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -193,21 +198,49 @@ pub fn inbox_id(reply: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// What a user can begin with a slash.
+/// What a user can name.
 #[derive(Clone, Deserialize)]
 pub struct Offered {
-    /// Only a skill has one.
+    /// A command has none.
     pub id: Option<String>,
     pub name: String,
     #[serde(default)]
-    pub description: String,
+    pub description: Option<String>,
+    /// Only an agent has one.
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 impl Offered {
-    /// What stands after the slash.
-    pub fn command(&self) -> &str {
+    /// What stands after the prefix.
+    pub fn called(&self) -> &str {
         self.id.as_deref().unwrap_or(&self.name)
     }
+
+    pub fn is_agent(&self) -> bool {
+        self.mode.is_some()
+    }
+
+    /// Whether the user can name it. The agent they speak to is chosen elsewhere.
+    pub fn is_for_the_user(&self) -> bool {
+        !self.hidden && self.mode.as_deref() != Some("primary")
+    }
+}
+
+/// How OpenCode is told of a file or a folder.
+pub fn attachment(path: &Path) -> Value {
+    const IN_A_PATH: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'/')
+        .remove(b'.')
+        .remove(b'-')
+        .remove(b'_');
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    let place = path.to_string_lossy();
+    json!({
+        "uri": format!("file://{}", utf8_percent_encode(&place, IN_A_PATH)),
+        "name": name.to_string_lossy(),
+    })
 }
 
 /// One event from OpenCode's `/api/event` stream.
@@ -279,6 +312,16 @@ pub enum Event {
         shell_id: String,
         succeeded: bool,
     },
+    /// The shell runs what the user has written for it.
+    UsersShellStarted {
+        session_id: String,
+        shell_id: String,
+    },
+    UsersShellEnded {
+        shell_id: String,
+        end: ToolEnd,
+        output: String,
+    },
     ToolSuccess {
         session_id: String,
         id: String,
@@ -313,6 +356,12 @@ pub enum Event {
     },
     Compacted {
         session_id: String,
+    },
+    NotCompacted {
+        session_id: String,
+        /// The user has asked for it, and the turn is about nothing else.
+        is_wanted: bool,
+        reason: String,
     },
     ExecutionSucceeded {
         session_id: String,
@@ -497,6 +546,28 @@ fn parse_event(raw: &Value) -> Option<Event> {
                 succeeded: exit == 0 && !status_failed,
             }
         }
+        "session.shell.started" => Event::UsersShellStarted {
+            session_id: sid()?,
+            shell_id: data["shell"]["id"].as_str()?.to_owned(),
+        },
+        "session.shell.ended" => {
+            let shell = &data["shell"];
+            let end = match (shell["status"].as_str(), shell["exit"].as_i64()) {
+                (Some("killed"), _) => ToolEnd::Canceled,
+                (_, Some(0)) => ToolEnd::Succeeded,
+                _ => ToolEnd::Failed,
+            };
+            let output = data["output"]["output"].as_str();
+            Event::UsersShellEnded {
+                shell_id: shell["id"].as_str()?.to_owned(),
+                end,
+                // Of one that was killed OpenCode only says that there is none any more.
+                output: output
+                    .filter(|_| end != ToolEnd::Canceled)
+                    .unwrap_or_default()
+                    .to_owned(),
+            }
+        }
         "session.tool.success" => Event::ToolSuccess {
             session_id: sid()?,
             id: data["id"].as_str()?.to_owned(),
@@ -619,6 +690,11 @@ fn parse_event(raw: &Value) -> Option<Event> {
             }
         }
         "session.compaction.ended" | "session.compacted" => Event::Compacted { session_id: sid()? },
+        "session.compaction.failed" => Event::NotCompacted {
+            session_id: sid()?,
+            is_wanted: data["reason"] == "manual",
+            reason: error_text(&data["error"]),
+        },
         "session.execution.succeeded" => Event::ExecutionSucceeded { session_id: sid()? },
         "session.execution.interrupted" => Event::ExecutionInterrupted { session_id: sid()? },
         "session.execution.failed" => Event::ExecutionFailed {

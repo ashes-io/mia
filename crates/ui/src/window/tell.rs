@@ -42,7 +42,7 @@ impl Tell {
             Wrote::Refused(refused) => {
                 (tell.desk).update(cx, |desk, cx| desk.refuse(refused.clone(), cx));
             }
-            Wrote::Change => {}
+            Wrote::Wants(_) | Wrote::Change => {}
         })
         .detach();
         let mut tell = Self {

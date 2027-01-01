@@ -167,9 +167,8 @@ fn post(n: u64, mission: u128) -> Post {
         mission: id(mission),
         from: Speaker::User,
         words: Words {
-            text: "哪一种？".into(),
             pictures: vec![id(1)],
-            wish: None,
+            ..Words::from("哪一种？")
         },
         wakes: vec![Party::Worker(id(1))],
         item: Some(id(1)),

@@ -4,6 +4,8 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    thread,
+    time::Duration,
 };
 
 use mia_agents::{Author, Settings};
@@ -17,7 +19,11 @@ use mia_terminal::Key;
 use mock_api::{Answer, Failure, Message, Usage};
 use serde_json::{Value, json};
 
-use crate::{bench::*, on_terminal::native_id, scenarios::respond};
+use crate::{
+    bench::*,
+    on_terminal::native_id,
+    scenarios::{goes_no_further, respond},
+};
 
 /// Most of its models are offered one tool, which runs scripts that call the others.
 mod with_scripts {
@@ -71,6 +77,7 @@ const fn codex(
         options: |request| request.options["reasoning"]["effort"].clone(),
         command: None,
         skill: (".agents/skills/release/SKILL.md", "release"),
+        hears_of_commands: Hears::WithTheNextWords,
         terminal: Some(OwnInterface {
             set_up: |_, _| {},
             accept: Key::Enter,
@@ -615,6 +622,95 @@ fn the_user_is_told_when_the_conversation_was_compacted() {
     session.say("Go on");
     let updates = session.turn();
     assert!(entries(&updates).contains(&Entry::Notice(Notice::Compacted)));
+}
+
+#[test]
+fn what_codex_does_not_know_behind_a_slash_stays_away_from_its_model() {
+    goes_no_further(&CODEX, "release");
+}
+
+#[test]
+fn a_review_is_a_turn_like_any_other() {
+    let bench = Bench::new(&CODEX);
+    let model = &bench.mock.agent;
+    model.push(Answer::new().text("The loop never ends."));
+    let mut session = bench.open(bench.setup());
+
+    let id = session.say("/review Look at the loops");
+    let updates = session.turn();
+    assert!(taken(&updates, id).is_some(), "{updates:#?}");
+    assert_eq!(outcome(&updates), Outcome::Completed);
+    let told = entries(&updates).into_iter().any(|entry| {
+        matches!(entry, Entry::Passage(Passage::Text(text)) if text.contains("The loop never ends."))
+    });
+    assert!(told, "{updates:#?}");
+    assert!(mentions(&model.requests()[0], "Look at the loops"));
+
+    model.push(Answer::new().hold("never"));
+    session.say("/review");
+    model.wait_for(2);
+    session.agent().interrupt();
+    assert_eq!(outcome(&session.turn()), Outcome::Interrupted);
+
+    model.push(Answer::new().text("Gladly."));
+    session.say("Mend it");
+    let updates = session.turn();
+    assert!(entries(&updates).contains(&text("Gladly.")), "{updates:#?}");
+}
+
+#[test]
+fn a_goal_is_pursued_from_turn_to_turn_until_the_user_stops_the_agent() {
+    let bench = Bench::new(&CODEX);
+    let model = &bench.mock.agent;
+    model.push(Answer::new().text("It is faster already."));
+    model.always(Answer::new().hold("never"));
+    let mut session = bench.open(bench.setup());
+
+    let id = session.say("/goal Make it fast");
+    let updates = session.turn();
+    assert!(taken(&updates, id).is_some(), "{updates:#?}");
+    assert_eq!(outcome(&updates), Outcome::Completed);
+    // The next turn begins by itself.
+    let requests = model.wait_for(2);
+    assert!(mentions(&requests[0], "Make it fast"));
+    session.agent().interrupt();
+    assert_eq!(outcome(&session.turn()), Outcome::Interrupted);
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(model.requests().len(), 2);
+
+    for (words, notice) in [
+        ("/goal", Notice::Remark("Make it fast (active)".into())),
+        (
+            "/goal pause",
+            Notice::Remark("Make it fast (paused)".into()),
+        ),
+        ("/goal clear", Notice::NoGoal),
+        ("/goal", Notice::NoGoal),
+    ] {
+        let id = session.say(words);
+        let updates = session.turn();
+        assert!(taken(&updates, id).is_some(), "{updates:#?}");
+        assert_eq!(outcome(&updates), Outcome::Completed);
+        let notice = Entry::Notice(notice);
+        assert!(entries(&updates).contains(&notice), "{words}: {updates:#?}");
+    }
+    assert_eq!(model.requests().len(), 2);
+}
+
+#[test]
+fn the_project_is_described_when_the_user_wants_it() {
+    let bench = Bench::new(&CODEX);
+    bench.mock.agent.push(Answer::new().text("Described."));
+    let mut session = bench.open(bench.setup());
+
+    let id = session.say("/init");
+    let updates = session.turn();
+    assert!(taken(&updates, id).is_some(), "{updates:#?}");
+    let request = &bench.mock.agent.requests()[0];
+    assert!(
+        mentions(request, "Write a file `AGENTS.md`"),
+        "{request:#?}"
+    );
 }
 
 #[test]

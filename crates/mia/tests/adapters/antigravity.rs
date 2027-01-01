@@ -11,7 +11,11 @@ use mia_terminal::Key;
 use mock_api::{Answer, Message};
 use serde_json::json;
 
-use crate::{bench::*, on_terminal::native_id, scenarios::respond};
+use crate::{
+    bench::*,
+    on_terminal::native_id,
+    scenarios::{goes_no_further, respond},
+};
 
 pub(crate) const ANTIGRAVITY: Subject = Subject {
     agent: "antigravity",
@@ -58,6 +62,7 @@ pub(crate) const ANTIGRAVITY: Subject = Subject {
     },
     command: None,
     skill: (".agents/skills/release/SKILL.md", "release"),
+    hears_of_commands: Hears::Never,
     terminal: Some(OwnInterface {
         set_up: |home, _| {
             let cache = home.join(".gemini/antigravity-cli/cache");
@@ -84,6 +89,11 @@ fn selection(model: &str, thinking: &str) -> Selection {
 
 crate::every_scenario!(ANTIGRAVITY);
 crate::every_scenario_on_a_terminal!(ANTIGRAVITY);
+
+#[test]
+fn what_antigravity_does_not_know_behind_a_slash_stays_away_from_its_model() {
+    goes_no_further(&ANTIGRAVITY, "release");
+}
 
 #[test]
 fn mail_that_comes_during_a_turn_is_read_in_it_and_not_as_the_users_words() {

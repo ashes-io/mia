@@ -8,10 +8,14 @@ use mia_domain::{
     Signal, ToolEnd, Update, Usage,
 };
 use mia_terminal::Key;
-use mock_api::{Answer, Message};
+use mock_api::{Answer, Failure, Message};
 use serde_json::{Value, json};
 
-use crate::{bench::*, on_terminal::native_id, scenarios::respond};
+use crate::{
+    bench::*,
+    on_terminal::native_id,
+    scenarios::{self, goes_no_further, offers, respond},
+};
 
 pub(crate) const OPENCODE: Subject = Subject {
     agent: "opencode",
@@ -95,6 +99,7 @@ pub(crate) const OPENCODE: Subject = Subject {
     },
     command: Some(".opencode/commands/release.md"),
     skill: (".agents/skills/release/SKILL.md", "release"),
+    hears_of_commands: Hears::WithTheNextWords,
     terminal: Some(OwnInterface {
         set_up: |_, _| {},
         accept: Key::Enter,
@@ -112,6 +117,54 @@ fn selection(model: &str, effort: &str) -> Selection {
 
 crate::every_scenario!(OPENCODE);
 crate::every_scenario_on_a_terminal!(OPENCODE);
+
+#[test]
+fn a_file_that_the_user_names_is_read() {
+    scenarios::a_file_that_the_user_names_is_read(&OPENCODE);
+}
+
+#[test]
+fn a_subagent_that_the_user_names_is_to_do_it() {
+    let bench = Bench::new(&OPENCODE);
+    bench.mock.agent.push(Answer::new().text("Found."));
+    let mut session = bench.try_open(Mode::Chat, bench.setup()).unwrap();
+    session.until(|update| offers(update, "@general"));
+
+    session.say("@general find the tests");
+    session.turn();
+    let request = &bench.mock.agent.requests()[0];
+    assert!(mentions(request, "@general find the tests"), "{request:#?}");
+}
+
+#[test]
+fn what_only_its_own_interface_has_stays_away_from_the_model() {
+    goes_no_further(&OPENCODE, "themes");
+}
+
+#[test]
+fn compacting_can_fail_and_be_stopped() {
+    let bench = Bench::new(&OPENCODE);
+    bench.mock.agent.push(Answer::new().text("Much was said."));
+    bench.mock.agent.always(Failure::new(400, "Not today"));
+    let mut session = bench.open(bench.setup());
+    session.say("Talk");
+    session.turn();
+
+    session.say("/compact");
+    let updates = session.turn();
+    let Outcome::Failed { reason, .. } = outcome(&updates) else {
+        panic!("{updates:#?}");
+    };
+    assert!(reason.contains("Not today"), "{reason}");
+
+    bench.mock.agent.always(Answer::new().hold("never"));
+    let asked = bench.mock.agent.requests().len();
+    session.say("/compact");
+    bench.mock.agent.wait_for(asked + 1);
+    session.agent().interrupt();
+    let updates = session.turn();
+    assert_eq!(outcome(&updates), Outcome::Interrupted, "{updates:#?}");
+}
 
 #[test]
 fn a_command_that_cannot_run_ends_the_turn() {

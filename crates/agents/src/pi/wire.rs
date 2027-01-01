@@ -46,13 +46,22 @@ pub enum Line {
         result: ToolResult,
         is_error: bool,
     },
+    /// What the user has written for the shell has printed more.
+    BashExecutionUpdate {
+        id: String,
+        delta: String,
+    },
     AutoRetryStart {
         attempt: u32,
         max_attempts: u32,
         delay_ms: u64,
         error_message: String,
     },
+    CompactionStart {
+        reason: CompactionReason,
+    },
     CompactionEnd {
+        reason: CompactionReason,
         result: Option<Compaction>,
         error_message: Option<String>,
     },
@@ -151,6 +160,24 @@ pub struct ToolResult {
     pub content: Vec<Value>,
     #[serde(default)]
     pub details: Value,
+}
+
+#[derive(PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactionReason {
+    /// The user wants it.
+    Manual,
+    #[serde(other)]
+    Other,
+}
+
+/// How a command of the user's has ended.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Ran {
+    pub output: String,
+    pub exit_code: Option<i32>,
+    pub cancelled: bool,
 }
 
 #[derive(Deserialize)]

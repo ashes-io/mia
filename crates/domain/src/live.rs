@@ -30,9 +30,9 @@ pub enum Update {
     /// The model could not be reached. What the agent was writing is void.
     Retrying(Retry),
     Context(Context),
-    /// What the user can have the agent do by a slash and a name. They replace those it offered
+    /// What the user can have the agent do by a prefix and a name. They replace those it offered
     /// before.
-    Commands(Vec<SlashCommand>),
+    Commands(Vec<AgentCommand>),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -70,20 +70,120 @@ pub struct Retry {
     pub delay: Option<Duration>,
 }
 
-/// What an agent does when the user's words begin with a slash and this name. It comes with the
-/// agent, or from the project or the user.
+/// What an agent does when the user writes this name behind its prefix. It comes with the agent, or
+/// from the project or the user.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SlashCommand {
+pub struct AgentCommand {
+    #[serde(default)]
+    pub prefix: Prefix,
     pub name: String,
     /// What it is for, in the words of whoever has written it. Empty if they have not said.
     pub description: String,
     /// What can be written after the name.
     pub hint: Option<String>,
+    #[serde(default)]
+    pub built_in: Option<BuiltIn>,
 }
 
-impl SlashCommand {
-    /// The name in what the user says, and what follows it. `None` if these words cannot be meant
-    /// for a command.
+/// What a command does that is built into the agent's own interface, where somebody else has to do
+/// it for the chat. Mia says what it is for, in the user's language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BuiltIn {
+    /// The agent replaces the conversation so far by a summary, to make room.
+    Compact,
+    /// The agent looks for mistakes in what has changed.
+    Review,
+    /// The agent writes down for itself how to work in the project.
+    Init,
+    /// The agent goes on until it has reached something.
+    Goal,
+    /// The user chooses the model and its options.
+    Model,
+    /// The user begins another conversation.
+    NewSession,
+    /// The user sees what has changed.
+    Changes,
+}
+
+impl BuiltIn {
+    /// Whether there is a place for it in mia, and nothing for the agent to do.
+    pub const fn is_mias(self) -> bool {
+        matches!(self, Self::Model | Self::NewSession | Self::Changes)
+    }
+}
+
+/// What stands before the name of something that an agent knows. Each agent has its own habits,
+/// and the user writes as in the agent's own interface.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Prefix {
+    /// Only where the words begin.
+    #[default]
+    Slash,
+    /// Anywhere.
+    Dollar,
+    /// Anywhere, as before a file.
+    At,
+}
+
+impl Prefix {
+    pub const fn char(self) -> char {
+        match self {
+            Self::Slash => '/',
+            Self::Dollar => '$',
+            Self::At => '@',
+        }
+    }
+
+    /// How a name is written behind it. One with blanks in it stands in quotation marks.
+    pub fn before(self, name: &str) -> String {
+        let prefix = self.char();
+        match name.contains(char::is_whitespace) {
+            true => format!("{prefix}\"{name}\""),
+            false => format!("{prefix}{name}"),
+        }
+    }
+
+    /// The names behind it wherever it begins a word, without the mark that ends a sentence.
+    pub fn names_in(self, words: &str) -> Vec<&str> {
+        let is_end = |char: char| ".,;:!?)，。；：！？）、".contains(char);
+        let begins = words.match_indices(self.char()).filter(|(at, prefix)| {
+            let before = words[..*at].chars().next_back();
+            !before.is_some_and(|it| it.is_ascii_alphanumeric() || it == '_' || prefix.contains(it))
+        });
+        let names = begins.filter_map(|(at, prefix)| {
+            let name = &words[at + prefix.len()..];
+            match name.strip_prefix('"') {
+                Some(name) => name.split_once('"').map(|(name, _)| name),
+                None => Some(
+                    name.split(char::is_whitespace)
+                        .next()?
+                        .trim_end_matches(is_end),
+                ),
+            }
+        });
+        names.filter(|name| !name.is_empty()).collect()
+    }
+}
+
+impl AgentCommand {
+    /// One that is built into the agent's own interface.
+    pub fn built_in(name: &str, built_in: BuiltIn) -> Self {
+        Self {
+            prefix: Prefix::Slash,
+            name: name.into(),
+            description: String::new(),
+            hint: None,
+            built_in: Some(built_in),
+        }
+    }
+
+    /// What the user writes for it.
+    pub fn written(&self) -> String {
+        self.prefix.before(&self.name)
+    }
+
+    /// The name behind a slash in what the user says, and what follows it. `None` if these words
+    /// cannot be meant for a command.
     pub fn read(words: &str) -> Option<(&str, &str)> {
         let words = words.strip_prefix('/')?;
         let (name, rest) = words.split_once(char::is_whitespace).unwrap_or((words, ""));
@@ -121,7 +221,7 @@ pub struct Live {
     /// The steps of the present turn. Empty if the agent has not named any.
     pub steps: Vec<Step>,
     pub context: Option<Context>,
-    pub commands: Vec<SlashCommand>,
+    pub commands: Vec<AgentCommand>,
 }
 
 /// What an agent is doing right now.
@@ -343,10 +443,12 @@ mod tests {
 
     #[test]
     fn what_the_agent_offers_is_what_it_said_last() {
-        let command = |name: &str| SlashCommand {
+        let command = |name: &str| AgentCommand {
+            prefix: Prefix::Slash,
             name: name.into(),
             description: String::new(),
             hint: None,
+            built_in: None,
         };
         let live = after(&[
             Update::Commands(vec![command("tidy"), command("release")]),
@@ -357,7 +459,7 @@ mod tests {
 
     #[test]
     fn words_run_a_command_if_they_begin_with_a_slash_and_its_name() {
-        let read = SlashCommand::read;
+        let read = AgentCommand::read;
         assert_eq!(read("/release"), Some(("release", "")));
         assert_eq!(read("/release 1.2 today"), Some(("release", "1.2 today")));
         assert_eq!(
@@ -370,16 +472,46 @@ mod tests {
     }
 
     #[test]
+    fn a_name_is_found_behind_its_sign_wherever_that_begins_a_word() {
+        for (words, names) in [
+            ("$release It is 1.2", vec!["release"]),
+            ("Use $tidy, then $release.", vec!["tidy", "release"]),
+            ("It costs 5$ or a$b or $", vec![]),
+            ("看$tidy。", vec!["tidy"]),
+        ] {
+            assert_eq!(Prefix::Dollar.names_in(words), names, "{words}");
+        }
+        for (words, names) in [
+            ("Read @docs/plan.md.", vec!["docs/plan.md"]),
+            (
+                "Ask @\"Explore (agent)\" about @src/",
+                vec!["Explore (agent)", "src/"],
+            ),
+            ("lin@example.com and @\"open", vec![]),
+        ] {
+            assert_eq!(Prefix::At.names_in(words), names, "{words}");
+        }
+    }
+
+    #[test]
+    fn a_name_with_blanks_stands_in_quotation_marks() {
+        assert_eq!(Prefix::At.before("the cart.md"), "@\"the cart.md\"");
+        assert_eq!(Prefix::Dollar.before("release"), "$release");
+    }
+
+    #[test]
     fn only_the_context_and_the_commands_outlive_the_turn_and_the_program() {
         let context = Context {
             model: "opus".into(),
             used: 100,
             window: None,
         };
-        let commands = vec![SlashCommand {
+        let commands = vec![AgentCommand {
+            prefix: Prefix::Slash,
             name: "release".into(),
             description: "Release a version".into(),
             hint: Some("<version>".into()),
+            built_in: None,
         }];
         let ended = Update::Entry(Entry::Ended {
             outcome: Outcome::Interrupted,

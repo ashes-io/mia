@@ -54,6 +54,15 @@ pub enum Line {
 #[serde(default)]
 pub struct Greeting {
     pub commands: Vec<Offered>,
+    /// Those to which the user can have work given.
+    pub agents: Vec<Subagent>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Subagent {
+    pub name: String,
+    pub description: String,
 }
 
 #[derive(Default, Deserialize)]

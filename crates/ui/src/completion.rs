@@ -1,7 +1,7 @@
-//! What can complete the word at the cursor: somebody or a file after `@`, and a command of the
-//! agent after a slash at the beginning.
+//! What can complete the word at the cursor: somebody or a file after `@`, and what the agent knows
+//! after the prefix that it has for it.
 
-use std::{ops::Range, path::Path, rc::Rc};
+use std::{collections::BTreeSet, ops::Range, path::Path, rc::Rc};
 
 use gpui_kit::{
     base,
@@ -9,7 +9,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Portrait, SlashCommand};
+use mia_domain::{AgentCommand, Portrait, Prefix};
 
 use crate::{
     ActivePalette as _, Icon, STRONG, TextSize as _, album::in_words,
@@ -45,19 +45,11 @@ pub struct Sources {
 /// What the user has begun to write.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Begun {
-    pub opening: Opening,
-    /// From the sign to the cursor.
+    pub prefix: Prefix,
+    /// From the prefix to the cursor.
     pub range: Range<usize>,
     /// What stands between the two.
     pub word: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Opening {
-    /// `@`
-    At,
-    /// `/`
-    Slash,
 }
 
 impl Begun {
@@ -80,22 +72,25 @@ impl Begun {
             && !name.contains(|char: char| char.is_whitespace() || char == '/')
         {
             return Some(Self {
-                opening: Opening::Slash,
+                prefix: Prefix::Slash,
                 range: 0..cursor,
                 word: name.to_owned(),
             });
         }
-        let at = mention_before(text, cursor)?;
+        let prefixes = [Prefix::At, Prefix::Dollar].into_iter();
+        let begun =
+            prefixes.filter_map(|prefix| Some((name_before(text, cursor, prefix)?, prefix)));
+        let (start, prefix) = begun.max_by_key(|(start, _)| *start)?;
         Some(Self {
-            opening: Opening::At,
-            range: at..cursor,
-            word: text[at + 1..cursor].to_owned(),
+            prefix,
+            range: start..cursor,
+            word: text[start + 1..cursor].to_owned(),
         })
     }
 }
 
-/// Where the mention begins that the cursor is in.
-fn mention_before(text: &str, cursor: usize) -> Option<usize> {
+/// Where the prefix stands before the name that the cursor is in.
+fn name_before(text: &str, cursor: usize, prefix: Prefix) -> Option<usize> {
     let protected = protected_ranges(text);
     if protected
         .iter()
@@ -112,7 +107,7 @@ fn mention_before(text: &str, cursor: usize) -> Option<usize> {
     if is_in_fence {
         return None;
     }
-    let at = line_start + text[line_start..cursor].rfind('@')?;
+    let at = line_start + text[line_start..cursor].rfind(prefix.char())?;
     if protected.iter().any(|range| range.contains(&at)) {
         return None;
     }
@@ -120,14 +115,16 @@ fn mention_before(text: &str, cursor: usize) -> Option<usize> {
         return None;
     }
     let prev = text[..at].chars().next_back();
-    if prev.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '@') {
+    if prev.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == prefix.char()) {
         return None;
     }
     let word = &text[at + 1..cursor];
-    if word.starts_with(char::is_whitespace) || word.contains(['\r', '\t']) {
-        return None;
-    }
-    Some(at)
+    // Only people and files have names with blanks in them.
+    let is_over = match prefix {
+        Prefix::At => word.starts_with(char::is_whitespace) || word.contains(['\r', '\t']),
+        _ => word.contains(char::is_whitespace),
+    };
+    (!is_over).then_some(at)
 }
 
 /// One line of what is offered.
@@ -136,16 +133,18 @@ pub enum Offer {
     Somebody(MentionCandidate),
     /// By its path from the project's folder.
     File(String),
-    Command(SlashCommand),
+    Command(AgentCommand),
 }
 
 impl Offer {
-    /// What stands in the text once it is chosen, with a blank at its end.
-    pub fn written(&self) -> String {
+    /// What stands in the text once it is chosen, with a blank at its end. Some agents have files
+    /// marked by the prefix.
+    pub fn written(&self, marks_files: bool) -> String {
         match self {
             Self::Somebody(who) => format!("@{} ", who.handle),
+            Self::File(path) if marks_files => Prefix::At.before(path) + " ",
             Self::File(path) => in_words(Path::new(path)),
-            Self::Command(command) => format!("/{} ", command.name),
+            Self::Command(command) => command.written() + " ",
         }
     }
 
@@ -153,7 +152,7 @@ impl Offer {
         match self {
             Self::Somebody(who) => who.label.clone(),
             Self::File(path) => split(path).1.to_owned(),
-            Self::Command(command) => format!("/{}", command.name),
+            Self::Command(command) => format!("{}{}", command.prefix.char(), command.name),
         }
     }
 
@@ -256,9 +255,22 @@ impl Offer {
     }
 }
 
-/// The folder of a file, and its name.
+/// Where a file or a folder lies, and its name.
 fn split(path: &str) -> (&str, &str) {
-    path.rsplit_once('/').unwrap_or(("", path))
+    let end = path.trim_end_matches('/');
+    let start = end.rfind('/');
+    start.map_or(("", path), |it| (&path[..it], &path[it + 1..]))
+}
+
+/// The files, and behind them the folders in which they lie, each with a slash at its end.
+pub fn with_folders(mut files: Vec<String>) -> Vec<String> {
+    let parents = files.iter().flat_map(|file| {
+        let slashes = file.match_indices('/');
+        slashes.map(|(at, _)| file[..=at].to_owned())
+    });
+    let folders: BTreeSet<_> = parents.collect();
+    files.extend(folders);
+    files
 }
 
 /// Of whatever there is, all that can be meant with this word, the most likely first.
@@ -288,7 +300,13 @@ pub fn rank_of_somebody(who: &MentionCandidate, word: &str) -> Option<u8> {
     (is_name && detail.is_some_and(|detail| detail.contains(word))).then_some(2)
 }
 
-pub fn rank_of_command(command: &SlashCommand, word: &str) -> Option<u8> {
+/// Whether the user finds a command behind this prefix. What has one of its own can also be found
+/// among the names, as with the agents that have such a prefix.
+pub fn is_behind(command: &AgentCommand, prefix: Prefix) -> bool {
+    command.prefix == prefix || (command.prefix == Prefix::Dollar && prefix == Prefix::At)
+}
+
+pub fn rank_of_command(command: &AgentCommand, word: &str) -> Option<u8> {
     let name = command.name.to_lowercase();
     name.contains(word)
         .then(|| (!name.starts_with(word)).into())
@@ -315,7 +333,11 @@ pub fn matching_files(all: &[String], word: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Begun, MentionCandidate, Opening, matching, matching_files, rank_of_somebody};
+    use mia_domain::Prefix;
+
+    use super::{
+        Begun, MentionCandidate, matching, matching_files, rank_of_somebody, with_folders,
+    };
 
     fn candidate(handle: &str, detail: Option<&str>) -> MentionCandidate {
         MentionCandidate {
@@ -357,24 +379,45 @@ mod tests {
     }
 
     #[test]
+    fn folders_come_from_the_files_in_them() {
+        let all = with_folders(
+            ["a.rs", "src/cart/mod.rs", "src/main.rs"]
+                .map(String::from)
+                .into(),
+        );
+        assert_eq!(all[3..], ["src/", "src/cart/"]);
+        assert_eq!(
+            matching_files(&all, "src"),
+            ["src/", "src/cart/mod.rs", "src/main.rs", "src/cart/"]
+        );
+        assert_eq!(super::split("src/cart/"), ("src", "cart/"));
+        assert_eq!(super::split("src/"), ("", "src/"));
+    }
+
+    #[test]
     fn what_is_begun_ends_at_the_cursor() {
         let begun = |text: &str| {
             let (before, after) = text.split_once('|').unwrap();
             let begun = Begun::at(&format!("{before}{after}"), before.len())?;
-            Some((begun.opening, begun.range.start, begun.word))
+            Some((begun.prefix, begun.range.start, begun.word))
         };
         for (text, expected) in [
-            ("/|", Some((Opening::Slash, 0, ""))),
-            ("/rel| 1.2", Some((Opening::Slash, 0, "rel"))),
+            ("/|", Some((Prefix::Slash, 0, ""))),
+            ("/rel| 1.2", Some((Prefix::Slash, 0, "rel"))),
             ("/release 1|", None),
             ("/usr/b|", None),
             (" /re|", None),
-            ("Hi @Ce|", Some((Opening::At, 3, "Ce"))),
-            ("/release @no|", Some((Opening::At, 9, "no"))),
+            ("Hi @Ce|", Some((Prefix::At, 3, "Ce"))),
+            ("/release @no|", Some((Prefix::At, 9, "no"))),
             ("me@home|", None),
             ("`@Ce|`", None),
+            ("Use $|", Some((Prefix::Dollar, 4, ""))),
+            ("Use $re|", Some((Prefix::Dollar, 4, "re"))),
+            ("Use $release on |", None),
+            ("Use $release on @no|", Some((Prefix::At, 16, "no"))),
+            ("It costs 5$|", None),
         ] {
-            let expected = expected.map(|(sign, at, word)| (sign, at, word.to_owned()));
+            let expected = expected.map(|(prefix, at, word)| (prefix, at, word.to_owned()));
             assert_eq!(begun(text), expected, "{text}");
         }
     }

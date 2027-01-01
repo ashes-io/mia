@@ -5,20 +5,27 @@ use std::{
     mem,
     process::Command,
     sync::{Arc, Mutex},
+    thread,
     time::{Duration, Instant},
 };
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Answer, Approval, Decision, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage,
-    Response, Retry, Running, Signal, SlashCommand, Subject, ToolEnd, Update, Usage,
+    AgentCommand, Answer, Approval, BuiltIn, Decision, Effect, Entry, Inquiry, InquiryId, Notice,
+    Outcome, Passage, Prefix, Response, Retry, Running, Signal, Subject, ToolEnd, Update, Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 
-use super::{changes, lock, outbox, outbox::Outbox, tools, wire::*};
+use super::{
+    changes, lock,
+    outbox::{self, Outbox, to_compact},
+    tools,
+    wire::*,
+};
 use crate::{
     Author, Connection, Input, Leash, OpenError, Settings,
+    agent::is_elsewhere,
     program::{Output, PATIENCE, Program, Said},
     reporter::Reporter,
 };
@@ -61,6 +68,18 @@ pub fn models(command: Command) -> Result<Vec<Model>, OpenError> {
 /// Names the question for all commands.
 const COMMANDS: &str = "commands";
 
+/// What Pi's own interface does behind a slash and the user can have here, too.
+const BUILT_IN: [(&str, BuiltIn); 4] = [
+    ("compact", BuiltIn::Compact),
+    ("model", BuiltIn::Model),
+    ("thinking", BuiltIn::Model),
+    ("new", BuiltIn::NewSession),
+];
+
+/// What only Pi's own interface does. The model would take it for words.
+const ONLY_ON_TERMINAL: &str = "bug changelog clone copy debug export fork hotkeys import login \
+     logout name quit reload resume scoped-models session settings share tree trust";
+
 /// The command through which mia's extension takes orders.
 const OWN_COMMAND: &str = "mia";
 
@@ -97,11 +116,17 @@ impl Chat {
             return Err(OpenError::ConversationLost);
         }
         reporter.tell(Update::Signal(Signal::Ready));
-        let program = Arc::new(program);
+        let (program, reporter) = (Arc::new(program), Arc::new(reporter));
+        let outbox = Outbox::new(Arc::downgrade(&program), {
+            let reporter = reporter.clone();
+            move |input| {
+                reporter.runs(input.id, input.text.trim_start_matches('!'));
+            }
+        });
         let chat = Self {
-            outbox: Arc::new(Mutex::new(Outbox::new(Arc::downgrade(&program)))),
+            outbox: Arc::new(Mutex::new(outbox)),
             program,
-            reporter: Arc::new(reporter),
+            reporter,
             asked: Arc::default(),
             settings: Mutex::new(settings),
         };
@@ -111,6 +136,7 @@ impl Chat {
             asked: chat.asked.clone(),
             session,
             is_working: false,
+
             denied: HashSet::new(),
             outcome: Outcome::Completed,
             usage: Usage::default(),
@@ -129,11 +155,27 @@ impl Chat {
 
 impl Connection for Chat {
     fn send(&self, input: Input) {
+        let named = AgentCommand::read(&input.text).filter(|_| input.author == Author::User);
+        if let Some((name, _)) = named
+            && is_elsewhere(name, &BUILT_IN, ONLY_ON_TERMINAL)
+        {
+            return self.reporter.knows_no_such_command(input.id, name);
+        }
         lock(&self.outbox).give(input);
     }
 
     fn interrupt(&self) {
         lock(&self.outbox).stop();
+        let outbox = Arc::downgrade(&self.outbox);
+        // Pi only ends a command that it has begun with, and does not say when it has.
+        thread::spawn(move || {
+            while let Some(outbox) = outbox.upgrade()
+                && lock(&outbox).end_command()
+            {
+                drop(outbox);
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
         // An extension can also ask outside of a turn, where Pi stops nothing.
         let asked: Vec<_> = lock(&self.asked).drain().collect();
         for (id, asker) in asked {
@@ -278,7 +320,12 @@ impl Reader {
                 last: Some(max_attempts),
                 delay: Some(Duration::from_millis(delay_ms)),
             })),
+            // The user hears of any other one only when it is over.
+            Line::CompactionStart {
+                reason: CompactionReason::Manual,
+            } => self.tell(Update::Signal(Signal::Working)),
             Line::CompactionEnd {
+                reason,
                 result,
                 error_message,
             } => {
@@ -286,13 +333,16 @@ impl Reader {
                     compaction.usage.add_to(&mut self.usage);
                     self.tell(Update::Entry(Entry::Notice(Notice::Compacted)));
                 }
-                if let Some(error) = error_message {
+                // Whoever has asked for it hears that in the answer.
+                let error = error_message.filter(|_| reason != CompactionReason::Manual);
+                if let Some(error) = error {
                     self.remark(error);
                 }
             }
+            Line::BashExecutionUpdate { id, delta } => self.reporter.printed(&id, &delta),
             Line::ExtensionUiRequest { id, request } => self.dialog(InquiryId(id), request),
             Line::ExtensionError { error } => self.remark(error),
-            Line::Response { id: None, .. } | Line::Other => {}
+            Line::Response { id: None, .. } | Line::CompactionStart { .. } | Line::Other => {}
         }
     }
 
@@ -300,22 +350,32 @@ impl Reader {
         if id == COMMANDS {
             let known = Commands::deserialize(data).unwrap_or_default().commands;
             let commands = known.into_iter().filter(|it| it.name != OWN_COMMAND);
-            let commands = commands.map(|command| SlashCommand {
+            let commands = commands.map(|command| AgentCommand {
+                prefix: Prefix::Slash,
                 name: command.name,
                 description: command.description,
                 hint: None,
+                built_in: None,
             });
-            return self.tell(Update::Commands(commands.collect()));
+            let built_in = BUILT_IN.map(|(name, built_in)| AgentCommand::built_in(name, built_in));
+            return self.tell(Update::Commands(commands.chain(built_in).collect()));
         }
-        let input = lock(&self.outbox).answered(id);
+        let mut outbox = lock(&self.outbox);
+        let was_stopping = outbox.is_stopping();
+        let input = outbox.answered(id);
+        drop(outbox);
         let Some(input) = input else {
             if let Some(error) = error {
                 self.remark(error);
             }
             return;
         };
+        if input.for_shell {
+            return self.ran(&input, error, data);
+        }
         // Mail goes in through a command, and announces itself when Pi begins with it.
-        let is_command = input.author == Author::User && data["disposition"] == "handled";
+        let is_command = input.author == Author::User
+            && (data["disposition"] == "handled" || to_compact(&input.text).is_some());
         if error.is_none() && !is_command {
             return;
         }
@@ -325,6 +385,7 @@ impl Reader {
         self.tell(Update::Taken(input.id));
         match error {
             Some(error) if self.is_working => self.remark(error),
+            Some(_) if was_stopping => self.outcome = Outcome::Interrupted,
             Some(reason) => {
                 self.outcome = Outcome::Failed {
                     reason,
@@ -334,6 +395,29 @@ impl Reader {
             None => {}
         }
         if !self.is_working {
+            self.end();
+        }
+    }
+
+    /// What the user has written for the shell has ended.
+    fn ran(&mut self, input: &Input, error: Option<String>, data: &Value) {
+        lock(&self.outbox).begun(Some(input.id));
+        let ran = Ran::deserialize(data).unwrap_or_default();
+        let (end, outcome) = match ran {
+            Ran {
+                cancelled: true, ..
+            } => (ToolEnd::Canceled, Outcome::Interrupted),
+            Ran {
+                exit_code: Some(0), ..
+            } => (ToolEnd::Succeeded, Outcome::Completed),
+            _ => (ToolEnd::Failed, Outcome::Completed),
+        };
+        if let Some(call) = self.reporter.running(&input.id.to_string()) {
+            let output = error.unwrap_or(ran.output);
+            self.tell(Update::Entry(Entry::Tool { call, end, output }));
+        }
+        if !self.is_working {
+            self.outcome = outcome;
             self.end();
         }
     }

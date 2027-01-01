@@ -14,9 +14,9 @@ use std::{
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Answer, Approval, Context, Decision, Effect, Entry, InputId, Inquiry, InquiryId, Notice,
-    Outcome, Passage, Response, Retry, Running, Signal, SlashCommand, Subject, ToolCall, ToolEnd,
-    Update, Usage,
+    AgentCommand, Answer, Approval, BuiltIn, Context, Decision, Effect, Entry, InputId, Inquiry,
+    InquiryId, Notice, Outcome, Passage, Prefix, Response, Retry, Running, Signal, Subject,
+    ToolCall, ToolEnd, Update, Usage,
 };
 use mia_terminal::{Event as TermEvent, State as TermState, Status, Terminal};
 use serde::Deserialize as _;
@@ -29,9 +29,24 @@ use super::{
     wire::{self, Event, FormRequest, Offered, PermissionRequest},
 };
 use crate::{
-    Author, Connection, Input, Settings, Setup, program::Output, reporter::Reporter,
-    terminal::GRACE,
+    Author, Connection, Input, Settings, Setup, agent::is_elsewhere, program::Output,
+    reporter::Reporter, terminal::GRACE,
 };
+
+/// What OpenCode's own interface does behind a slash and the user can have here, too.
+const BUILT_IN: [(&str, BuiltIn); 6] = [
+    ("compact", BuiltIn::Compact),
+    ("models", BuiltIn::Model),
+    ("variants", BuiltIn::Model),
+    ("new", BuiltIn::NewSession),
+    ("clear", BuiltIn::NewSession),
+    ("diff", BuiltIn::Changes),
+];
+
+/// What only OpenCode's own interface does. The model would take it for words.
+const ONLY_ON_TERMINAL: &str = "agents btw cd connect copy debug editor exit export find fork \
+     help highlights mcps open pair plugins quit redo reload rename restart resume sessions \
+     settings side skills stats status terminal themes timeline undo update usage worktrees";
 
 pub struct Conversation {
     client: Arc<Client>,
@@ -78,6 +93,15 @@ pub(crate) enum Action {
         inbox_id: String,
     },
     CancelShell {
+        shell_id: String,
+    },
+    /// Has the shell run what the user has written for it.
+    Run {
+        session: String,
+        command: String,
+    },
+    /// Ends such a command.
+    EndShell {
         shell_id: String,
     },
     InterruptSession {
@@ -132,10 +156,20 @@ struct RunningShell {
     file: Option<PathBuf>,
 }
 
+/// What the user has written for the shell, while that runs.
+struct UsersCommand {
+    input: InputId,
+    /// As soon as OpenCode has begun with it.
+    shell_id: Option<String>,
+    is_to_end: bool,
+}
+
 #[derive(Default)]
 struct TurnState {
     attempts: u32,
     used: Usage,
+    /// Why it comes to nothing, although OpenCode calls it a success.
+    failure: Option<String>,
     tool_names: HashMap<String, String>,
     known_calls: HashMap<String, ToolCall>,
     snapshots: HashMap<String, Snapshot>,
@@ -174,6 +208,7 @@ struct Session {
     asked: HashMap<InquiryId, Asked>,
     model: String,
     turn: TurnState,
+    users_command: Option<UsersCommand>,
 }
 
 pub(crate) struct Opened {
@@ -236,6 +271,7 @@ impl Conversation {
                 asked: HashMap::new(),
                 model: String::new(),
                 turn: TurnState::default(),
+                users_command: None,
             }),
             shown_ready: Condvar::new(),
         });
@@ -357,7 +393,7 @@ fn spawn_worker(client: Weak<Client>, shared: Arc<Shared>, actions: Receiver<Act
     });
 }
 
-fn run_action(client: &Client, shared: &Shared, action: Action) {
+fn run_action(client: &Client, shared: &Arc<Shared>, action: Action) {
     match action {
         Action::PostInput {
             session,
@@ -388,8 +424,10 @@ fn run_action(client: &Client, shared: &Shared, action: Action) {
                 let mut answer = client.ask("GET", path, None).unwrap_or_default();
                 Vec::<Offered>::deserialize(answer["data"].take()).unwrap_or_default()
             };
-            let mut offered = list("/api/command");
-            offered.extend(list("/api/skill"));
+            let mut offered = ["/api/command", "/api/skill", "/api/agent"]
+                .map(list)
+                .concat();
+            offered.retain(Offered::is_for_the_user);
             lock(&shared.session).offer(offered);
         }
         Action::DeleteInbox { session, inbox_id } => {
@@ -405,6 +443,22 @@ fn run_action(client: &Client, shared: &Shared, action: Action) {
                 &format!("/api/experimental/job/{shell_id}/cancel?quiet=true"),
                 None,
             );
+        }
+        Action::Run { session, command } => {
+            let shared = shared.clone();
+            let path = format!("/api/session/{session}/shell");
+            client.post_aside(path, json!({"command": command}), move |reply| {
+                // That it was run is told by events, which also come if the answer does not.
+                if let Ok((status, reply)) = reply
+                    && !(200..300).contains(&status)
+                {
+                    let reason = wire::error_message(status, &reply);
+                    lock(&shared.session).ran(ToolEnd::Failed, reason);
+                }
+            });
+        }
+        Action::EndShell { shell_id } => {
+            let _ = client.call("DELETE", &format!("/api/shell/{shell_id}"), None);
         }
         Action::InterruptSession { session } => {
             let _ = client.call(
@@ -468,41 +522,61 @@ impl Session {
     }
 
     fn send(&mut self, input: Input) -> Vec<Action> {
+        if input.for_shell {
+            self.reporter.runs(input.id, &input.text);
+            self.users_command = Some(UsersCommand {
+                input: input.id,
+                shell_id: None,
+                is_to_end: false,
+            });
+            return vec![Action::Run {
+                session: self.session.clone(),
+                command: input.text,
+            }];
+        }
         match input.author {
             Author::User => {
-                let files: Vec<Value> = input
-                    .pictures
-                    .iter()
-                    .map(|path| {
-                        let name = path
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| "image.png".into());
-                        json!({
-                            "uri": format!("file://{}", path.display()),
-                            "name": name,
-                        })
-                    })
-                    .collect();
                 let mut body = json!({
                     "text": input.text,
                     "delivery": "steer",
                 });
-                if !files.is_empty() {
-                    body["files"] = Value::Array(files);
+                // OpenCode takes a prefix for a part of the text.
+                let pictures = input.pictures.iter().map(|it| wire::attachment(it));
+                let mut files: Vec<_> = pictures.collect();
+                let (mut skills, mut agents) = (Vec::new(), Vec::new());
+                for name in Prefix::At.names_in(&input.text) {
+                    let file = self.folder.join(name);
+                    match self.offered.iter().find(|it| it.called() == name) {
+                        Some(it) if it.is_agent() => agents.push(json!({"name": name})),
+                        Some(Offered { id: Some(id), .. }) => skills.push(json!({"id": id})),
+                        _ if file.exists() => files.push(wire::attachment(&file)),
+                        _ => {}
+                    }
                 }
-                // OpenCode takes a slash for a part of the text.
                 let mut way = "prompt";
-                if let Some((name, rest)) = SlashCommand::read(&input.text)
-                    && let Some(offered) = self.offered.iter().find(|it| it.command() == name)
-                {
-                    match &offered.id {
-                        Some(id) => body["skills"] = json!([{"id": id}]),
-                        None => {
+                if let Some((name, rest)) = AgentCommand::read(&input.text) {
+                    let mut offered = self.offered.iter().filter(|it| !it.is_agent());
+                    match offered.find(|it| it.called() == name) {
+                        Some(Offered { id: Some(id), .. }) => skills.push(json!({"id": id})),
+                        Some(_) => {
                             way = "command";
                             body["name"] = json!(name);
                             body["text"] = json!(rest);
                         }
+                        None if name == "compact" => {
+                            way = "compact";
+                            body = json!({});
+                        }
+                        None if is_elsewhere(name, &BUILT_IN, ONLY_ON_TERMINAL) => {
+                            self.reporter.knows_no_such_command(input.id, name);
+                            return Vec::new();
+                        }
+                        None => {}
+                    }
+                }
+                for (what, named) in [("files", files), ("skills", skills), ("agents", agents)] {
+                    if !named.is_empty() {
+                        body[what] = named.into();
                     }
                 }
                 vec![Action::PostInput {
@@ -554,12 +628,22 @@ impl Session {
     }
 
     fn offer(&mut self, offered: Vec<Offered>) {
-        let commands = offered.iter().map(|it| SlashCommand {
-            name: it.command().to_owned(),
-            description: it.description.clone(),
-            hint: None,
+        let commands = offered.iter().flat_map(|it| {
+            let prefixes: &[Prefix] = match (&it.id, it.is_agent()) {
+                (None, _) => &[Prefix::Slash],
+                (Some(_), false) => &[Prefix::Slash, Prefix::At],
+                (Some(_), true) => &[Prefix::At],
+            };
+            prefixes.iter().map(|&prefix| AgentCommand {
+                prefix,
+                name: it.called().to_owned(),
+                description: it.description.clone().unwrap_or_default(),
+                hint: None,
+                built_in: None,
+            })
         });
-        self.tell(Update::Commands(commands.collect()));
+        let built_in = BUILT_IN.map(|(name, built_in)| AgentCommand::built_in(name, built_in));
+        self.tell(Update::Commands(commands.chain(built_in).collect()));
         self.offered = offered;
     }
 
@@ -612,8 +696,30 @@ impl Session {
         None
     }
 
+    /// What the user has written for the shell has ended.
+    fn ran(&mut self, end: ToolEnd, output: String) {
+        let Some(command) = self.users_command.take() else {
+            return;
+        };
+        if let Some(call) = self.reporter.running(&command.input.to_string()) {
+            self.tell(Update::Entry(Entry::Tool { call, end, output }));
+        }
+        if !self.executing {
+            let outcome = match end {
+                ToolEnd::Canceled => Outcome::Interrupted,
+                _ => Outcome::Completed,
+            };
+            self.finish_turn(outcome, None);
+        }
+    }
+
     fn interrupt(&mut self) -> Vec<Action> {
         let (mut actions, waking_only) = self.abort_active_turn();
+        if let Some(command) = &mut self.users_command {
+            command.is_to_end = true;
+            let shell_id = command.shell_id.clone();
+            actions.extend(shell_id.map(|shell_id| Action::EndShell { shell_id }));
+        }
         actions.push(Action::InterruptSession {
             session: self.session.clone(),
         });
@@ -990,6 +1096,27 @@ impl Session {
                     self.tell(Update::Entry(Entry::Tool { call, end, output }));
                 }
             }
+            Event::UsersShellStarted {
+                session_id,
+                shell_id,
+            } if self.is_shown(&session_id) => {
+                if let Some(command) = &mut self.users_command {
+                    command.shell_id = Some(shell_id.clone());
+                    if command.is_to_end {
+                        return vec![Action::EndShell { shell_id }];
+                    }
+                }
+            }
+            Event::UsersShellEnded {
+                shell_id,
+                end,
+                output,
+            } => {
+                let runs = self.users_command.as_ref();
+                if runs.is_some_and(|it| it.shell_id.as_ref() == Some(&shell_id)) {
+                    self.ran(end, output);
+                }
+            }
             Event::ToolSuccess {
                 session_id,
                 id,
@@ -1221,6 +1348,14 @@ impl Session {
             Event::Compacted { session_id } if self.is_shown(&session_id) => {
                 self.tell(Update::Entry(Entry::Notice(Notice::Compacted)));
             }
+            Event::NotCompacted {
+                session_id,
+                is_wanted,
+                reason,
+            } if self.is_shown(&session_id) => match is_wanted {
+                true => self.turn.failure = Some(reason),
+                false => self.tell(Update::Entry(Entry::Notice(Notice::Remark(reason)))),
+            },
             Event::ExecutionSucceeded { session_id } if self.is_shown(&session_id) => {
                 self.executing = false;
                 let waiting_on_background = !self.turn.background_calls.is_empty()
@@ -1230,9 +1365,13 @@ impl Session {
                 if waiting_on_background {
                     return actions;
                 }
-                let usage = Some(mem::take(&mut self.turn.used));
-                self.turn = TurnState::default();
-                self.finish_turn(Outcome::Completed, usage);
+                let turn = mem::take(&mut self.turn);
+                let failed = |reason| Outcome::Failed {
+                    reason,
+                    retry_at: None,
+                };
+                let outcome = turn.failure.map_or(Outcome::Completed, failed);
+                self.finish_turn(outcome, Some(turn.used));
                 return actions;
             }
             Event::ExecutionInterrupted { session_id } if self.is_shown(&session_id) => {
