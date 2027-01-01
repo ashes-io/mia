@@ -674,7 +674,7 @@ fn whoever_follows_a_review_sees_the_worker_at_work() {
 
     write(&folder, &[("README.md", "# Parser\n")]);
     worker.says("Renamed.");
-    bench.at("2026-10-05T09:00:02Z");
+    bench.at("2026-10-05T09:01:00Z");
     let review = next();
     let clean = Standing::Clean {
         target_has_moved: false,
@@ -693,14 +693,14 @@ fn whoever_follows_a_review_sees_the_worker_at_work() {
         &bench.folder.path().join("decoder"),
         &[("README.md", "# Encoder\n")],
     );
-    bench.at("2026-10-05T09:00:08Z");
+    bench.at("2026-10-05T09:02:00Z");
     let conflict = Standing::Conflicts(vec!["README.md".into()]);
     assert_eq!(next().standing, conflict);
 
     worker.ends(Outcome::Completed);
     let reminder = worker.is_sent();
     write(&folder, &[("a", "1\n")]);
-    bench.at("2026-10-05T09:00:10Z");
+    bench.at("2026-10-05T09:03:00Z");
     assert_eq!(next().changes.files.len(), 2);
     assert_eq!(bench.now().session(id).unwrap().landing, None);
     worker.takes(&reminder);
