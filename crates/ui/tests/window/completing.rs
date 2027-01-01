@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gpui_kit::{Role, TestAppContext};
-use mia_domain::{AgentCommand, Live, Mode, Prefix, SessionCommand, Words};
+use mia_domain::{AgentCommand, BuiltIn, Live, Mode, Prefix, SessionCommand, Words};
 use mia_ui::Language;
 use serde_json::json;
 
@@ -31,6 +31,7 @@ fn known(prefix: Prefix, name: &str, description: &str, hint: Option<&str>) -> A
         name: name.into(),
         description: description.into(),
         hint: hint.map(str::to_owned),
+        built_in: None,
     }
 }
 
@@ -152,6 +153,42 @@ async fn the_commands_of_an_agent_are_known_before_its_next_session_begins(
     user.click("What is to be done");
     user.type_in("/ti");
     assert_eq!(offered(&mut user), ["/tidy (Tidies up the code)"]);
+}
+
+#[gpui_kit::test]
+async fn what_mia_has_a_place_for_goes_to_no_agent(cx: &mut TestAppContext) {
+    let built_in = [
+        ("compact", BuiltIn::Compact),
+        ("model", BuiltIn::Model),
+        ("diff", BuiltIn::Changes),
+        ("new", BuiltIn::NewSession),
+    ];
+    let knows = built_in.map(|(name, built_in)| AgentCommand::built_in(name, built_in));
+    let mut user = looking_at(idle(), talk(knows.into()), cx).await;
+    user.click("Message");
+    user.type_in("/mod");
+    let model = "/model (Choose the model and its options)";
+    assert_eq!(offered(&mut user), [model]);
+    user.press("enter");
+    assert_eq!(written(&mut user, "Message"), "");
+    assert!(user.sees("Fast mode"));
+    user.press("escape");
+    assert!(!user.sees("Fast mode"));
+
+    user.click("Message");
+    user.type_in("/diff");
+    user.press("enter");
+    assert!(user.sees("About the session"));
+    user.click("Message");
+    user.type_in("/new");
+    user.press("enter");
+    user.click("What is to be done");
+
+    // Only what the agent does can be the beginning of a task.
+    user.type_in("/");
+    let compact = "/compact (Sum up the conversation, to make room)";
+    assert_eq!(offered(&mut user), [compact]);
+    assert_eq!(user.asked(), []);
 }
 
 #[gpui_kit::test]

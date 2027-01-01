@@ -34,6 +34,10 @@ impl Conversation {
                 note(Icon::Terminal, words, cx).into_any_element()
             }
             Notice::Remark(words) => note(Icon::Info, words.clone(), cx).into_any_element(),
+            Notice::NoSuchCommand(name) => {
+                note(Icon::Info, l.no_such_command(name), cx).into_any_element()
+            }
+            Notice::NoGoal => note(Icon::Info, l.no_goal(), cx).into_any_element(),
             Notice::Nudged(nudge) => {
                 let words = match nudge {
                     Nudge::GoOn => l.mia_let_it_go_on(),

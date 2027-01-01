@@ -77,6 +77,23 @@ fn steering_reaches_the_agent_in_the_middle_of_its_turn() {
 }
 
 #[test]
+fn a_command_waits_for_the_end_of_the_turn_even_if_it_is_to_go_at_once() {
+    let bench = Bench::new();
+    let (session, agent) = bench.session();
+    bench.say(session, "Test it");
+    agent.begins();
+    bench.does(SessionCommand::Say {
+        session,
+        words: "/compact".into(),
+        steer: true,
+    });
+    a_while();
+    assert!(agent.is_left_alone());
+    agent.ends(Outcome::Completed);
+    assert_eq!(agent.begins(), "/compact");
+}
+
+#[test]
 fn an_agent_that_takes_a_steering_word_only_after_its_turn_gets_nothing_else_meanwhile() {
     let bench = Bench::new();
     let (session, agent) = bench.session();

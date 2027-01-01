@@ -12,7 +12,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{AgentCommand, Capabilities, PictureId, Prefix, Refused, Words};
+use mia_domain::{AgentCommand, BuiltIn, Capabilities, PictureId, Prefix, Refused, Words};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Host, Icon, Measures as _, Surfaces as _,
@@ -62,6 +62,8 @@ pub enum Wrote {
     Change,
     /// All that is in it is to go. `at_once` does not wait for the end of a turn.
     Go { at_once: bool },
+    /// It holds a command that is no matter for the agent, but for mia.
+    Wants(BuiltIn),
     /// This cannot be shown.
     Refused(Refused),
 }
@@ -203,12 +205,22 @@ impl WordsField {
 
     /// The user wants it to go, which it does as soon as the last picture is there.
     pub fn go(&mut self, at_once: bool, cx: &mut Context<Self>) {
-        if self.is_empty(cx) {
+        if let Some(built_in) = self.wanted(cx) {
+            cx.emit(Wrote::Wants(built_in));
+        } else if self.is_empty(cx) {
         } else if self.is_waiting() {
             self.goes = Some(at_once);
         } else {
             cx.emit(Wrote::Go { at_once });
         }
+    }
+
+    /// What mia is to do by the command in it, if that is one of mia's.
+    fn wanted(&self, cx: &App) -> Option<BuiltIn> {
+        let text = self.text.read(cx).value();
+        let (name, _) = AgentCommand::read(&text)?;
+        let command = self.commands.iter().find(|it| it.name == name)?;
+        command.built_in.filter(|built_in| built_in.is_mias())
     }
 
     /// Replaces all that is in it.
@@ -468,7 +480,13 @@ impl WordsField {
             .iter()
             .filter(|it| is_behind(it, begun.prefix));
         let commands = matching(commands, word, |it, word| rank_of_command(it, word));
-        let commands = commands.into_iter().cloned().map(Offer::Command);
+        let l = cx.language();
+        let commands = commands.into_iter().cloned().map(|mut command| {
+            if let Some(built_in) = command.built_in {
+                command.description = l.built_in(built_in).into();
+            }
+            Offer::Command(command)
+        });
         let offers: Vec<_> = match begun.prefix {
             Prefix::Slash | Prefix::Dollar => commands.collect(),
             Prefix::At => {
@@ -539,6 +557,9 @@ impl WordsField {
             }
             state.focus(window, cx);
         });
+        if self.wanted(cx).is_some() {
+            self.go(false, cx);
+        }
         cx.notify();
     }
 

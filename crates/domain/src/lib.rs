@@ -90,7 +90,7 @@ pub use id::{
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decided, Decision, Item, ItemError, ItemState, Past};
 pub use live::{
-    Activity, AgentCommand, Context, Live, Prefix, Retry, Running, Step, StepState, Update,
+    Activity, AgentCommand, BuiltIn, Context, Live, Prefix, Retry, Running, Step, StepState, Update,
 };
 pub use mailbox::{Hold, MailStep, Receiver};
 pub use memory::{

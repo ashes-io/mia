@@ -57,6 +57,7 @@ impl Reply {
                 Wrote::Change => reply.write(nth, cx),
                 Wrote::Go { .. } => reply.give(cx),
                 Wrote::Refused(refused) => cx.emit(Replied::Refused(refused.clone())),
+                Wrote::Wants(_) => {}
             });
             let looks = cx.observe(&words, |_, _, cx| cx.notify());
             Question {

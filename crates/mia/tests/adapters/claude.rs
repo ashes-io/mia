@@ -15,7 +15,7 @@ use serde_json::json;
 use crate::{
     bench::*,
     on_terminal::{begin, native_id},
-    scenarios::respond,
+    scenarios::{self, offers, respond},
 };
 
 pub(crate) const CLAUDE: Subject = Subject {
@@ -72,6 +72,24 @@ fn selection(model: &str, effort: &str) -> Selection {
 
 crate::every_scenario!(CLAUDE);
 crate::every_scenario_on_a_terminal!(CLAUDE);
+
+#[test]
+fn a_file_that_the_user_names_is_read() {
+    scenarios::a_file_that_the_user_names_is_read(&CLAUDE);
+}
+
+#[test]
+fn a_subagent_that_the_user_names_is_to_do_it() {
+    let bench = Bench::new(&CLAUDE);
+    bench.mock.agent.push(Answer::new().text("Found."));
+    let mut session = bench.try_open(Mode::Chat, bench.setup()).unwrap();
+    session.until(|update| offers(update, r#"@"Explore (agent)""#));
+
+    session.say(r#"@"Explore (agent)" find the tests"#);
+    session.turn();
+    let request = &bench.mock.agent.requests()[0];
+    assert!(mentions(request, "invoke the agent"), "{request:#?}");
+}
 
 #[test]
 fn a_command_that_leaves_the_model_alone_tells_its_answer() {

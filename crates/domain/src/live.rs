@@ -81,6 +81,35 @@ pub struct AgentCommand {
     pub description: String,
     /// What can be written after the name.
     pub hint: Option<String>,
+    #[serde(default)]
+    pub built_in: Option<BuiltIn>,
+}
+
+/// What a command does that is built into the agent's own interface, where somebody else has to do
+/// it for the chat. Mia says what it is for, in the user's language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BuiltIn {
+    /// The agent replaces the conversation so far by a summary, to make room.
+    Compact,
+    /// The agent looks for mistakes in what has changed.
+    Review,
+    /// The agent writes down for itself how to work in the project.
+    Init,
+    /// The agent goes on until it has reached something.
+    Goal,
+    /// The user chooses the model and its options.
+    Model,
+    /// The user begins another conversation.
+    NewSession,
+    /// The user sees what has changed.
+    Changes,
+}
+
+impl BuiltIn {
+    /// Whether there is a place for it in mia, and nothing for the agent to do.
+    pub const fn is_mias(self) -> bool {
+        matches!(self, Self::Model | Self::NewSession | Self::Changes)
+    }
 }
 
 /// What stands before the name of something that an agent knows. Each agent has its own habits,
@@ -137,6 +166,17 @@ impl Prefix {
 }
 
 impl AgentCommand {
+    /// One that is built into the agent's own interface.
+    pub fn built_in(name: &str, built_in: BuiltIn) -> Self {
+        Self {
+            prefix: Prefix::Slash,
+            name: name.into(),
+            description: String::new(),
+            hint: None,
+            built_in: Some(built_in),
+        }
+    }
+
     /// What the user writes for it.
     pub fn written(&self) -> String {
         self.prefix.before(&self.name)
@@ -408,6 +448,7 @@ mod tests {
             name: name.into(),
             description: String::new(),
             hint: None,
+            built_in: None,
         };
         let live = after(&[
             Update::Commands(vec![command("tidy"), command("release")]),
@@ -470,6 +511,7 @@ mod tests {
             name: "release".into(),
             description: "Release a version".into(),
             hint: Some("<version>".into()),
+            built_in: None,
         }];
         let ended = Update::Entry(Entry::Ended {
             outcome: Outcome::Interrupted,

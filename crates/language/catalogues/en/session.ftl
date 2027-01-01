@@ -4,6 +4,13 @@
 what-to-say = Message
 mention-someone = Mention someone
 commands-of-the-agent = Commands of the agent
+to-compact-the-conversation = Sum up the conversation, to make room
+to-review-the-changes = Look for mistakes in what has changed
+to-describe-the-project = Write down for the agent how to work in this project
+to-pursue-a-goal = Go on until a goal is reached
+to-choose-the-model = Choose the model and its options
+to-begin-a-session = Begin a new session
+to-see-the-changes = See what has changed
 a-slash-for-commands = / commands
 a-dollar-for-skills = $ skills
 an-at-sign-for-names = @ names and files

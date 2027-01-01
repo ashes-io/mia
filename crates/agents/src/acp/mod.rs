@@ -15,7 +15,7 @@ mod options;
 mod tools;
 mod wire;
 
-use mia_domain::{PermissionMode, Usage};
+use mia_domain::{BuiltIn, PermissionMode, Usage};
 use serde_json::Value;
 
 pub use chat::Chat;
@@ -35,6 +35,17 @@ pub trait Quirks: Send + Sync {
     /// Puts what a tool does into better words. False if the user need not know about it.
     fn tool(&self, _: &mut Tool) -> bool {
         true
+    }
+
+    /// What only the agent's own interface does behind a slash, and mia too.
+    fn built_in(&self) -> &'static [(&'static str, BuiltIn)] {
+        &[]
+    }
+
+    /// The command by which the user has the conversation compacted, if the agent does not say
+    /// that this is done.
+    fn compacts_by(&self) -> Option<&'static str> {
+        None
     }
 
     /// Puts into a better form what the agent asks.

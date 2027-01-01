@@ -3,7 +3,7 @@
 use std::process::Command;
 
 use mia_bridge::{HookInput, HookOutput, Responder};
-use mia_domain::{InquiryId, PermissionMode, Response, Usage};
+use mia_domain::{BuiltIn, InquiryId, PermissionMode, Response, Usage};
 use serde_json::{Value, json};
 
 use super::hooks::{self, PRE_INVOCATION, PRE_TOOL_USE, Report, SERVER_TOOL, STOP};
@@ -27,7 +27,7 @@ impl Chat {
 
 impl Connection for Chat {
     fn send(&self, input: Input) {
-        self.0.send(input);
+        self.0.send_if_known(input);
     }
 
     fn interrupt(&self) {
@@ -75,6 +75,20 @@ impl acp::Quirks for Quirks {
             // It has no mode in which it asks for nothing. mia allows everything instead.
             PermissionMode::Ask | PermissionMode::FullAccess => "default",
         })
+    }
+
+    fn built_in(&self) -> &'static [(&'static str, BuiltIn)] {
+        &[
+            ("model", BuiltIn::Model),
+            ("effort", BuiltIn::Model),
+            ("new", BuiltIn::NewSession),
+            ("clear", BuiltIn::NewSession),
+            ("diff", BuiltIn::Changes),
+        ]
+    }
+
+    fn compacts_by(&self) -> Option<&'static str> {
+        Some("compact")
     }
 
     fn tool(&self, tool: &mut Tool) -> bool {

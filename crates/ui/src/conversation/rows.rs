@@ -273,7 +273,13 @@ fn add_entries<'a>(
             Entry::Act(_) => add_step(rows, Step::Act(place)),
             Entry::Passage(_) => rows.push(Row::Said(place)),
             Entry::Answered { .. }
-            | Entry::Notice(Notice::Compacted | Notice::Remark(_) | Notice::Nudged(_)) => {
+            | Entry::Notice(
+                Notice::Compacted
+                | Notice::Remark(_)
+                | Notice::NoSuchCommand(_)
+                | Notice::NoGoal
+                | Notice::Nudged(_),
+            ) => {
                 rows.push(Row::Aside(place));
             }
             Entry::Ended { .. } => {

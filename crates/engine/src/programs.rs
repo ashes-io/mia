@@ -10,9 +10,9 @@ use jiff::{SignedDuration, Timestamp};
 use mia_agents::{Author, Connection, Input, Settings};
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Cancel, Cause, Crash, Delivery, Entry, Event, InputId, MemoryId, MessageId, NoReport, Notice,
-    Nudge, Obstacle, Outcome, Passage, Session, SessionId, SessionState, Signal, ToolEnd, ToolKind,
-    Update, Word, Worktree,
+    AgentCommand, Cancel, Cause, Crash, Delivery, Entry, Event, InputId, MemoryId, MessageId,
+    NoReport, Notice, Nudge, Obstacle, Outcome, Passage, Session, SessionId, SessionState, Signal,
+    ToolEnd, ToolKind, Update, Word, Worktree,
 };
 use mia_terminal::{Exit, Terminal, Typed};
 
@@ -682,9 +682,12 @@ impl Core {
                 .ok()
                 .map(|session| self.users_input(session, prompt))
         }) {
-            let recall = self.take_auto_recall(id, &input.text);
-            input.text += &recall;
-            input.text += &self.take_memory_freshness_note(id);
+            // What stands behind the name of a command changes what that does.
+            if AgentCommand::read(&input.text).is_none() {
+                let recall = self.take_auto_recall(id, &input.text);
+                input.text += &recall;
+                input.text += &self.take_memory_freshness_note(id);
+            }
             self.send(id, Sent::Prompt, input);
         }
     }

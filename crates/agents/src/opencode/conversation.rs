@@ -14,9 +14,9 @@ use std::{
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    AgentCommand, Answer, Approval, Context, Decision, Effect, Entry, InputId, Inquiry, InquiryId,
-    Notice, Outcome, Passage, Prefix, Response, Retry, Running, Signal, Subject, ToolCall, ToolEnd,
-    Update, Usage,
+    AgentCommand, Answer, Approval, BuiltIn, Context, Decision, Effect, Entry, InputId, Inquiry,
+    InquiryId, Notice, Outcome, Passage, Prefix, Response, Retry, Running, Signal, Subject,
+    ToolCall, ToolEnd, Update, Usage,
 };
 use mia_terminal::{Event as TermEvent, State as TermState, Status, Terminal};
 use serde::Deserialize as _;
@@ -29,9 +29,24 @@ use super::{
     wire::{self, Event, FormRequest, Offered, PermissionRequest},
 };
 use crate::{
-    Author, Connection, Input, Settings, Setup, program::Output, reporter::Reporter,
-    terminal::GRACE,
+    Author, Connection, Input, Settings, Setup, agent::is_elsewhere, program::Output,
+    reporter::Reporter, terminal::GRACE,
 };
+
+/// What OpenCode's own interface does behind a slash and the user can have here, too.
+const BUILT_IN: [(&str, BuiltIn); 6] = [
+    ("compact", BuiltIn::Compact),
+    ("models", BuiltIn::Model),
+    ("variants", BuiltIn::Model),
+    ("new", BuiltIn::NewSession),
+    ("clear", BuiltIn::NewSession),
+    ("diff", BuiltIn::Changes),
+];
+
+/// What only OpenCode's own interface does. The model would take it for words.
+const ONLY_ON_TERMINAL: &str = "agents btw cd connect copy debug editor exit export find fork \
+     help highlights mcps open pair plugins quit redo reload rename restart resume sessions \
+     settings side skills stats status terminal themes timeline undo update usage worktrees";
 
 pub struct Conversation {
     client: Arc<Client>,
@@ -136,6 +151,8 @@ struct RunningShell {
 struct TurnState {
     attempts: u32,
     used: Usage,
+    /// Why it comes to nothing, although OpenCode calls it a success.
+    failure: Option<String>,
     tool_names: HashMap<String, String>,
     known_calls: HashMap<String, ToolCall>,
     snapshots: HashMap<String, Snapshot>,
@@ -490,17 +507,24 @@ impl Session {
                     }
                 }
                 let mut way = "prompt";
-                if let Some((name, rest)) = AgentCommand::read(&input.text)
-                    && let Some(offered) = self.offered.iter().find(|it| it.called() == name)
-                    && !offered.is_agent()
-                {
-                    match &offered.id {
-                        Some(id) => skills.push(json!({"id": id})),
-                        None => {
+                if let Some((name, rest)) = AgentCommand::read(&input.text) {
+                    let mut offered = self.offered.iter().filter(|it| !it.is_agent());
+                    match offered.find(|it| it.called() == name) {
+                        Some(Offered { id: Some(id), .. }) => skills.push(json!({"id": id})),
+                        Some(_) => {
                             way = "command";
                             body["name"] = json!(name);
                             body["text"] = json!(rest);
                         }
+                        None if name == "compact" => {
+                            way = "compact";
+                            body = json!({});
+                        }
+                        None if is_elsewhere(name, &BUILT_IN, ONLY_ON_TERMINAL) => {
+                            self.reporter.knows_no_such_command(input.id, name);
+                            return Vec::new();
+                        }
+                        None => {}
                     }
                 }
                 for (what, named) in [("files", files), ("skills", skills), ("agents", agents)] {
@@ -568,9 +592,11 @@ impl Session {
                 name: it.called().to_owned(),
                 description: it.description.clone().unwrap_or_default(),
                 hint: None,
+                built_in: None,
             })
         });
-        self.tell(Update::Commands(commands.collect()));
+        let built_in = BUILT_IN.map(|(name, built_in)| AgentCommand::built_in(name, built_in));
+        self.tell(Update::Commands(commands.chain(built_in).collect()));
         self.offered = offered;
     }
 
@@ -1232,6 +1258,14 @@ impl Session {
             Event::Compacted { session_id } if self.is_shown(&session_id) => {
                 self.tell(Update::Entry(Entry::Notice(Notice::Compacted)));
             }
+            Event::NotCompacted {
+                session_id,
+                is_wanted,
+                reason,
+            } if self.is_shown(&session_id) => match is_wanted {
+                true => self.turn.failure = Some(reason),
+                false => self.tell(Update::Entry(Entry::Notice(Notice::Remark(reason)))),
+            },
             Event::ExecutionSucceeded { session_id } if self.is_shown(&session_id) => {
                 self.executing = false;
                 let waiting_on_background = !self.turn.background_calls.is_empty()
@@ -1241,9 +1275,13 @@ impl Session {
                 if waiting_on_background {
                     return actions;
                 }
-                let usage = Some(mem::take(&mut self.turn.used));
-                self.turn = TurnState::default();
-                self.finish_turn(Outcome::Completed, usage);
+                let turn = mem::take(&mut self.turn);
+                let failed = |reason| Outcome::Failed {
+                    reason,
+                    retry_at: None,
+                };
+                let outcome = turn.failure.map_or(Outcome::Completed, failed);
+                self.finish_turn(outcome, Some(turn.used));
                 return actions;
             }
             Event::ExecutionInterrupted { session_id } if self.is_shown(&session_id) => {

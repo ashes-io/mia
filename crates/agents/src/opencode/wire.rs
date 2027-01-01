@@ -346,6 +346,12 @@ pub enum Event {
     Compacted {
         session_id: String,
     },
+    NotCompacted {
+        session_id: String,
+        /// The user has asked for it, and the turn is about nothing else.
+        is_wanted: bool,
+        reason: String,
+    },
     ExecutionSucceeded {
         session_id: String,
     },
@@ -651,6 +657,11 @@ fn parse_event(raw: &Value) -> Option<Event> {
             }
         }
         "session.compaction.ended" | "session.compacted" => Event::Compacted { session_id: sid()? },
+        "session.compaction.failed" => Event::NotCompacted {
+            session_id: sid()?,
+            is_wanted: data["reason"] == "manual",
+            reason: error_text(&data["error"]),
+        },
         "session.execution.succeeded" => Event::ExecutionSucceeded { session_id: sid()? },
         "session.execution.interrupted" => Event::ExecutionInterrupted { session_id: sid()? },
         "session.execution.failed" => Event::ExecutionFailed {

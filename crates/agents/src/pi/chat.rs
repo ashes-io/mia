@@ -10,15 +10,21 @@ use std::{
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    AgentCommand, Answer, Approval, Decision, Effect, Entry, Inquiry, InquiryId, Notice, Outcome,
-    Passage, Prefix, Response, Retry, Running, Signal, Subject, ToolEnd, Update, Usage,
+    AgentCommand, Answer, Approval, BuiltIn, Decision, Effect, Entry, Inquiry, InquiryId, Notice,
+    Outcome, Passage, Prefix, Response, Retry, Running, Signal, Subject, ToolEnd, Update, Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 
-use super::{changes, lock, outbox, outbox::Outbox, tools, wire::*};
+use super::{
+    changes, lock,
+    outbox::{self, Outbox, to_compact},
+    tools,
+    wire::*,
+};
 use crate::{
     Author, Connection, Input, Leash, OpenError, Settings,
+    agent::is_elsewhere,
     program::{Output, PATIENCE, Program, Said},
     reporter::Reporter,
 };
@@ -60,6 +66,18 @@ pub fn models(command: Command) -> Result<Vec<Model>, OpenError> {
 
 /// Names the question for all commands.
 const COMMANDS: &str = "commands";
+
+/// What Pi's own interface does behind a slash and the user can have here, too.
+const BUILT_IN: [(&str, BuiltIn); 4] = [
+    ("compact", BuiltIn::Compact),
+    ("model", BuiltIn::Model),
+    ("thinking", BuiltIn::Model),
+    ("new", BuiltIn::NewSession),
+];
+
+/// What only Pi's own interface does. The model would take it for words.
+const ONLY_ON_TERMINAL: &str = "bug changelog clone copy debug export fork hotkeys import login \
+     logout name quit reload resume scoped-models session settings share tree trust";
 
 /// The command through which mia's extension takes orders.
 const OWN_COMMAND: &str = "mia";
@@ -129,6 +147,12 @@ impl Chat {
 
 impl Connection for Chat {
     fn send(&self, input: Input) {
+        let named = AgentCommand::read(&input.text).filter(|_| input.author == Author::User);
+        if let Some((name, _)) = named
+            && is_elsewhere(name, &BUILT_IN, ONLY_ON_TERMINAL)
+        {
+            return self.reporter.knows_no_such_command(input.id, name);
+        }
         lock(&self.outbox).give(input);
     }
 
@@ -278,7 +302,12 @@ impl Reader {
                 last: Some(max_attempts),
                 delay: Some(Duration::from_millis(delay_ms)),
             })),
+            // The user hears of any other one only when it is over.
+            Line::CompactionStart {
+                reason: CompactionReason::Manual,
+            } => self.tell(Update::Signal(Signal::Working)),
             Line::CompactionEnd {
+                reason,
                 result,
                 error_message,
             } => {
@@ -286,13 +315,15 @@ impl Reader {
                     compaction.usage.add_to(&mut self.usage);
                     self.tell(Update::Entry(Entry::Notice(Notice::Compacted)));
                 }
-                if let Some(error) = error_message {
+                // Whoever has asked for it hears that in the answer.
+                let error = error_message.filter(|_| reason != CompactionReason::Manual);
+                if let Some(error) = error {
                     self.remark(error);
                 }
             }
             Line::ExtensionUiRequest { id, request } => self.dialog(InquiryId(id), request),
             Line::ExtensionError { error } => self.remark(error),
-            Line::Response { id: None, .. } | Line::Other => {}
+            Line::Response { id: None, .. } | Line::CompactionStart { .. } | Line::Other => {}
         }
     }
 
@@ -305,10 +336,15 @@ impl Reader {
                 name: command.name,
                 description: command.description,
                 hint: None,
+                built_in: None,
             });
-            return self.tell(Update::Commands(commands.collect()));
+            let built_in = BUILT_IN.map(|(name, built_in)| AgentCommand::built_in(name, built_in));
+            return self.tell(Update::Commands(commands.chain(built_in).collect()));
         }
-        let input = lock(&self.outbox).answered(id);
+        let mut outbox = lock(&self.outbox);
+        let was_stopping = outbox.is_stopping();
+        let input = outbox.answered(id);
+        drop(outbox);
         let Some(input) = input else {
             if let Some(error) = error {
                 self.remark(error);
@@ -316,7 +352,8 @@ impl Reader {
             return;
         };
         // Mail goes in through a command, and announces itself when Pi begins with it.
-        let is_command = input.author == Author::User && data["disposition"] == "handled";
+        let is_command = input.author == Author::User
+            && (data["disposition"] == "handled" || to_compact(&input.text).is_some());
         if error.is_none() && !is_command {
             return;
         }
@@ -326,6 +363,7 @@ impl Reader {
         self.tell(Update::Taken(input.id));
         match error {
             Some(error) if self.is_working => self.remark(error),
+            Some(_) if was_stopping => self.outcome = Outcome::Interrupted,
             Some(reason) => {
                 self.outcome = Outcome::Failed {
                     reason,

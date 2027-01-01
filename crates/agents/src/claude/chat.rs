@@ -10,8 +10,9 @@ use std::{
 use jiff::Timestamp;
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    AgentCommand, Approval, Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage,
-    PermissionMode, Picture, Prefix, Response, Retry, Running, Signal, Subject, Update, Usage,
+    AgentCommand, Approval, BuiltIn, Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome,
+    Passage, PermissionMode, Picture, Prefix, Response, Retry, Running, Signal, Subject, Update,
+    Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -71,6 +72,14 @@ const NOT_OFFERED: [&str; 10] = [
     "workflow-launch-exec",
 ];
 
+/// What only its own interface has, and mia too.
+const BUILT_IN: [(&str, BuiltIn); 4] = [
+    ("model", BuiltIn::Model),
+    ("effort", BuiltIn::Model),
+    ("fast", BuiltIn::Model),
+    ("diff", BuiltIn::Changes),
+];
+
 fn commands(greeting: Value) -> Vec<AgentCommand> {
     let greeting = Greeting::deserialize(greeting).unwrap_or_default();
     let offered = greeting.commands.into_iter();
@@ -80,15 +89,18 @@ fn commands(greeting: Value) -> Vec<AgentCommand> {
         name: command.name,
         description: command.menu_description.unwrap_or(command.description),
         hint: Some(command.argument_hint).filter(|hint| !hint.is_empty()),
+        built_in: None,
     });
+    let built_in = BUILT_IN.map(|(name, built_in)| AgentCommand::built_in(name, built_in));
     let subagents = greeting.agents.into_iter().map(|agent| AgentCommand {
         prefix: Prefix::At,
         // By this, and not by the name alone, Claude Code knows that no file is meant.
         name: format!("{} (agent)", agent.name),
         description: agent.description,
         hint: None,
+        built_in: None,
     });
-    commands.chain(subagents).collect()
+    commands.chain(built_in).chain(subagents).collect()
 }
 
 pub struct Chat {

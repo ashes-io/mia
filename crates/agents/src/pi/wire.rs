@@ -52,7 +52,11 @@ pub enum Line {
         delay_ms: u64,
         error_message: String,
     },
+    CompactionStart {
+        reason: CompactionReason,
+    },
     CompactionEnd {
+        reason: CompactionReason,
         result: Option<Compaction>,
         error_message: Option<String>,
     },
@@ -151,6 +155,15 @@ pub struct ToolResult {
     pub content: Vec<Value>,
     #[serde(default)]
     pub details: Value,
+}
+
+#[derive(PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactionReason {
+    /// The user wants it.
+    Manual,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Deserialize)]

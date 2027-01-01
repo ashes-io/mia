@@ -16,8 +16,8 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    AgentChoice, Animal, Character, ConnectError, Person, Project, ProjectCommand, ProjectId,
-    Selection, SessionId, Setup, WishedMission, Words,
+    AgentChoice, Animal, BuiltIn, Character, ConnectError, Person, Project, ProjectCommand,
+    ProjectId, Selection, SessionId, Setup, WishedMission, Words,
 };
 use uuid::Uuid;
 
@@ -142,7 +142,7 @@ impl Start {
             Wrote::Refused(refused) => {
                 (start.desk).update(cx, |desk, cx| desk.refuse(refused.clone(), cx));
             }
-            Wrote::Change => {}
+            Wrote::Wants(_) | Wrote::Change => {}
         })
         .detach();
         window.focus(&words.focus_handle(cx), cx);
@@ -541,7 +541,12 @@ impl Start {
         let desk = self.desk.read(cx);
         let agent = setup.as_ref().map(|setup| &setup.agent.agent);
         let project = desk.trusted_start_project();
-        let commands = agent.map(|agent| desk.commands(agent, project).to_vec());
+        // What mia does by itself is no beginning of a task.
+        let commands = agent.map(|agent| {
+            let commands = desk.commands(agent, project).iter();
+            let commands = commands.filter(|it| !it.built_in.is_some_and(BuiltIn::is_mias));
+            commands.cloned().collect()
+        });
         let known = agent.and_then(|agent| desk.agents().read(cx).profile(agent));
         let capabilities = known.and_then(|it| it.chat.clone());
         self.words.update(cx, |words, _| {

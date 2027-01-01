@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Entry, PictureId, Prefix, Prompt, Session, SessionCommand, SessionId, SessionState,
+    BuiltIn, Entry, PictureId, Prefix, Prompt, Session, SessionCommand, SessionId, SessionState,
     WishedMission, Words,
 };
 
@@ -32,7 +32,10 @@ use crate::{
     pt,
     setup::{Room, Setup},
     small_button, spoken,
-    window::desk::Desk,
+    window::{
+        NewSession,
+        desk::{Desk, Panel},
+    },
     words_field::{WordsField, Wrote},
 };
 
@@ -99,6 +102,7 @@ impl Composer {
                 this.keep(cx);
             }
             Wrote::Go { at_once } => this.say(*at_once, window, cx),
+            Wrote::Wants(built_in) => this.go_to(*built_in, window, cx),
             Wrote::Refused(refused) => {
                 (this.desk).update(cx, |desk, cx| desk.refuse(refused.clone(), cx));
             }
@@ -158,6 +162,19 @@ impl Composer {
     pub fn quote(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.words
             .update(cx, |words, cx| words.quote(text, window, cx));
+    }
+
+    /// Goes to the place that mia has for what the agent's own interface does by a command.
+    fn go_to(&mut self, built_in: BuiltIn, window: &mut Window, cx: &mut Context<Self>) {
+        self.write(Words::default(), window, cx);
+        match built_in {
+            BuiltIn::Model => self.setup.update(cx, |setup, cx| setup.choose_model(cx)),
+            BuiltIn::NewSession => window.dispatch_action(Box::new(NewSession), cx),
+            BuiltIn::Changes => {
+                (self.desk).update(cx, |desk, cx| desk.open_side(Panel::Changes, cx));
+            }
+            BuiltIn::Compact | BuiltIn::Review | BuiltIn::Init | BuiltIn::Goal => {}
+        }
     }
 
     /// Gives the agent what is written and shown. `at_once` does not wait for the end of its turn.

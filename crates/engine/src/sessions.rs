@@ -4,9 +4,10 @@ use std::{collections::HashMap, mem};
 
 use jiff::Timestamp;
 use mia_domain::{
-    AgentId, AgentSettings, Approval, ChainId, Effect, InputId, Limits, MailStep, MessageId,
-    MissionId, Mode, NewSession, NoReport, Nudge, Obstacle, Outcome, PermissionMode, Refused,
-    Response, Role, Run, Session, SessionCommand, SessionId, SessionState, Signal, Subject, Words,
+    AgentCommand, AgentId, AgentSettings, Approval, ChainId, Effect, InputId, Limits, MailStep,
+    MessageId, MissionId, Mode, NewSession, NoReport, Nudge, Obstacle, Outcome, PermissionMode,
+    Refused, Response, Role, Run, Session, SessionCommand, SessionId, SessionState, Signal,
+    Subject, Words,
 };
 
 use crate::{
@@ -225,7 +226,11 @@ impl Core {
         let now = self.now();
         let session = self.ledger.workbench().session(id);
         if session.is_some_and(|session| {
-            is_in_turn(&session.state) || session.state.waits_until(now).is_some()
+            let mut prompts = session.queue.prompts().iter();
+            let words = prompts.find(|it| it.id == prompt).map(|it| &it.words);
+            // An agent does not run a command in the middle of a turn, and may end that for it.
+            let is_command = words.is_some_and(|it| AgentCommand::read(&it.text).is_some());
+            is_in_turn(&session.state) && !is_command || session.state.waits_until(now).is_some()
         }) {
             self.send_prompt(id, prompt);
         }

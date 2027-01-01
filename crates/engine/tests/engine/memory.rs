@@ -674,6 +674,12 @@ fn multi_line_sessions_isolate_working_memory_support_promotion_auto_recall_and_
         "{hits:?}"
     );
 
+    // What follows the name of a command belongs to that, and is left as it is.
+    let command = "/compact Keep why X11 IME caret froze in gpui-fast-linux";
+    bench.say(line_a, command);
+    assert_eq!(actor_a.begins(), command);
+    actor_a.ends(Outcome::Completed);
+
     // Short unrelated prompt does NOT trigger noisy auto-recall.
     bench.does(SessionCommand::Say {
         session: line_a,

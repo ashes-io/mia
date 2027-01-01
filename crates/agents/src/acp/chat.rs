@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 
 use super::{Form, MODE, Quirks, greeting::Greeting, options::Options, tools, wire::*};
 use crate::{
-    Connection, Input, OpenError, Settings, Setup, describe, program::Program, reporter::Reporter,
+    Author, Connection, Input, OpenError, Settings, Setup, describe, program::Program,
+    reporter::Reporter,
 };
 
 pub struct Chat {
@@ -57,6 +58,8 @@ struct State {
     tools: HashMap<String, Call>,
     /// The message that the agent is writing.
     message: Option<String>,
+    /// The names of the commands that the agent has. Empty before it has said them.
+    commands: Vec<String>,
 }
 
 /// From a prompt until the agent has answered it, or the last one if it has taken more of them.
@@ -67,6 +70,8 @@ struct Turn {
     /// Why it has failed, if the agent declares that in a way of its own.
     failure: Option<String>,
     usage: Option<Usage>,
+    /// It is there to compact the conversation, and the agent will not say when that is done.
+    compacts: bool,
 }
 
 #[derive(Default)]
@@ -147,6 +152,7 @@ impl Chat {
             asked: HashMap::new(),
             tools: HashMap::new(),
             message: None,
+            commands: Vec::new(),
         };
         if let Some(mode) = quirks.mode(state.settings.permission) {
             state.options.set(MODE, mode);
@@ -202,6 +208,19 @@ impl Chat {
             turn.takes_more = takes_more;
             self.shared.go_on(&mut state);
         }
+    }
+
+    /// Gives the agent what the user has written, unless that is a command that it does not have,
+    /// for an agent whose own interface refuses these. Its model would only wonder about them.
+    pub fn send_if_known(&self, input: Input) {
+        let named = AgentCommand::read(&input.text).filter(|_| input.author == Author::User);
+        if let Some((name, _)) = named {
+            let commands = self.shared.state().commands.clone();
+            if !commands.is_empty() && !commands.iter().any(|it| it == name) {
+                return self.shared.reporter.knows_no_such_command(input.id, name);
+            }
+        }
+        self.send(input);
     }
 
     /// What the agent may do without asking.
@@ -334,6 +353,8 @@ impl Shared {
             false => input.with_paths(),
         };
         let (text, pictures) = input.read();
+        let command = AgentCommand::read(&text).map(|(name, _)| name);
+        let compacts = command.is_some() && command == self.quirks.compacts_by();
         let texts = [state.instructions.take(), Some(text)];
         let texts = texts.iter().flatten().filter(|text| !text.is_empty());
         let mut prompt: Vec<_> = texts.map(|text| block(text)).collect();
@@ -345,6 +366,7 @@ impl Shared {
             is_canceled: false,
             failure: None,
             usage: state.turn.take().and_then(|turn| turn.usage),
+            compacts,
         });
     }
 
@@ -416,6 +438,9 @@ impl Shared {
         state.asked.clear();
         state.tools.clear();
         state.message = None;
+        if turn.compacts && outcome == Outcome::Completed {
+            self.tell(Update::Entry(Entry::Notice(Notice::Compacted)));
+        }
         self.tell(Update::Entry(Entry::Ended {
             outcome: outcome.clone(),
             usage: turn.usage,
@@ -444,13 +469,19 @@ impl Shared {
                 state.options.update(&config_options);
             }
             SessionUpdate::AvailableCommandsUpdate { available_commands } => {
+                let names = available_commands.iter().map(|it| it.name.clone());
+                state.commands = names.collect();
+                let built_in = self.quirks.built_in().iter();
+                let built_in =
+                    built_in.map(|(name, built_in)| AgentCommand::built_in(name, *built_in));
                 let commands = available_commands.into_iter().map(|command| AgentCommand {
                     prefix: Prefix::Slash,
                     name: command.name,
                     description: command.description,
                     hint: command.input.map(|input| input.hint),
+                    built_in: None,
                 });
-                self.tell(Update::Commands(commands.collect()));
+                self.tell(Update::Commands(commands.chain(built_in).collect()));
             }
             SessionUpdate::Notice { title, description } => {
                 let words = [Some(title), description].into_iter().flatten();

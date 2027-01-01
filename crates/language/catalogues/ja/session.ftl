@@ -1,6 +1,13 @@
 what-to-say = メッセージ
 mention-someone = メンション候補
 commands-of-the-agent = エージェントのコマンド
+to-compact-the-conversation = これまでの会話を要約して空きを作る
+to-review-the-changes = 変更の問題点を探す
+to-describe-the-project = このプロジェクトでの進め方をエージェント向けに書く
+to-pursue-a-goal = 目標に達するまで続ける
+to-choose-the-model = モデルとそのオプションを選ぶ
+to-begin-a-session = 新しいセッションを始める
+to-see-the-changes = 変更を見る
 a-slash-for-commands = / コマンド
 a-dollar-for-skills = $ スキル
 an-at-sign-for-names = @ 名前とファイル

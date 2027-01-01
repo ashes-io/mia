@@ -8,9 +8,9 @@ use std::{
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    AgentCommand, Answer, Approval, Context, Decision, Dialog, Effect, Entry, InputId, Inquiry,
-    InquiryId, Notice, Outcome, Passage, Prefix, Response, Retry, Running, Signal, Subject,
-    ToolCall, ToolKind, Update, Usage,
+    AgentCommand, Answer, Approval, BuiltIn, Context, Decision, Dialog, Effect, Entry, InputId,
+    Inquiry, InquiryId, Notice, Outcome, Passage, Prefix, Response, Retry, Running, Signal,
+    Subject, ToolCall, ToolKind, Update, Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -24,6 +24,26 @@ use super::{
     wire::{self, Limits, Message, News, Request, Tokens, TurnStatus},
 };
 use crate::{Author, Connection, Input, Settings, describe, reporter::Reporter, terminal::GRACE};
+
+/// What Codex's own interface does behind a slash and the user can have here, too.
+const BUILT_IN: [(&str, BuiltIn); 9] = [
+    ("compact", BuiltIn::Compact),
+    ("review", BuiltIn::Review),
+    ("init", BuiltIn::Init),
+    ("goal", BuiltIn::Goal),
+    ("model", BuiltIn::Model),
+    ("fast", BuiltIn::Model),
+    ("new", BuiltIn::NewSession),
+    ("clear", BuiltIn::NewSession),
+    ("diff", BuiltIn::Changes),
+];
+
+/// What the model is told when the user wants to have the project described for it.
+const INIT: &str = "Write a file `AGENTS.md` at the root of this repository, for the agents that \
+     will work in it. If there is one already, improve it instead of beginning anew. Look at the \
+     repository first. Then say, in well under 400 words and only as far as it is true here: how \
+     it is laid out, how to build, run and test it, how its code is written and named, and what \
+     its commits and pull requests look like.";
 
 pub struct Conversation {
     client: Arc<Client>,
@@ -47,6 +67,8 @@ struct State {
     thread: String,
     /// The turn that is running.
     turn: Option<String>,
+    /// What Codex calls that turn when it is to stop it. A review has another name for that.
+    stopped_as: String,
     /// The last request of mia's that is to start a turn, until one has started.
     starting: Option<Value>,
     /// The last request to stop a turn, until Codex has answered it, and which turn that is.
@@ -58,14 +80,29 @@ struct State {
     /// The one of these that is on its way to the model. Codex says that it has arrived, but not
     /// under any id of mia's, so there is never a second one.
     sent: Option<Sent>,
+    commands: Vec<Ordered>,
 }
 
 impl State {
+    fn take_command(&mut self, request: &Value) -> Option<Ordered> {
+        let index = self.commands.iter().position(|it| it.request == *request);
+        index.map(|index| self.commands.remove(index))
+    }
+
     fn take_accepted(&mut self) -> Option<Sent> {
         (self.turn.is_some() && self.stopping.is_none())
             .then(|| self.sent.take_if(|sent| sent.is_accepted()))
             .flatten()
     }
+}
+
+/// A command of the user's for which Codex has a request.
+struct Ordered {
+    id: InputId,
+    /// The request, until Codex has answered it.
+    request: Value,
+    /// Whether the agent is at work once Codex has accepted it.
+    begins_turn: bool,
 }
 
 struct Sent {
@@ -153,7 +190,7 @@ impl Conversation {
             defaults: thread.defaults,
             skills: thread.skills,
         };
-        conversation.offer_skills();
+        conversation.offer_commands();
         let mut reader = Reader {
             client: Arc::downgrade(&conversation.client),
             shared: conversation.shared.clone(),
@@ -202,18 +239,63 @@ impl Conversation {
         conversation
     }
 
-    fn offer_skills(&self) {
-        let commands = self.skills.iter().map(|skill| AgentCommand {
+    fn offer_commands(&self) {
+        let built_in = BUILT_IN.iter();
+        let built_in = built_in.map(|(name, built_in)| AgentCommand::built_in(name, *built_in));
+        let skills = self.skills.iter().map(|skill| AgentCommand {
             prefix: Prefix::Dollar,
             name: skill.name.clone(),
             description: (skill.short_description.as_ref())
                 .unwrap_or(&skill.description)
                 .clone(),
             hint: None,
+            built_in: None,
         });
-        self.shared
-            .reporter
-            .tell(Update::Commands(commands.collect()));
+        let commands = built_in.chain(skills).collect();
+        self.shared.reporter.tell(Update::Commands(commands));
+    }
+
+    /// Does what the user has written behind a slash, which Codex leaves to whoever shows the
+    /// conversation. Returns what it has to do if that is an ordinary turn.
+    fn command(&self, id: InputId, name: &str, rest: &str) -> Option<&'static str> {
+        let built_in = BUILT_IN.iter().find(|(known, _)| *known == name);
+        let goal = |more| ("thread/goal/set", more, true);
+        let (method, mut params, begins_turn) =
+            match (built_in.map(|(_, built_in)| built_in), rest.trim()) {
+                (Some(BuiltIn::Init), _) => return Some(INIT),
+                (Some(BuiltIn::Compact), _) => ("thread/compact/start", json!({}), true),
+                (Some(BuiltIn::Review), what) => {
+                    let target = match what {
+                        "" => json!({"type": "uncommittedChanges"}),
+                        what => json!({"type": "custom", "instructions": what}),
+                    };
+                    ("review/start", json!({"target": target}), true)
+                }
+                (Some(BuiltIn::Goal), "") => ("thread/goal/get", json!({}), false),
+                (Some(BuiltIn::Goal), "clear") => ("thread/goal/clear", json!({}), false),
+                (Some(BuiltIn::Goal), "pause") => {
+                    ("thread/goal/set", json!({"status": "paused"}), false)
+                }
+                (Some(BuiltIn::Goal), "resume") => goal(json!({"status": "active"})),
+                (Some(BuiltIn::Goal), what) => goal(json!({"objective": what, "status": "active"})),
+                _ => {
+                    self.shared.reporter.knows_no_such_command(id, name);
+                    return None;
+                }
+            };
+        let mut state = lock(&self.shared.state);
+        params["threadId"] = json!(state.thread);
+        let request = request(method, params);
+        if begins_turn && state.turn.is_none() {
+            state.starting = Some(request["id"].clone());
+        }
+        state.commands.push(Ordered {
+            id,
+            request: request["id"].clone(),
+            begins_turn,
+        });
+        self.client.send(&request);
+        None
     }
 
     fn thread(&self) -> String {
@@ -283,6 +365,13 @@ impl Connection for Conversation {
         } = input;
         match author {
             Author::User => {
+                let text = match AgentCommand::read(&text) {
+                    Some((name, rest)) => match self.command(id, name, rest) {
+                        Some(task) => task.to_owned(),
+                        None => return,
+                    },
+                    None => text,
+                };
                 let pictures = pictures.iter();
                 let mut parts: Vec<_> = pictures
                     .map(|file| json!({"type": "localImage", "path": file}))
@@ -313,7 +402,7 @@ impl Connection for Conversation {
     fn interrupt(&self) {
         let mut state = lock(&self.shared.state);
         let turn = match &state.turn {
-            Some(turn) => turn.clone(),
+            Some(_) => state.stopped_as.clone(),
             // Codex takes this for the turn that is about to start.
             None if state.starting.is_some() => String::new(),
             None => return,
@@ -396,8 +485,43 @@ impl Reader {
         }
     }
 
+    /// Codex has said whether it does what the user wants. If no turn comes of that, this is the
+    /// end of it.
+    fn answered(&self, command: &Ordered, answer: Result<&Value, String>) {
+        let is_in_turn = lock(&self.shared.state).turn.is_some();
+        self.tell(Update::Signal(Signal::Working));
+        self.tell(Update::Taken(command.id));
+        let outcome = match answer {
+            Ok(_) if command.begins_turn => return,
+            Ok(result) => {
+                let goal = ["objective", "status"].map(|it| result["goal"][it].as_str());
+                match goal {
+                    [Some(objective), Some(status)] => {
+                        self.remark(format!("{objective} ({status})"));
+                    }
+                    _ => self.tell(Update::Entry(Entry::Notice(Notice::NoGoal))),
+                }
+                Outcome::Completed
+            }
+            Err(reason) if is_in_turn => return self.remark(reason),
+            Err(reason) => Outcome::Failed {
+                reason,
+                retry_at: None,
+            },
+        };
+        if !is_in_turn {
+            self.tell(Update::Signal(Signal::Ended(outcome)));
+        }
+    }
+
     fn refused(&self, request: &Value, reason: String) {
         let mut state = lock(&self.shared.state);
+        if let Some(command) = state.take_command(request) {
+            state.starting.take_if(|it| it == request);
+            drop(state);
+            self.answered(&command, Err(reason));
+            return self.send_waiting();
+        }
         // Then the turn was over already, as it should be.
         let was_to_stop = state.stopping.take_if(|(it, _)| it == request).is_some();
         state.starting.take_if(|it| it == request);
@@ -426,6 +550,10 @@ impl Reader {
 
     fn accepted(&mut self, request: &Value, result: Value) {
         let mut state = lock(&self.shared.state);
+        if let Some(command) = state.take_command(request) {
+            drop(state);
+            return self.answered(&command, Ok(&result));
+        }
         state.stopping.take_if(|(it, _)| it == request);
         if let Some(sent) = &mut state.sent {
             sent.inject.take_if(|it| *it == *request);
@@ -447,7 +575,8 @@ impl Reader {
         match news {
             News::TurnStarted { thread_id, turn } if self.is_shown(&thread_id) => {
                 let mut state = lock(&self.shared.state);
-                state.turn = Some(turn.id);
+                state.stopped_as.clone_from(&turn.id);
+                state.turn = Some(turn.root_turn_id.unwrap_or(turn.id));
                 state.starting = None;
                 let taken = state.take_accepted();
                 drop(state);

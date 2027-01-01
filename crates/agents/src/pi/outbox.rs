@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, sync::Weak};
 
-use mia_domain::{InputId, Picture};
+use mia_domain::{AgentCommand, InputId, Picture};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -70,6 +70,8 @@ impl Outbox {
         let index = self.unanswered.iter().position(|(sent, _)| sent == id)?;
         let (_, command) = self.unanswered.remove(index);
         let input = match command {
+            // This was no turn that could have gone on after the interrupt.
+            Command::Read(input) if to_compact(&input.text).is_some() => Some(input),
             Command::Read(_) if self.is_stopping => {
                 self.write_stop();
                 None
@@ -113,6 +115,9 @@ impl Outbox {
                 self.unread.push(input.clone());
                 match input.author {
                     // During a turn it is read before the model is asked again.
+                    Author::User if let Some(what) = to_compact(&input.text) => {
+                        json!({"type": "compact", "customInstructions": what})
+                    }
                     Author::User => {
                         let (text, pictures) = input.clone().read();
                         json!({
@@ -141,6 +146,13 @@ impl Outbox {
             program.send(message);
         }
     }
+}
+
+/// What the user wants to have kept, if they have asked Pi to compact the conversation. Only its
+/// own interface knows that command. Without a wish this is empty.
+pub fn to_compact(text: &str) -> Option<&str> {
+    let (name, what) = AgentCommand::read(text)?;
+    (name == "compact").then_some(what.trim())
 }
 
 fn picture(picture: &Picture) -> Value {

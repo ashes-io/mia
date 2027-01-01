@@ -4,6 +4,13 @@
 what-to-say = 消息
 mention-someone = 提及对象
 commands-of-the-agent = agent的命令
+to-compact-the-conversation = 总结到目前为止的对话，腾出空间
+to-review-the-changes = 检查改动里的问题
+to-describe-the-project = 为agent写下在这个项目里怎么工作
+to-pursue-a-goal = 一直做到达成目标
+to-choose-the-model = 选择模型和它的选项
+to-begin-a-session = 开始新会话
+to-see-the-changes = 查看改动
 a-slash-for-commands = / 命令
 a-dollar-for-skills = $ 技能
 an-at-sign-for-names = @ 名字和文件

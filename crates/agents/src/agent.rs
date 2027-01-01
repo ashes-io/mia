@@ -6,8 +6,8 @@ use std::{
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Cancel, Crash, InputId, InquiryId, ModelSpec, PermissionMode, Picture, Profile, Response,
-    Selection, TrustedFolder, Update,
+    BuiltIn, Cancel, Crash, InputId, InquiryId, ModelSpec, PermissionMode, Picture, Profile,
+    Response, Selection, TrustedFolder, Update,
 };
 use mia_terminal::{Command, Terminal};
 
@@ -186,6 +186,18 @@ pub enum Author {
     User,
     /// Mail, or anything else that must not count as the user's word.
     Other,
+}
+
+/// Whether a command by this name is no matter for the agent, because mia has a place for it or it
+/// is one of those, with blanks between them, that only the agent's own interface has.
+pub(crate) fn is_elsewhere(
+    name: &str,
+    built_in: &[(&str, BuiltIn)],
+    only_on_terminal: &str,
+) -> bool {
+    let mut built_in = built_in.iter();
+    built_in.any(|(known, built_in)| *known == name && built_in.is_mias())
+        || only_on_terminal.split_whitespace().any(|it| it == name)
 }
 
 /// Why an agent could not be started.

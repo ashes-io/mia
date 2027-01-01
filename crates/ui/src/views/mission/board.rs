@@ -127,6 +127,7 @@ impl BoardView {
                     .update(cx, |desk, cx| desk.refuse(refused.clone(), cx));
             }
             Wrote::Change => cx.notify(),
+            Wrote::Wants(_) => {}
         })
         .detach();
         let mut board = Self {
