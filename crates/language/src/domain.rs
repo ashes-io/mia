@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Bot, BotFile, BotId, BotTemplate, ChainId, ConnectError, Contents, Dialog, Extent, Failure,
-    Fate, Gender, Hurdle, Inquiry, ItemError, Landing, LandingState, Mission, MissionLimit, Mode,
-    Need, NoPicture, NoReport, Obstacle, Outcome, Party, PermissionMode, Permit, Presence,
-    Proposal, Refused, Role, ScriptError, ScriptFault, Session, SessionState, Setback, Space,
-    Standstill, Subject, TemplateSettings, ToolKind, Verdict, Wish, Words, Workbench,
+    Fate, Gender, Hurdle, Inquiry, Installation, ItemError, Landing, LandingState, Mission,
+    MissionLimit, Mode, Need, NoPicture, NoReport, Obstacle, Outcome, Party, PermissionMode,
+    Permit, Presence, Profile, Proposal, Refused, Role, ScriptError, ScriptFault, Session,
+    SessionState, Setback, Space, Standstill, Subject, TemplateSettings, ToolKind, Verdict, Wish,
+    Words, Workbench,
 };
 
 use crate::Language;
@@ -608,6 +609,39 @@ impl Language {
             ToolKind::Run => self.may_run(who),
             ToolKind::Fetch => self.may_open_address(who),
             ToolKind::Mia | ToolKind::Other => self.may_use_this_tool(who),
+        }
+    }
+
+    /// Whether the user has an agent, in a word or by its version. Nothing is known while mia looks
+    /// for it.
+    pub fn installation(self, found: Option<&Result<Installation, Obstacle>>) -> String {
+        match found {
+            None => self.looking_for_it().into(),
+            Some(Ok(installation)) => match installation.version {
+                Some(version) => version.to_string(),
+                None => self.agent_is_installed().into(),
+            },
+            Some(Err(obstacle)) => self.short_obstacle(obstacle).into(),
+        }
+    }
+
+    /// Why an agent cannot be used, in a word.
+    pub fn short_obstacle(self, obstacle: &Obstacle) -> &'static str {
+        match obstacle {
+            Obstacle::Blocked => self.is_blocked(),
+            Obstacle::NotInstalled(_) => self.not_installed(),
+            Obstacle::TooOld { .. } => self.agent_is_too_old(),
+            _ => self.agent_does_not_run(),
+        }
+    }
+
+    /// Why an agent cannot be used, and what would help.
+    pub fn why_not_used(self, agent: &Profile, obstacle: &Obstacle) -> String {
+        match obstacle {
+            Obstacle::Blocked => self.what_blocked_means(&agent.name),
+            Obstacle::NotInstalled(_) if agent.guide.is_some() => self.install_it(&agent.name),
+            Obstacle::NotInstalled(program) => self.no_such_program(program),
+            obstacle => self.obstacle(obstacle),
         }
     }
 

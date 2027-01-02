@@ -124,6 +124,10 @@ pub enum PermissionMode {
 }
 
 impl PermissionMode {
+    /// What whoever works for a mission can be allowed at once. They change files in copies of
+    /// their own, so they never ask about that.
+    pub const FOR_MEMBERS: [Self; 2] = [Self::AcceptEdits, Self::FullAccess];
+
     /// What a worker may do: as much as whoever starts it, and as its bot. It changes files without
     /// asking in any case: they are in a copy of its own, and what it did there is looked at before
     /// it lands.

@@ -16,8 +16,8 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    AgentChoice, Animal, BuiltIn, Capabilities, Character, ConnectError, Person, Project,
-    ProjectCommand, ProjectId, Selection, SessionId, Setup, WishedMission, Words,
+    Animal, BuiltIn, Capabilities, Character, ConnectError, Person, Project, ProjectCommand,
+    ProjectId, Selection, SessionId, Setup, WishedMission, Words,
 };
 use uuid::Uuid;
 
@@ -27,8 +27,8 @@ use crate::{
     STRONG, Surfaces as _, TextSize as _,
     album::Thing,
     bot::{
-        OnChange, agent_hurdle, agent_menu, effective_enabled_templates, template_settings,
-        usual_setup,
+        OnChange, agent_hurdle, agent_menu, effective_enabled_templates, setup_of_lead,
+        template_settings,
     },
     bust, choice, circle,
     conversation::project_room_mention_candidates,
@@ -36,7 +36,7 @@ use crate::{
     mission::task_mode_choice,
     pt, radius, select,
     service_files::{self, PathTarget},
-    setup::{Room, agent_chip, permission_choice, words_of},
+    setup::{Room, agent_chip, permission_choice},
     small_button, spoken, text_field,
     window::desk::{Desk, Spot},
     words_field::{WordsField, Wrote},
@@ -44,9 +44,6 @@ use crate::{
 
 /// How many lines the field shows before it scrolls.
 const LINES: usize = 8;
-
-/// The template of whoever takes on a task that names nobody.
-const LEAD: &str = "tech-lead";
 
 /// Built-in specialist chips previewed quietly below the start field, in representative order.
 const PREVIEW_ROLES: &[&str] = &[
@@ -275,20 +272,7 @@ impl Start {
         {
             return Some(setup.clone());
         }
-        let templates = template_settings(&self.desk, cx);
-        let mut templates = effective_enabled_templates(&templates, cx.language()).into_iter();
-        let agent = templates.find(|it| it.id == LEAD).and_then(|it| it.agent);
-        let agents = self.desk.read(cx).agents().clone();
-        let is_there = |choice: &AgentChoice| {
-            agents.update(cx, |agents, cx| !agents.is_missing(&choice.agent, cx))
-        };
-        let Some(agent) = agent.filter(is_there) else {
-            return usual_setup(&self.desk, cx);
-        };
-        Some(Setup {
-            agent: agent.clone(),
-            ..Setup::of(agent.agent, &settings)
-        })
+        setup_of_lead(&self.desk, cx)
     }
 
     /// The controls that change how the bot is run: what it may do, and its agent and model.
@@ -330,7 +314,7 @@ impl Start {
             };
             permission_choice(setup.permission, offered, None, change, cx)
         };
-        let chosen = words_of(&setup.agent.selection, None, &models);
+        let chosen = setup.agent.selection.names(None, &models);
         let trigger = agent_chip(id, profile.as_ref(), &chosen, Room::Enough, cx);
         let (desk, setup) = (self.desk.clone(), setup.clone());
         let on_change: OnChange = Rc::new(move |setup, _, cx| change(setup, cx));

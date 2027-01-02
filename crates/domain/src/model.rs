@@ -99,6 +99,30 @@ pub struct Selection {
 }
 
 impl Selection {
+    /// What is chosen, by the names that the agent gives it where they are known. Where the choice
+    /// is left to the agent, the model `in_use` is what it has chosen.
+    pub fn names(&self, in_use: Option<&String>, models: &[ModelSpec]) -> Vec<String> {
+        let id = self.model.as_ref().or(in_use);
+        let model = models.iter().find(|model| Some(&model.id) == id);
+        let name = model.map_or(id, |model| Some(&model.name));
+        let specs = model.and_then(|model| model.options.as_deref());
+        let specs = specs.unwrap_or_default();
+        let options = self.options.iter().filter_map(|(id, value)| {
+            let spec = specs.iter().find(|spec| spec.id == *id);
+            match (value, spec.map(|spec| (&spec.label, &spec.kind))) {
+                (OptionValue::Text(value), Some((_, OptionKind::Choice(choices)))) => {
+                    let choice = choices.iter().find(|choice| choice.value == *value);
+                    Some(choice.map_or(value, |choice| &choice.label))
+                }
+                (OptionValue::Text(value), _) => Some(value),
+                (OptionValue::Switch(true), Some((label, _))) => Some(label),
+                // The rest says nothing without its name, and is seldom changed.
+                _ => None,
+            }
+        });
+        name.into_iter().chain(options).cloned().collect()
+    }
+
     /// These choices, completed by those of a less specific `base`.
     pub fn over(self, base: &Selection) -> Selection {
         let mut options = base.options.clone();

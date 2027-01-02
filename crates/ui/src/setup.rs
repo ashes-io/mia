@@ -22,9 +22,8 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    AgentChoice, AgentId, Context as Fill, MissionCommand, Mode, ModelSpec, OptionKind,
-    OptionValue, PermissionMode, Profile, Refused, Selection, Session, SessionCommand, SessionId,
-    SessionState, Who,
+    AgentChoice, AgentId, Context as Fill, MissionCommand, Mode, ModelSpec, PermissionMode,
+    Profile, Refused, Selection, Session, SessionCommand, SessionId, SessionState, Who,
 };
 
 use crate::{
@@ -128,7 +127,7 @@ impl Setup {
         let profile = profile.cloned();
         let models = self.models(session, cx).and_then(Result::ok);
         let in_use = self.fill.as_ref().map(|fill| &fill.model);
-        let chosen = words_of(&choice.selection, in_use, &models.unwrap_or_default());
+        let chosen = (choice.selection).names(in_use, &models.unwrap_or_default());
         let trigger = agent_chip(&choice.agent, profile.as_ref(), &chosen, room, cx);
         let setup = cx.entity();
         let session = session.clone();
@@ -526,10 +525,6 @@ pub(crate) fn agent_chip(
     }
 }
 
-/// What whoever works for a mission can be allowed at once. They change files in copies of their
-/// own, so they never ask about that.
-const FOR_MEMBERS: [PermissionMode; 2] = [PermissionMode::AcceptEdits, PermissionMode::FullAccess];
-
 /// Chooses once what all members of a mission may do without asking.
 pub(crate) fn permission_of_members(
     chosen: PermissionMode,
@@ -537,7 +532,13 @@ pub(crate) fn permission_of_members(
     cx: &App,
 ) -> AnyElement {
     let whose = cx.language().all_members_of_the_mission();
-    permission_choice(chosen, FOR_MEMBERS.into(), Some(whose), on_change, cx)
+    permission_choice(
+        chosen,
+        PermissionMode::FOR_MEMBERS.into(),
+        Some(whose),
+        on_change,
+        cx,
+    )
 }
 
 /// Chooses among what is `offered` for an agent to do without asking. The menu says `whose` choice
@@ -596,34 +597,6 @@ pub(crate) fn permission_choice(
         }),
     );
     choice.into_any_element()
-}
-
-/// What is chosen, by the names that the agent gives it where they are known. Where the choice is
-/// left to the agent, the model `in_use` is what it has chosen.
-pub(crate) fn words_of(
-    selection: &Selection,
-    in_use: Option<&String>,
-    models: &[ModelSpec],
-) -> Vec<String> {
-    let id = selection.model.as_ref().or(in_use);
-    let model = models.iter().find(|model| Some(&model.id) == id);
-    let name = model.map_or(id, |model| Some(&model.name));
-    let specs = model.and_then(|model| model.options.as_deref());
-    let specs = specs.unwrap_or_default();
-    let options = selection.options.iter().filter_map(|(id, value)| {
-        let spec = specs.iter().find(|spec| spec.id == *id);
-        match (value, spec.map(|spec| (&spec.label, &spec.kind))) {
-            (OptionValue::Text(value), Some((_, OptionKind::Choice(choices)))) => {
-                let choice = choices.iter().find(|choice| choice.value == *value);
-                Some(choice.map_or(value, |choice| &choice.label))
-            }
-            (OptionValue::Text(value), _) => Some(value),
-            (OptionValue::Switch(true), Some((label, _))) => Some(label),
-            // The rest says nothing without its name, and is seldom changed.
-            _ => None,
-        }
-    });
-    name.into_iter().chain(options).cloned().collect()
 }
 
 impl Language {

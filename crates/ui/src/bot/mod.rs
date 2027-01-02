@@ -13,7 +13,7 @@ pub use self::{
     paper::Paper,
     setup::{
         OnChange, agent_hurdle, agent_menu, as_it_runs, look_again, model_part, models_or_note,
-        obstacle_note, setup_lines, usual_setup, way_lines,
+        obstacle_note, setup_lines, setup_of_lead, usual_setup, way_lines,
     },
     spaces::pause_in,
     templates::{
