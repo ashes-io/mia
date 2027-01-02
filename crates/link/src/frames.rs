@@ -47,7 +47,10 @@ impl Frame {
         parts.iter().for_each(|part| bytes.extend(*part));
         Self(bytes.into())
     }
+}
 
+#[cfg(feature = "service")]
+impl Frame {
     /// Nothing more will be said under this number.
     pub fn last(number: Number) -> Self {
         Self::of(number, &[])
@@ -158,12 +161,6 @@ impl Frames {
         self.voice.carrier.wait_at_most(patience.pulse, None)
     }
 
-    /// Whoever listens here must not wait for the other end to read. `answer` gets what this end
-    /// has to say meanwhile to keep the connection, and passes it on to [`Voice::pass_on`].
-    pub fn answer_through(&mut self, answer: impl Fn(&[u8]) + Send + 'static) {
-        self.ear.get_mut().answer = Box::new(answer);
-    }
-
     /// The next frame. Fails once the other end is gone, even if that was in the middle of one,
     /// and after that nothing can be said to it either.
     pub fn next(&mut self) -> io::Result<(Number, Bytes)> {
@@ -202,6 +199,15 @@ impl Frames {
     }
 }
 
+#[cfg(feature = "service")]
+impl Frames {
+    /// Whoever listens here must not wait for the other end to read. `answer` gets what this end
+    /// has to say meanwhile to keep the connection, and passes it on to [`Voice::pass_on`].
+    pub fn answer_through(&mut self, answer: impl Fn(&[u8]) + Send + 'static) {
+        self.ear.get_mut().answer = Box::new(answer);
+    }
+}
+
 /// Speaks to the other end.
 pub struct Voice {
     carrier: Arc<dyn Carrier>,
@@ -212,16 +218,6 @@ impl Voice {
     /// Fails if the other end is gone. Part of it may have gone out then, so this hangs up.
     pub fn try_send(&self, frame: &Frame) -> io::Result<()> {
         self.speak(Message::Binary(frame.0.clone()))
-    }
-
-    /// Once the other end has gone, nothing said is heard, and nobody minds.
-    pub fn send(&self, frame: &Frame) {
-        let _ = self.try_send(frame);
-    }
-
-    /// Like [`send`](Self::send), with something that can always be written.
-    pub fn say(&self, number: Number, said: &impl Serialize) {
-        self.send(&Frame::new(number, said).expect("what mia can save, it can say"));
     }
 
     /// Passes on what [`Frames`] has to answer.
@@ -252,6 +248,22 @@ impl Voice {
             self.hang_up();
         }
         said
+    }
+}
+
+#[cfg(feature = "browser")]
+impl Voice {
+    /// Once the other end has gone, nothing said is heard, and nobody minds.
+    pub fn send(&self, frame: &Frame) {
+        let _ = self.try_send(frame);
+    }
+}
+
+#[cfg(feature = "service")]
+impl Voice {
+    /// Like [`send`](Self::send), with something that can always be written.
+    pub fn say(&self, number: Number, said: &impl Serialize) {
+        self.send(&Frame::new(number, said).expect("what mia can save, it can say"));
     }
 }
 
@@ -347,7 +359,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, unix, feature = "service"))]
 mod tests {
     use std::{os::unix::net::UnixStream, sync::mpsc, thread};
 

@@ -14,13 +14,13 @@ use mia_bridge::{Ask, Bridge, Call, HookInput, Request};
 use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, BrowserSettings, Command, Delivery, Limits, Live, MissionId,
-    MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, Session, SessionId,
-    SessionState, TemplateSettings, UserSettings, Workbench,
+    MissionSettings, NoReport, NoticeSettings, Position, Profile, ProjectId, Refused, Session,
+    SessionId, SessionState, TemplateSettings, UserSettings, Workbench,
 };
 use mia_keyring::Keyring;
 use mia_language::Language;
 use mia_memory::MemoryStore;
-use mia_store::Position;
+use mia_news::{Feed, News, Page};
 use mia_terminal::Terminal;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -29,8 +29,6 @@ use uuid::Uuid;
 use crate::{
     automations::Errands,
     drafts::{DRAFTS, Drafts},
-    engine::{News, Page},
-    follower::Feed,
     ledger::{Ledger, Saved},
     memory::MemoryVersions,
     programs::Program,

@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mia_domain::{AgentId, DeviceId, ProviderId};
 pub use mia_domain::{KeyringError, Secret};
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use oo7::zbus::block_on;
 
 /// Where secrets are kept, such as the system's keyring or a stand-in in a test.
@@ -75,10 +75,11 @@ impl Place {
     }
 }
 
-/// The keyring of the user's desktop.
+/// The keyring of the user's desktop. On other systems a program brings a [`Keyring`] of its own.
+#[cfg(any(target_os = "linux", windows))]
 pub struct SystemKeyring;
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl Keyring for SystemKeyring {
     fn store(&self, place: &Place, secret: &Secret) -> Result<(), KeyringError> {
         let all = place.attributes();
@@ -392,14 +393,14 @@ fn of_mia<const N: usize>(owner: [(&'static str, String); N]) -> Attributes {
         .collect()
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 async fn open() -> oo7::Result<oo7::Keyring> {
     let keyring = oo7::Keyring::new().await?;
     keyring.unlock().await?;
     Ok(keyring)
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn broken(error: oo7::Error) -> KeyringError {
     use oo7::dbus::Error::{Dismissed, ZBus};
     KeyringError(match error {

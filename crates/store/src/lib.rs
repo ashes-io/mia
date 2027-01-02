@@ -8,4 +8,4 @@ mod store;
 
 pub use pictures::{find_picture, keep_picture, share_pictures};
 pub use space_folder::{BotFileError, ProjectFolder, SpaceFolder, create_folder};
-pub use store::{Change, Error, Page, Position, Store};
+pub use store::{Change, Error, Page, Store};

@@ -1,7 +1,7 @@
 //! What becomes of what the service says about a question.
 
 use mia_domain::Refused;
-use mia_engine::{Feed, Follower};
+use mia_news::{Feed, Follower};
 use serde::de::DeserializeOwned;
 
 pub trait Hearing: Send {

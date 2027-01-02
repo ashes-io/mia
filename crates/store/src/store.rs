@@ -7,11 +7,11 @@ use std::{
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, Item, Message, MessageId, Mission, MissionId,
-    Picture, PictureId, Post, Project, ProjectId, Proposal, Run, Session, SessionId, Space,
-    Workbench,
+    Picture, PictureId, Position, Post, Project, ProjectId, Proposal, Run, Session, SessionId,
+    Space, Workbench,
 };
 use rusqlite::{Connection, ErrorCode, Params, Row, Transaction};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{
@@ -66,10 +66,6 @@ pub struct Page {
     /// Where the page before this one ends, if there is one.
     pub earlier: Option<Position>,
 }
-
-/// A place in a session's transcript.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Position(i64);
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

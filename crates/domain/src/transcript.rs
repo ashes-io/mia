@@ -33,6 +33,10 @@ impl Event {
     }
 }
 
+/// A place in a session's transcript, by the number under which an event is stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Position(pub i64);
+
 /// Every entry makes sense by itself. What is still going on is not an entry yet; see
 /// [`Live`](crate::Live).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

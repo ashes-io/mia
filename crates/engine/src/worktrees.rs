@@ -30,8 +30,9 @@ use mia_domain::{
     Refused, Review, SessionId, Standing, TrustedFolder, Worktree,
 };
 use mia_git::{Error, Git, Look};
+use mia_news::Feed;
 
-use crate::{core::Core, follower::Feed, launch::Sender, workers::worker_named_for};
+use crate::{core::Core, launch::Sender, workers::worker_named_for};
 
 /// How long after a look the next one begins if the worker has done something, if somebody
 /// follows the changes, and if nobody follows them while a landing is still open: others can

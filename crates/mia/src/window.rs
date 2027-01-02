@@ -1198,8 +1198,11 @@ impl Host for Behind {
         set().map_err(|error| Refused::NotWritten(error.to_string()))
     }
 
+    /// The service has the same ones, so it does not have to be asked.
     fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {
-        self.0.service.agents(settings)
+        let custom = settings.custom.iter().cloned().map(mia_agents::custom);
+        let agents = mia_agents::agents().into_iter().chain(custom);
+        agents.map(|agent| agent.profile()).collect()
     }
 
     fn find(&self, agent: &AgentId, cx: &mut App) -> Task<Result<Installation, Obstacle>> {
