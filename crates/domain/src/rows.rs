@@ -3,10 +3,13 @@
 
 use std::mem;
 
-use mia_domain::{Act, Entry, Inquiry, Live, Notice, Passage, Subject};
+use crate::{Act, Entry, Inquiry, Live, Notice, Passage, Subject};
 
-use crate::closeup::Place;
+/// Where an entry stands in its transcript, counted from the first one that was known here.
+/// Earlier ones that are loaded later have places below zero, so the others keep theirs.
+pub type Place = isize;
 
+/// One row of a conversation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
     /// Something that stands for itself, whether the turn it belongs to is folded or not.
@@ -25,6 +28,7 @@ pub enum Row {
     Now,
 }
 
+/// One thing that the agent did or thought.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Step {
     Entry(Place),
@@ -45,6 +49,7 @@ pub struct Turn {
 }
 
 impl Turn {
+    /// Whether all its rows are shown.
     pub fn is_open(&self) -> bool {
         self.is_open
     }
@@ -54,12 +59,14 @@ impl Turn {
         self.rows.iter().flat_map(places)
     }
 
+    /// The place of its first entry.
     pub fn begin(&self) -> Place {
         self.places()
             .next()
             .expect("a turn that is over has entries")
     }
 
+    /// The place of its last entry.
     pub fn end(&self) -> Place {
         self.places()
             .last()
@@ -115,6 +122,7 @@ pub struct Rows {
 }
 
 impl Rows {
+    /// From the first to the last.
     pub fn all(&self) -> &[Row] {
         &self.rows
     }
@@ -350,12 +358,11 @@ fn is_step(entry: &Entry) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use mia_domain::{
+    use super::*;
+    use crate::{
         Crash, Decision, InquiryId, Outcome, PageAct, Response, Running, ToolCall, ToolEnd,
         ToolKind,
     };
-
-    use super::*;
 
     fn call(id: &str) -> ToolCall {
         ToolCall {

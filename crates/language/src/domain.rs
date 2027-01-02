@@ -6,9 +6,9 @@ use jiff::Timestamp;
 use mia_domain::{
     Bot, BotFile, BotTemplate, ChainId, ConnectError, Contents, Dialog, Failure, Fate, Gender,
     Hurdle, ItemError, Landing, LandingState, Mission, MissionLimit, Mode, NoPicture, NoReport,
-    Obstacle, Outcome, Party, PermissionMode, Permit, Proposal, Refused, Role, ScriptError,
-    ScriptFault, Session, SessionState, Space, Standstill, TemplateSettings, Verdict, Wish, Words,
-    Workbench,
+    Obstacle, Outcome, Party, PermissionMode, Permit, Presence, Proposal, Refused, Role,
+    ScriptError, ScriptFault, Session, SessionState, Space, Standstill, TemplateSettings, Verdict,
+    Wish, Words, Workbench,
 };
 
 use crate::Language;
@@ -358,6 +358,20 @@ impl Language {
                 paths.join("\n")
             }
             Wish::Page { .. } => self.page_in_your_hands().into(),
+        }
+    }
+
+    /// What somebody is doing, in a word, for where a sign alone would not be heard or
+    /// understood.
+    pub fn presence(self, presence: Presence) -> &'static str {
+        match presence {
+            Presence::Working => self.working(),
+            Presence::Idle => self.idle(),
+            Presence::Waiting => self.waiting(),
+            Presence::NeedsYou => self.needs_you_now(),
+            Presence::Failed => self.failed(),
+            Presence::Paused => self.paused(),
+            Presence::Unknown => self.state_unknown(),
         }
     }
 

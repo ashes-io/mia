@@ -15,6 +15,7 @@ use gpui_kit::{
 use jiff::SignedDuration;
 use mia_domain::{
     Act, ChangeKind, Entry, Inquiry, Passage, Response, Subject, ToolCall, ToolEnd, ToolKind,
+    WorkKind, rows::Step,
 };
 
 use super::{
@@ -23,11 +24,10 @@ use super::{
     copy_button,
     find::Part,
     prose::Flow,
-    rows::Step,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, Sign,
-    Surfaces as _, TextSize as _, Work,
+    Surfaces as _, TextSize as _,
     closeup::Place,
     controls::{changed_lines, count_lines, diff, line_counts},
     height, pt, radius, sign, spoken, work_icon,
@@ -654,7 +654,7 @@ impl Head {
                 } else {
                     hint(text.lines().rev())
                 };
-                let picture = work_icon(Work::Thinking, cx).flex_none();
+                let picture = work_icon(WorkKind::Thinking, cx).flex_none();
                 plain(l.thought(*is_over, &hint), picture)
             }
             More::Allowed(call) => {

@@ -4,12 +4,12 @@
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 use mia_domain::{
     Act, AutomationId, ChainId, Fate, ItemId, ItemState, Kind, MessageId, MissionId, PageAct,
-    Party, SessionId, Workbench,
+    Party, SessionId, WorkKind, Workbench,
 };
 
 use super::{Conversation, find::Part, steps::in_card};
 use crate::{
-    ActivePalette as _, Icon, KeyboardRing as _, Language, Sign, TextSize as _, Work,
+    ActivePalette as _, Icon, KeyboardRing as _, Language, Sign, TextSize as _,
     closeup::Place,
     height, pill, pt, radius, sign,
     window::{desk::Desk, entries::picture},
@@ -115,7 +115,7 @@ impl Sentence {
 /// What was done, one thing after the other, as far as one sentence can tell it.
 pub(super) struct Acts {
     places: Vec<Place>,
-    work: Work,
+    work: WorkKind,
     sentence: Sentence,
 }
 
@@ -133,7 +133,7 @@ impl Acts {
     }
 
     pub fn in_browser(&self) -> bool {
-        self.work == Work::Browsing
+        self.work == WorkKind::Browsing
     }
 
     /// Takes in the next one if it can be told in the same sentence.

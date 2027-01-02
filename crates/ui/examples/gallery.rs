@@ -25,7 +25,7 @@ use gpui_kit::{
 use jiff::SignedDuration;
 use mia_domain::{
     AgentTile, Animal, Answer, Character, Choice, ModelSpec, OptionKind, OptionSpec, OptionValue,
-    Person, Portrait, Presence, Selection, TileColor,
+    Person, Portrait, Presence, Selection, TileColor, WorkKind,
 };
 use mia_ui::*;
 use words::Either as _;
@@ -364,7 +364,7 @@ impl Gallery {
             (Sign::News, l.either("Not seen yet", "还没看")),
         ];
         let signs = signs.map(|(it, words)| line(sign(it, pt(14.), cx), words));
-        let works = Work::ALL.map(|work| work_icon(work, cx));
+        let works = WorkKind::ALL.map(|work| work_icon(work, cx));
         let pills = row()
             .child(pill(
                 sign(Sign::AtWork, pt(13.), cx),

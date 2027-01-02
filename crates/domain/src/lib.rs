@@ -40,12 +40,14 @@ mod proposal;
 mod queue;
 mod remote;
 mod review;
+pub mod rows;
 mod schedule;
 mod secret;
 mod session;
 mod settings;
 mod setup;
 mod shared_list;
+mod sign;
 mod space;
 mod team;
 mod template;
@@ -53,6 +55,7 @@ mod transcript;
 mod trouble;
 mod user;
 mod words;
+mod work_kind;
 mod workbench;
 mod workflow;
 mod worktree;
@@ -137,6 +140,7 @@ pub use session::{
 pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
 pub use setup::Setup;
 pub use shared_list::SharedList;
+pub use sign::Sign;
 pub use space::{Contents, Space};
 pub use team::{
     AgentNow, Appointment, Chosen, InCommon, PassedOver, Staff, Team, TeamEntry, TeamRow, Who,
@@ -152,6 +156,7 @@ pub use transcript::{
 pub use trouble::{DataError, Trouble};
 pub use user::UserSettings;
 pub use words::Words;
+pub use work_kind::WorkKind;
 pub use workbench::{Matter, Need, Overview, UnderWay, Work, Workbench};
 pub use workflow::{
     CallState, KeptWorkflow, ScriptCall, ScriptError, ScriptFault, ScriptJob, ScriptLine,

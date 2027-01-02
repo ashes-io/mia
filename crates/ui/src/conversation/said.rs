@@ -4,7 +4,7 @@ use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Act, Detail, Entry, EventKind, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Response,
-    Subject, Verdict, Words, title_of,
+    Subject, Verdict, Words, rows::Step, title_of,
 };
 
 use super::{
@@ -14,7 +14,6 @@ use super::{
     find::Part,
     links::with_links_and_mentions,
     prose::Flow,
-    rows::Step,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, STRONG, TextSize as _, Tones,

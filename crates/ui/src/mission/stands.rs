@@ -3,7 +3,7 @@ use jiff::Timestamp;
 use mia_domain::{Ending, ItemState, Leads, Mission, MissionState, SessionState, Workbench};
 
 use super::Everybody;
-use crate::{ActivePalette as _, Language, Sign, pt, window::words::joined};
+use crate::{ActivePalette as _, Language, Sign, pt, sign::sign_color, window::words::joined};
 
 /// How a mission stands, in a sign and a few words.
 pub struct MissionStands {
@@ -93,8 +93,8 @@ impl Progress {
         let gap = if self.all > APART { 0. } else { 3. };
         let parts = (0..self.all).map(move |nth| {
             let color = match nth {
-                nth if nth < self.done => Sign::Done.color(p),
-                nth if nth < self.done + self.begun => Sign::AtWork.color(p),
+                nth if nth < self.done => sign_color(Sign::Done, p),
+                nth if nth < self.done + self.begun => sign_color(Sign::AtWork, p),
                 _ => p.track,
             };
             div()

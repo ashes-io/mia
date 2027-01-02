@@ -8,7 +8,6 @@ mod links;
 mod names;
 mod notes;
 mod prose;
-mod rows;
 mod said;
 mod steps;
 mod texts;
@@ -31,7 +30,10 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Entry, MissionId, Passage, Session, SessionId, SessionState};
+use mia_domain::{
+    Entry, MissionId, Passage, Session, SessionId, SessionState,
+    rows::{Earlier, Row, Rows, Step},
+};
 
 pub(crate) use self::names::protected_ranges;
 pub use self::{
@@ -47,12 +49,7 @@ pub use self::{
     texts::{Prose, ProseBook},
 };
 
-use self::{
-    bar::SAID,
-    find::Finding,
-    rows::{Earlier, Row, Rows, Step},
-    texts::TextOf,
-};
+use self::{bar::SAID, find::Finding, texts::TextOf};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Closeup, Surfaces as _, TextSize as _,
     album::{Album, Thing},
