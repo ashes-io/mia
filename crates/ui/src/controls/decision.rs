@@ -19,8 +19,8 @@ use super::{
     button, button::tall_button, icon_button, pictured_chip, reply::Question, reply::Reply, spoken,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Banner, Called, Icon, KeyboardRing as _, PLAIN, Sign,
-    Stands, Surfaces as _, TextSize as _, Tones, pt, radius, sign, theme::MOVE,
+    ActiveLanguage as _, ActivePalette as _, Banner, Called, Drawn as _, Icon, KeyboardRing as _,
+    PLAIN, Sign, Stands, Surfaces as _, TextSize as _, Tones, pt, radius, sign, theme::MOVE,
     words_field::WordsField,
 };
 
@@ -401,7 +401,7 @@ impl Head {
                 let who = name.spoken();
                 let spoken = match &about {
                     Some(about) => format!("{who}  ·  {about}").into(),
-                    None => who,
+                    None => who.into(),
                 };
                 let words = |soft: Rgba| {
                     let about = about.map(|about| {

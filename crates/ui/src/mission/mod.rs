@@ -3,26 +3,24 @@
 mod begun;
 mod brief;
 mod card;
-mod everybody;
 mod formation;
 mod limits;
 mod line_up;
+mod progress_bar;
 mod report;
-mod stands;
-mod wanted;
 mod wish;
 
 use gpui_kit::*;
 use mia_domain::MissionSettings;
+pub use mia_domain::{Everybody, One, Progress};
+pub use mia_language::MissionStands;
 
 pub use begun::begun;
 pub use card::ProposalCard;
-pub use everybody::{Everybody, One};
 pub use limits::MissionBounds;
 pub use line_up::LineUp;
+pub use progress_bar::progress_bar;
 pub use report::report;
-pub use stands::{MissionStands, Progress};
-pub use wanted::Wanted;
 pub use wish::task_mode_choice;
 
 use self::{

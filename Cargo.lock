@@ -5500,6 +5500,7 @@ dependencies = [
  "serde_json",
  "sys-locale",
  "unic-langid",
+ "uuid",
  "writeable",
 ]
 

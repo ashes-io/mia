@@ -13,11 +13,11 @@ use gpui_kit::{
 };
 use mia_domain::{
     BotId, Formation, Hurdle, KeptWorkflow, MissionId, NeedsApproval, ProjectCommand, Proposal,
-    ProposalCommand, Space, Team, TeamRow, Terms, Who, WishedMission, Words,
+    ProposalCommand, Space, Team, TeamRow, Terms, Wanted, Who, WishedMission, Words,
 };
 use uuid::Uuid;
 
-use super::{BriefForm, LineUp, MissionBounds, Wanted, formation_choice};
+use super::{BriefForm, LineUp, MissionBounds, formation_choice};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, LiveLines, LiveText,
     Measures as _, Surfaces as _, TextSize as _,

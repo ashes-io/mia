@@ -11,15 +11,16 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    self as domain, Checks, Command, Deed, Fate, LandingState, Loss, PullRequest, PullRequestState,
-    Refused, Reviewed, Session, SessionCommand, Snapshot, Standing,
+    self as domain, Command, Deed, Fate, LandingState, Loss, Refused, Session, SessionCommand,
+    Snapshot, Standing,
 };
+use mia_language::review::{message, notes as notes_on_files};
 use mia_models::{Draft, Helper};
 
-use super::{comments, review::Review};
+use super::{notes, review::Review};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, TextSize as _, button,
-    hint, icon_button, main_button, problem_note, pt, spoken, text_field, window::words::joined,
+    hint, icon_button, main_button, problem_note, pt, spoken, text_field,
 };
 
 /// What the user is about to do with the changes, and what goes with it.
@@ -280,7 +281,7 @@ impl Review {
                         this.form = None;
                         this.doing = Doing::Nothing;
                         then(this);
-                        this.notes.keep(this.session, &this.desk, cx);
+                        notes::keep(&this.notes, this.session, &this.desk, cx);
                         this.list(cx);
                     }
                     Err(refused) => this.doing = Doing::Failed(refused),
@@ -305,7 +306,7 @@ impl Review {
         if self.session(cx).is_some_and(Session::changes_in_place) {
             let say = SessionCommand::Say {
                 session: self.session,
-                words: comments::message(&sent, l).into(),
+                words: message(&sent, *l).into(),
                 steer: false,
             };
             return self.order(say.into(), forget, cx);
@@ -313,9 +314,9 @@ impl Review {
         let workbench = self.desk.read(cx).workbench();
         let is_mission = workbench.landed_mission(self.session).is_some();
         let deed = match (to_bot, is_mission) {
-            (true, _) => Deed::Discuss(comments::message(&sent, l)),
-            (false, true) => Deed::Revise(comments::notes(&sent, l)),
-            (false, false) => Deed::SendBack(comments::message(&sent, l)),
+            (true, _) => Deed::Discuss(message(&sent, *l)),
+            (false, true) => Deed::Revise(notes_on_files(&sent, *l)),
+            (false, false) => Deed::SendBack(message(&sent, *l)),
         };
         self.act(deed, forget, cx);
     }
@@ -633,57 +634,7 @@ impl Review {
 }
 
 impl Language {
-    /// What the worker is told about conflicts.
-    fn resolve_conflicts(self, target: &str, files: &[std::path::PathBuf]) -> String {
-        let files: Vec<_> = files
-            .iter()
-            .map(|it| format!("- `{}`", it.display()))
-            .collect();
-        self.please_resolve_conflicts(&files.join("\n"), target)
-    }
-
-    /// What nobody can bring back once the changes are discarded.
-    fn what_is_lost(self, loss: &Loss) -> String {
-        let (files, commits) = (loss.files.len(), loss.commits.len());
-        let repositories = loss.repositories.len();
-        let lost = [
-            (files > 0).then(|| self.files_without_a_commit(files)),
-            (commits > 0).then(|| self.commits_only_here(commits)),
-            (repositories > 0).then(|| self.folders_with_a_repository(repositories)),
-        ];
-        let lost: Vec<_> = lost.into_iter().flatten().collect();
-        match lost.is_empty() {
-            true => self.nothing_is_lost().into(),
-            false => self.lost_for_good(&self.row(&lost)),
-        }
-    }
-
     fn no_writer(self) -> SharedString {
         self.no_writer_is_chosen().into()
-    }
-
-    /// How a pull request is doing.
-    pub(super) fn pull_request(self, it: &PullRequest) -> String {
-        let state = match it.state {
-            PullRequestState::Draft => self.pull_request_is_a_draft(),
-            PullRequestState::Open => self.pull_request_is_open(),
-            PullRequestState::Merged => self.was_merged(),
-            PullRequestState::Closed => self.pull_request_is_closed(),
-        };
-        let checks = match &it.checks {
-            Checks::None => None,
-            Checks::Running => Some(self.checks_running().to_owned()),
-            Checks::Passing => Some(self.checks_have_passed().to_owned()),
-            Checks::Failing(names) => Some(self.checks_failed(&self.row(names))),
-        };
-        let review = match it.review {
-            Reviewed::NotAsked => None,
-            Reviewed::Wanted => Some(self.waits_for_a_review()),
-            Reviewed::Approved => Some(self.changes_are_approved()),
-            Reviewed::ChangesRequested => Some(self.changes_requested()),
-        };
-        let state = self.pull_request_is(&it.number.to_string(), state);
-        let parts = [Some(state), checks, review.map(str::to_owned)];
-        joined(parts.into_iter().flatten())
     }
 }

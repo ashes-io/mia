@@ -6,23 +6,13 @@ use std::collections::HashSet;
 
 use jiff::Timestamp;
 use mia_domain::{
-    Act, BotId, Duty, Entry, Event, Fate, Inquiry, Item, ItemState, LandingState, Live, Mission,
-    MissionId, Party, Passage, Portrait, Presence, ProjectId, Role as SessionRole, Said, Session,
-    SessionId, Speaker, Words, Workbench,
+    Act, BotId, Duty, Entry, Fate, Inquiry, Item, ItemState, LandingState, Mission, MissionId,
+    Party, Passage, Portrait, Presence, ProjectId, Role as SessionRole, Said, Session, SessionId,
+    SessionLook, Speaker, Words, Workbench,
 };
 
 use crate::{
     Called, Language, Sign, closeup::Place, mission::MissionStands, window::words::joined,
-};
-
-static EMPTY_LIVE: Live = Live {
-    writing: None,
-    running: Vec::new(),
-    inquiries: Vec::new(),
-    retrying: None,
-    steps: Vec::new(),
-    context: None,
-    commands: Vec::new(),
 };
 
 /// What the agent said before it went on working and then said something else in the same turn. It is
@@ -54,36 +44,6 @@ fn said_on_the_way(look: SessionLook<'_>) -> HashSet<usize> {
 /// Tail signature `(item_count, last_key, last_len, has_spectator, spectating)` used to keep the
 /// Room feed scrolled to new activity without jumping a reader who scrolled back.
 pub type FeedTailSignature = (usize, Option<String>, usize, bool, bool);
-
-/// Borrowed transcript and live state known for one session.
-#[derive(Clone, Copy, Debug)]
-pub struct SessionLook<'a> {
-    pub first: isize,
-    pub events: &'a [Event],
-    pub live: &'a Live,
-}
-
-impl<'a> SessionLook<'a> {
-    pub fn new(events: &'a [Event], live: &'a Live) -> Self {
-        Self {
-            first: 0,
-            events,
-            live,
-        }
-    }
-
-    pub fn from_events(events: &'a [Event]) -> Self {
-        Self::new(events, &EMPTY_LIVE)
-    }
-
-    pub fn with_first(first: isize, events: &'a [Event], live: &'a Live) -> Self {
-        Self {
-            first,
-            events,
-            live,
-        }
-    }
-}
 
 /// One chronological entry in the Project Room main feed.
 #[derive(Clone, Debug, PartialEq)]
@@ -310,7 +270,7 @@ impl<'a> ProjectRoom<'a> {
             let Some(session_look) = look(session.id) else {
                 continue;
             };
-            let who = Called::speaker(session, workbench, l);
+            let who = Called::speaker(session, workbench, *l);
             let member = workbench
                 .mission_of(session.id)
                 .and_then(|m| m.member(session.id));
@@ -414,7 +374,7 @@ impl<'a> ProjectRoom<'a> {
             spectator_steps.push(SpectatorStep {
                 at: post.at,
                 portrait: workbench.portrait_of(author),
-                who: Called::party(author, workbench, l),
+                who: Called::party(author, workbench, *l),
                 duty: match author {
                     Party::Worker(sid) => workbench
                         .mission(post.mission)
@@ -464,7 +424,7 @@ impl<'a> ProjectRoom<'a> {
                     };
                     let judge_session = workbench.session(judge.session);
                     let who = judge_session
-                        .map(|s| Called::session(s, workbench, l))
+                        .map(|s| Called::session(s, workbench, *l))
                         .unwrap_or_else(|| l.someone_who_is_gone().into());
                     let pic = judge_session.and_then(|s| {
                         s.portrait.or_else(|| {
@@ -533,7 +493,7 @@ impl<'a> ProjectRoom<'a> {
                     spectator_steps.push(SpectatorStep {
                         at: msg.sent_at,
                         portrait: workbench.portrait_of(msg.from),
-                        who: Called::party(msg.from, workbench, l),
+                        who: Called::party(msg.from, workbench, *l),
                         duty: None,
                         summary: format!("{}: {}", l.message(msg), truncate_line(first, 120)),
                         session: match msg.from {
@@ -685,7 +645,7 @@ pub fn project_sign(
         .iter()
         .filter(|m| m.space.project == Some(project) && !m.is_over())
     {
-        consider(Some(MissionStands::of(mission, workbench, l).sign));
+        consider(Some(MissionStands::of(mission, workbench, *l).sign));
     }
     if workbench.project_proposals(project).next().is_some() {
         consider(Some(Sign::NeedsYou));
@@ -750,7 +710,7 @@ fn collect_decisions<'a, 'b>(
                 session: session.id,
                 inquiry: Box::new(inquiry),
                 portrait,
-                asker: Called::speaker(session, workbench, l),
+                asker: Called::speaker(session, workbench, *l),
                 numbered,
             });
         } else if session.state.needs_user(now) {
@@ -847,7 +807,7 @@ fn collect_threads(
         if let Some(landing) = mission.landing {
             covered_sessions.insert(landing);
         }
-        let stands = MissionStands::of(mission, workbench, l);
+        let stands = MissionStands::of(mission, workbench, *l);
         threads.push(RoomThread {
             target: ThreadTarget::Mission(mission.id),
             title: l.mission(mission, workbench).into(),
@@ -870,7 +830,7 @@ fn collect_threads(
         }
         threads.push(RoomThread {
             target: ThreadTarget::Session(session.id),
-            title: Called::session(session, workbench, l),
+            title: Called::session(session, workbench, *l),
             portrait: role_portrait(session, workbench),
             sign: Sign::of(Presence::of(&session.state, now)),
         });
@@ -903,9 +863,7 @@ fn truncate_line(line: &str, max_chars: usize) -> String {
 
 fn summarize_act(act: &Act, workbench: &Workbench, l: Language) -> Option<String> {
     match act {
-        Act::Began(id) => workbench
-            .mission(*id)
-            .map(|m| l.mission(m, workbench).to_string()),
+        Act::Began(id) => workbench.mission(*id).map(|m| l.mission(m, workbench)),
         Act::Created(id) => workbench.item(*id).map(|it| it.title.clone()),
         _ => None,
     }

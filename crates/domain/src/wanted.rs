@@ -1,5 +1,6 @@
-use mia_domain::{MissionId, NeedsApproval, Proposal, ProposalCommand, Terms, Workbench};
 use serde::{Deserialize, Serialize};
+
+use crate::{MissionId, NeedsApproval, Proposal, ProposalCommand, Terms, Workbench};
 
 /// A mission as the user wants to begin it. As long as they have not, nobody else knows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -10,6 +11,7 @@ pub struct Wanted {
 }
 
 impl Wanted {
+    /// What a bot has proposed, as long as the user has changed nothing.
     pub fn as_proposed(proposal: &Proposal, workbench: &Workbench) -> Self {
         let goal = workbench.item(proposal.terms.goal);
         let (title, done_means) = goal

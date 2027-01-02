@@ -1,7 +1,7 @@
 use gpui_kit::{base::SelectableText, component::StyledExt as _, prelude::*, *};
-use mia_domain::{ChangeKind, FileChange, Line};
+use mia_domain::{FileChange, Line, count_lines};
 
-use crate::{ActiveLanguage as _, ActivePalette as _, Language, Palette, TextSize as _, pt};
+use crate::{ActiveLanguage as _, ActivePalette as _, Palette, TextSize as _, pt};
 
 /// What was done to files, or would be, line by line, each below its name. Of more than `limit`
 /// lines only the first are shown. Whoever shows it gives it a ground.
@@ -18,19 +18,6 @@ pub fn diff(changes: &[FileChange], limit: usize, cx: &App) -> Div {
 /// How many lines there are to show.
 fn count(change: &FileChange) -> usize {
     change.hunks.iter().map(|hunk| hunk.lines.len()).sum()
-}
-
-/// How many lines were added and removed.
-pub fn count_lines(changes: &[FileChange]) -> (usize, usize) {
-    let lines = changes
-        .iter()
-        .flat_map(|change| &change.hunks)
-        .flat_map(|hunk| &hunk.lines);
-    lines.fold((0, 0), |(added, removed), line| match line {
-        Line::Added(_) => (added + 1, removed),
-        Line::Removed(_) => (added, removed + 1),
-        Line::Same(_) => (added, removed),
-    })
 }
 
 /// How many lines were added and removed, in as little room as possible.
@@ -153,29 +140,4 @@ fn file(nth: usize, change: &FileChange, lines: Option<Div>, cx: &App) -> impl I
                 .child(line_counts(counts, cx)),
         )
         .children(lines)
-}
-
-impl Language {
-    /// What happened to a file apart from an ordinary change.
-    pub(crate) fn change(self, kind: &ChangeKind) -> Option<SharedString> {
-        Some(match kind {
-            ChangeKind::Edited => return None,
-            ChangeKind::Created => self.file_is_new().into(),
-            ChangeKind::Deleted => self.file_is_deleted().into(),
-            ChangeKind::Moved { from } => self.file_is_moved(from).into(),
-        })
-    }
-
-    pub(crate) fn changed_file(
-        self,
-        path: &str,
-        what: Option<&str>,
-        added: usize,
-        removed: usize,
-    ) -> String {
-        match what {
-            None => self.lines_of_file(added, path, removed),
-            Some(what) => self.lines_of_file_and_more(added, path, removed, what),
-        }
-    }
 }

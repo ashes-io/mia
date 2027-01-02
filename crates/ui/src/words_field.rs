@@ -13,14 +13,12 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{AgentCommand, BuiltIn, Capabilities, PictureId, Prefix, Refused, Words};
+use mia_language::completion::{Begun, MentionCandidate, Offer, in_words, offers, with_folders};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Host, Icon, Measures as _, Surfaces as _,
-    album::{Album, Thing, in_words, small_picture},
-    completion::{
-        Begun, MentionCandidate, Offer, Sources, is_behind, matching, matching_files,
-        rank_of_command, rank_of_somebody, with_folders,
-    },
+    album::{Album, Thing, small_picture},
+    completion::{Sources, begun_in, line},
     main_icon_button, pt,
 };
 
@@ -105,7 +103,7 @@ impl WordsField {
         })
         .detach();
         // The user has written that some other day.
-        let closed = Begun::in_field(text.read(cx));
+        let closed = begun_in(text.read(cx));
         Self {
             text,
             album: album.clone(),
@@ -441,7 +439,7 @@ impl WordsField {
 
     fn on_text_changed(&mut self, cx: &mut Context<Self>) {
         self.selected = 0;
-        let begun = Begun::in_field(self.text.read(cx));
+        let begun = begun_in(self.text.read(cx));
         self.closed
             .take_if(|closed| !begun.as_ref().is_some_and(|it| it.goes_on_from(closed)));
         self.look_for_files(begun.filter(|begun| begun.prefix == Prefix::At), cx);
@@ -479,36 +477,21 @@ impl WordsField {
 
     /// What can complete the word at the cursor, if there is anything.
     fn offers(&self, cx: &App) -> Option<(Begun, Vec<Offer>)> {
-        let begun = Begun::in_field(self.text.read(cx))?;
+        let begun = begun_in(self.text.read(cx))?;
         if self.closed.is_some() || self.is_for_shell(cx) {
             return None;
         }
-        let word = &begun.word;
-        let commands = self
-            .commands
-            .iter()
-            .filter(|it| is_behind(it, begun.prefix));
-        let commands = matching(commands, word, |it, word| rank_of_command(it, word));
-        let l = cx.language();
-        let commands = commands.into_iter().cloned().map(|mut command| {
-            if let Some(built_in) = command.built_in {
-                command.description = l.built_in(built_in).into();
-            }
-            Offer::Command(command)
-        });
-        let offers: Vec<_> = match begun.prefix {
-            Prefix::Slash | Prefix::Dollar => commands.collect(),
-            Prefix::At => {
-                let mentions = self.sources.mentions.as_ref().map(|mentions| mentions(cx));
-                let mentions = matching(mentions.unwrap_or_default(), word, rank_of_somebody);
-                let mentions = mentions.into_iter().map(Offer::Somebody);
-                let files = matching_files(&self.files, word).into_iter();
-                mentions
-                    .chain(commands)
-                    .chain(files.map(Offer::File))
-                    .collect()
-            }
+        let mentions = || {
+            let mentions = self.sources.mentions.as_ref();
+            mentions.map(|mentions| mentions(cx)).unwrap_or_default()
         };
+        let offers = offers(
+            &begun,
+            &self.commands,
+            mentions,
+            &self.files,
+            *cx.language(),
+        );
         (!offers.is_empty()).then_some((begun, offers))
     }
 
@@ -706,7 +689,7 @@ impl RenderOnce for WordsText {
                 let accept = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                     field.update(cx, |field, cx| field.accept(Some(nth), window, cx));
                 };
-                offer.line(nth, nth == selected, cx).on_click(accept)
+                line(offer, nth, nth == selected, cx).on_click(accept)
             });
 
             let field_for_outside = field.clone();

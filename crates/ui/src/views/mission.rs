@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 use mia_domain::{Formation, ItemId, ItemState, MissionId, SessionId, Who, Workbench};
+use mia_language::rounded;
 
 pub(crate) use self::items::draw_items;
 
@@ -21,8 +22,7 @@ use self::{board::BoardView, members::opens, usage::By};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Closeup, Icon, KeyboardRing as _, Measures as _,
     STRONG, Sign, TextSize as _, choice,
-    conversation::rounded,
-    mission::{Everybody, MissionStands, Progress},
+    mission::{Everybody, MissionStands, Progress, progress_bar},
     portrait, pt, radius, sign, spoken,
     team::People,
     window::{
@@ -156,7 +156,7 @@ impl MissionView {
                     .flex_1()
                     .min_w(pt(220.))
                     .child(spoken(l.parts_done(progress.all, progress.done)).flex_none())
-                    .child(progress.bar(cx)),
+                    .child(progress_bar(progress, cx)),
             )
         } else if mission.is_at_work() {
             Some(
@@ -367,7 +367,7 @@ impl MissionView {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let (l, p) = (cx.language(), cx.palette());
-        let stands = MissionStands::of(scene.mission, scene.workbench, l);
+        let stands = MissionStands::of(scene.mission, scene.workbench, *l);
         let present: Vec<_> = scene
             .everybody
             .lead
@@ -487,7 +487,7 @@ impl MissionView {
 /// What an agent is doing right now, if it says so.
 fn doing_now(closeup: &Entity<Closeup>, cx: &App) -> Option<SharedString> {
     let activity = closeup.read(cx).live().activity()?;
-    Some(cx.language().activity(&activity))
+    Some(cx.language().activity(&activity).into())
 }
 
 /// How much of something is used, as thin as a line.

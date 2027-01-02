@@ -1,18 +1,14 @@
-//! Names written with `@` in a post or message: whom they mean, how they stand out in blue, and
-//! which session opens when one is pressed.
+//! Names written with `@` in a post or message: whom they mean, and who can be named. Also where
+//! the addresses in a text are.
 
 use std::{cmp::Reverse, ops::Range};
 
 use mia_domain::{
-    Board, BotId, Duty, Leads, Mission, MissionSettings, Named, Party, ProjectId, SessionId, Space,
-    Workbench,
+    Board, BotId, BotTemplate, Duty, Leads, Mission, MissionSettings, Named, Party, ProjectId,
+    SessionId, Space, TemplateSettings, Workbench,
 };
 
-use crate::{
-    Language,
-    bot::{effective_enabled_templates, template_settings_in},
-    completion::MentionCandidate,
-};
+use crate::{Language, completion::MentionCandidate};
 
 /// One `@` mention found in text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,7 +99,7 @@ pub fn board_mentions(
             }
             None => None,
         };
-        for name in [l.duty(&duty, own).to_string(), duty.name(own).to_string()] {
+        for name in [l.duty(&duty, own), duty.name(own).to_string()] {
             candidates.push(Candidate {
                 name,
                 session,
@@ -237,7 +233,7 @@ pub fn board_mention_candidates(
             push_unique(MentionCandidate {
                 handle: title.clone(),
                 label: title,
-                detail: Some(l.duty(&member.duty, own).to_string()),
+                detail: Some(l.duty(&member.duty, own)),
                 portrait: Some(member.portrait),
             });
         }
@@ -254,7 +250,7 @@ pub fn board_mention_candidates(
                 });
             }
             for duty in [Duty::Lead].into_iter().chain(mission.duties()) {
-                let label = l.duty(&duty, own).to_string();
+                let label = l.duty(&duty, own);
                 push_unique(MentionCandidate {
                     handle: label.clone(),
                     label,
@@ -329,18 +325,15 @@ pub fn project_room_mention_candidates(
     }
 
     let own_duties = workbench
-        .settings
-        .get(MissionSettings::NAME)
-        .and_then(|kept| serde_json::from_value::<MissionSettings>(kept.clone()).ok())
-        .map(|s| s.duties)
-        .unwrap_or_default();
-    let templates = effective_enabled_templates(&template_settings_in(workbench), l);
+        .part::<MissionSettings>(MissionSettings::NAME)
+        .duties;
+    let templates = enabled_templates(workbench, l);
     for template in templates {
         let duty = l.duty(&template.duty, &own_duties);
         push_unique(MentionCandidate {
             handle: template.position.clone(),
             label: template.position,
-            detail: Some(duty.to_string()),
+            detail: Some(duty),
             portrait: None,
         });
     }
@@ -375,7 +368,7 @@ pub fn project_room_mentions(
         }
     }
 
-    let templates = effective_enabled_templates(&template_settings_in(workbench), l);
+    let templates = enabled_templates(workbench, l);
     for template in templates {
         let matching_session = project_sessions.iter().copied().rfind(|s| {
             s.template.as_deref() == Some(template.id.as_str())
@@ -579,6 +572,11 @@ pub fn composer_targets(
     targets
 }
 
+fn enabled_templates(workbench: &Workbench, l: Language) -> Vec<BotTemplate> {
+    let settings: TemplateSettings = workbench.part(TemplateSettings::NAME);
+    l.effective_enabled_templates(&settings)
+}
+
 fn sort_candidates(candidates: &mut Vec<Candidate>) {
     candidates.retain(|it| !it.name.trim().is_empty());
     candidates.sort_by_key(|it| {
@@ -652,7 +650,7 @@ fn starts_with_ignore_case(haystack: &str, needle: &str) -> Option<usize> {
 
 /// Ranges of fenced code blocks, inline code spans and Markdown links inside which `@` is left
 /// untouched.
-pub(crate) fn protected_ranges(text: &str) -> Vec<Range<usize>> {
+pub fn protected_ranges(text: &str) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     let bytes = text.as_bytes();
     let mut i = 0;
@@ -760,8 +758,30 @@ pub(crate) fn protected_ranges(text: &str) -> Vec<Range<usize>> {
             }
         }
     }
-    ranges.extend(super::links::links(text));
+    ranges.extend(links(text));
     ranges
+}
+
+/// Where the addresses in a text are.
+pub fn links(text: &str) -> Vec<Range<usize>> {
+    let mut links = Vec::new();
+    let mut from = 0;
+    while let Some(at) = ["https://", "http://"]
+        .iter()
+        .filter_map(|it| text[from..].find(it))
+        .min()
+    {
+        let begin = from + at;
+        let rest = &text[begin..];
+        let end =
+            rest.find(|it: char| it.is_whitespace() || "<>\"，。；：！？）】」”".contains(it));
+        let link = &rest[..end.unwrap_or(rest.len())];
+        // What ends a sentence is no part of it.
+        let link = link.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '\'']);
+        from = begin + link.len();
+        links.push(begin..from);
+    }
+    links
 }
 
 #[cfg(test)]
@@ -777,7 +797,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        board_mentions, composer_targets, general_mention_candidates, general_mentions,
+        board_mentions, composer_targets, general_mention_candidates, general_mentions, links,
         project_room_mention_candidates, project_room_mentions,
     };
     use crate::Language;
@@ -1137,5 +1157,24 @@ mod tests {
         let found = project_room_mentions(text, shop, &workbench, Language::EN);
         let slices: Vec<_> = found.iter().map(|m| &text[m.range.clone()]).collect();
         assert_eq!(slices, vec!["@Backend engineer"]);
+    }
+
+    #[test]
+    fn an_address_ends_where_the_sentence_goes_on() {
+        for (text, expected) in [
+            ("no address here: https", &[][..]),
+            (
+                "See https://example.com/a?b=c#d.",
+                &["https://example.com/a?b=c#d"],
+            ),
+            ("(http://localhost:3000), then", &["http://localhost:3000"]),
+            (
+                "看 https://example.com/路径，还有https://example.org",
+                &["https://example.com/路径", "https://example.org"],
+            ),
+        ] {
+            let found: Vec<_> = links(text).into_iter().map(|link| &text[link]).collect();
+            assert_eq!(found, expected, "{text}");
+        }
     }
 }

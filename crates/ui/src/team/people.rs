@@ -7,10 +7,7 @@ use mia_domain::{
     Selection, Staff, TemplateSettings, Who, Workbench,
 };
 
-use crate::{
-    bot::{as_it_runs, template_settings_in},
-    window::desk::Desk,
-};
+use crate::{bot::as_it_runs, window::desk::Desk};
 
 /// Everybody who could do a duty, as far as the window has found out.
 pub struct People {
@@ -35,7 +32,7 @@ impl People {
         let bots = bots.iter().map(|bot| as_it_runs(desk, bot, cx)).collect();
         let desk = desk.read(cx);
         let (workbench, settings) = (desk.workbench().clone(), desk.agent_settings());
-        let templates = template_settings_in(&workbench);
+        let templates: TemplateSettings = workbench.part(TemplateSettings::NAME);
         let named: HashSet<AgentId> = named
             .into_iter()
             .filter_map(|who| match who {

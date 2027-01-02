@@ -4,7 +4,7 @@ use std::{
 };
 
 use jiff::{Timestamp, civil::Date};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -317,6 +317,20 @@ impl Workbench {
 
     pub fn project(&self, id: ProjectId) -> Option<&Project> {
         self.projects.iter().find(|project| project.id == id)
+    }
+
+    /// A part of the settings, or its usual values if the user has not set it or it cannot be read.
+    pub fn part<T: DeserializeOwned + Default>(&self, name: &str) -> T {
+        let kept = self.settings.get(name);
+        kept.and_then(|kept| T::deserialize(kept).ok())
+            .unwrap_or_default()
+    }
+
+    /// Whether a worker is somebody in its own right, and not just a worker of its bot.
+    pub fn has_own_name(&self, session: &Session) -> bool {
+        session.portrait.is_some()
+            || session.position.is_some()
+            || self.mission_of(session.id).is_some()
     }
 
     /// What the project of a session, of a space or of what is in one is called.

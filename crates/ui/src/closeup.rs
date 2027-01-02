@@ -7,7 +7,8 @@ use std::{
 };
 
 use gpui_kit::{App, Context, EventEmitter, Task};
-use mia_domain::{Entry, Event, Inquiry, InquiryId, Live, Passage, Refused};
+pub use mia_domain::rows::Place;
+use mia_domain::{Entry, Event, Inquiry, InquiryId, Live, Passage, Refused, SessionLook};
 use mia_terminal::Terminal;
 
 /// What is new in a session. The first news say how things are.
@@ -30,10 +31,6 @@ pub struct Excerpt {
 
 /// Loads part of a transcript. It can fail, and can then be tried again.
 pub type Earlier = Box<dyn Fn(&mut App) -> Task<Result<Excerpt, Refused>>>;
-
-/// Where an entry stands in its transcript, counted from the first one that was known here.
-/// Earlier ones that are loaded later have places below zero, so the others keep theirs.
-pub type Place = isize;
 
 /// One session as it is now, and as much of its transcript as was needed so far.
 #[derive(Default)]
@@ -182,7 +179,7 @@ impl Closeup {
     }
 
     pub fn event(&self, place: Place) -> Option<&Event> {
-        self.events.get(usize::try_from(place - self.first).ok()?)
+        self.look().event(place)
     }
 
     pub fn live(&self) -> &Live {
@@ -190,8 +187,8 @@ impl Closeup {
     }
 
     /// Borrowed view of the known transcript and live state for pure projections.
-    pub fn look(&self) -> crate::room::SessionLook<'_> {
-        crate::room::SessionLook::with_first(self.first, &self.events, &self.live)
+    pub fn look(&self) -> SessionLook<'_> {
+        SessionLook::with_first(self.first, &self.events, &self.live)
     }
 
     /// How long it takes until the agent asks its model again, if it says so.

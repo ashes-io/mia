@@ -4,7 +4,7 @@ use gpui_kit::{component::live_region::LiveRegion, prelude::*, *};
 use mia_domain::{Entry, Event, Notice, Outcome, Passage};
 
 use super::Conversation;
-use crate::{ActiveLanguage as _, Language, asking::question};
+use crate::{ActiveLanguage as _, Language};
 
 impl Conversation {
     /// Tells what so many new entries hold.
@@ -20,7 +20,7 @@ impl Conversation {
         let who = self.state(cx).map(|it| self.desk.read(cx).who(it, cx));
         let inquiry = self.closeup.read(cx).live().inquiries.first();
         if let (Some(who), Some(inquiry)) = (who, inquiry) {
-            self.aloud = question(inquiry, &who, cx.language());
+            self.aloud = cx.language().question(inquiry, &who).into();
         }
     }
 

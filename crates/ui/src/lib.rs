@@ -44,7 +44,7 @@ pub use assets::{Assets, MONO, SANS};
 pub use browser::{
     Browser, BrowserProgram, BrowserView, Note, PageCanvas, TellFetched, Web, browser_setup,
 };
-pub use called::Called;
+pub use called::{Called, Drawn};
 pub use closeup::{Closeup, Earlier, Excerpt, News};
 pub use colors::{Filled, Palette, Tone};
 pub use controls::*;
@@ -63,7 +63,7 @@ pub use theme::{
     choose_appearance, choose_zoom,
 };
 pub use window::{Away, MainWindow, Page, Warning};
-pub use work::{Work, work_icon};
+pub use work::work_icon;
 
 /// Prepares the component library and mia's look, both following the system until the user
 /// chooses otherwise. Call it once, before opening a window.

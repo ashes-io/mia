@@ -157,7 +157,7 @@ impl Mark<'_> {
         let duty = l.duty(self.duty, own);
         match self.round {
             Some(nth) => format!("{duty} {}", l.round(nth)),
-            None => duty.into(),
+            None => duty,
         }
     }
 }
@@ -205,7 +205,7 @@ fn judgement(
     let own = &scene.mission.terms.duties;
     let name = match one {
         Some(one) => l.session(one.session, scene.workbench),
-        None => l.duty(&judge.duty, own).to_string(),
+        None => l.duty(&judge.duty, own),
     };
     let when = l.elapsed(scene.people.now.duration_since(said.at));
     let about = joined([l.round(nth), l.judged(sign_of(said)).into(), when]);

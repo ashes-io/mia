@@ -14,12 +14,13 @@ use mia_domain::{
 
 use super::{beside_each_other, head, page};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Banner, Called, Closeup, HEADING, KeyboardRing as _,
-    Language, Sign, Stands, Surfaces as _, TextSize as _, Tones, banner_pill, button, choice,
+    ActiveLanguage as _, ActivePalette as _, Banner, Called, Closeup, Drawn as _, HEADING,
+    KeyboardRing as _, Language, Sign, Stands, Surfaces as _, TextSize as _, Tones, banner_pill,
+    button, choice,
     conversation::{Flow, prose},
     declared::steps_line,
     empty_state, main_button,
-    mission::{Everybody, MissionStands, Progress},
+    mission::{Everybody, MissionStands, Progress, progress_bar},
     portrait, pt, sign, spoken,
     window::{
         PageHeader,
@@ -144,7 +145,7 @@ impl Overview {
             Active::NeedsYou { need, .. } => (need.since(), Presence::NeedsYou, None),
             Active::AtWork(_) => {
                 let doing = closeup.read(cx).live().activity();
-                let doing = doing.map(|it| l.activity(&it).to_string());
+                let doing = doing.map(|it| l.activity(&it));
                 let doing = doing.unwrap_or_else(|| l.progress(session, now));
                 (
                     session.since,
@@ -212,7 +213,7 @@ impl Overview {
     fn mission<'a>(&self, mission: &Mission, workbench: &'a Workbench, cx: &App) -> Card<'a> {
         let (l, p) = (cx.language(), cx.palette());
         let id = mission.id;
-        let stands = MissionStands::of(mission, workbench, l);
+        let stands = MissionStands::of(mission, workbench, *l);
         let progress = Progress::of(mission, workbench);
         let everybody = Everybody::of(mission, workbench);
         let halt = entries::mission(&self.desk, id, Shown::InPlace, cx).map(|card| {
@@ -226,7 +227,7 @@ impl Overview {
                 .second()
                 .text_color(p.soft)
                 .child(spoken(l.parts_done(progress.all, progress.done)).flex_none())
-                .child(progress.bar(cx))
+                .child(progress_bar(progress, cx))
                 .into_any_element()
         });
         let now = self.desk.read(cx).now();
@@ -468,21 +469,19 @@ impl Language {
         let of_item = item.filter(|_| waits || matches!(session.role, Role::Home(_)));
         let title = match of_item {
             Some(item) => item.title.clone().into(),
-            None => Called::session(session, workbench, self),
+            None => Called::session(session, workbench, *self),
         };
         let has_task_title = bot.is_some_and(|bot| self.home_task_title(session, bot).is_some());
         let who = match session.role {
             Role::Direct => Some(self.your_session().into()),
             Role::Worker { .. } => match workbench.mission_of(session.id) {
-                Some(mission) => Some(self.mission(mission, workbench).into()),
+                Some(mission) => Some(self.mission(mission, workbench)),
                 None => name.map(|name| self.worker_of(&name)),
             },
             Role::Home(_) if of_item.is_none() && !has_task_title => None,
-            Role::Home(_) | Role::Run { .. } => bot.map(|bot| {
-                Called::home_bot(bot, session.template.as_deref(), self)
-                    .spoken()
-                    .into()
-            }),
+            Role::Home(_) | Role::Run { .. } => {
+                bot.map(|bot| Called::home_bot(bot, session.template.as_deref(), *self).spoken())
+            }
         };
         let job = bot.map(|bot| self.job_of(bot).to_owned());
         let project = workbench.project_name(session.project);

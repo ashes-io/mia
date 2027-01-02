@@ -5,10 +5,8 @@ mod aloud;
 mod bar;
 mod find;
 mod links;
-mod names;
 mod notes;
 mod prose;
-mod rows;
 mod said;
 mod steps;
 mod texts;
@@ -31,28 +29,24 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Entry, MissionId, Passage, Session, SessionId, SessionState};
+use mia_domain::{
+    Entry, MissionId, Passage, Session, SessionId, SessionState,
+    rows::{Earlier, Row, Rows, Step},
+};
 
-pub(crate) use self::names::protected_ranges;
 pub use self::{
     bar::Bar,
     links::with_links_and_mentions,
-    names::{
-        board_mention_candidates, board_mentions, composer_targets, general_mention_candidates,
-        general_mentions, project_room_mention_candidates, project_room_mentions,
-    },
-    notes::rounded,
     prose::{Flow, prose, written},
     said::{SPEAKS, bubble, pictured, speaker},
     texts::{Prose, ProseBook},
 };
-
-use self::{
-    bar::SAID,
-    find::Finding,
-    rows::{Earlier, Row, Rows, Step},
-    texts::TextOf,
+pub use mia_language::mentions::{
+    board_mention_candidates, board_mentions, composer_targets, general_mention_candidates,
+    general_mentions, project_room_mention_candidates, project_room_mentions,
 };
+
+use self::{bar::SAID, find::Finding, texts::TextOf};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Closeup, Surfaces as _, TextSize as _,
     album::{Album, Thing},

@@ -1,7 +1,7 @@
 use gpui_kit::{base, *};
 use mia_domain::Formation;
 
-use crate::{ActiveLanguage as _, ActivePalette as _, Language, Tile, pt, tiles};
+use crate::{ActiveLanguage as _, ActivePalette as _, Tile, pt, tiles};
 
 /// A small drawing of who talks to whom. Whoever leads is filled.
 pub fn formation_mark(formation: Formation, width: f32, color: Rgba) -> Svg {
@@ -51,36 +51,4 @@ pub fn formation_choice(
         on_choose,
         cx,
     )
-}
-
-impl Language {
-    pub fn formation(self, formation: Formation) -> &'static str {
-        match formation {
-            Formation::Orchestrator => self.formation_orchestrator(),
-            Formation::Swarm => self.formation_swarm(),
-            Formation::Teamwork => self.formation_teamwork(),
-            Formation::Workflow => self.formation_workflow(),
-        }
-    }
-
-    /// How it goes about a goal if `bot` begins the mission.
-    pub fn how_they_work(self, formation: Formation, bot: &str) -> String {
-        match formation {
-            Formation::Orchestrator => self.how_an_orchestrator_works(bot),
-            Formation::Swarm => self.how_a_swarm_works().into(),
-            Formation::Teamwork => self.how_teamwork_goes().into(),
-            Formation::Workflow => self.how_a_workflow_goes().into(),
-        }
-    }
-
-    /// How it goes about a goal if `bot` begins the mission, and what it is good for.
-    pub(super) fn about_formation(self, formation: Formation, bot: &str) -> (String, &'static str) {
-        let what_for = match formation {
-            Formation::Orchestrator => self.what_an_orchestrator_is_for(),
-            Formation::Swarm => self.what_a_swarm_is_for(),
-            Formation::Teamwork => self.what_teamwork_is_for(),
-            Formation::Workflow => self.what_a_workflow_is_for(),
-        };
-        (self.how_they_work(formation, bot), what_for)
-    }
 }

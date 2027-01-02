@@ -2,12 +2,12 @@
 
 use gpui_kit::{base::TextSelection, component::tooltip::Tooltip, prelude::*, *};
 use jiff::Timestamp;
-use mia_domain::Entry;
+use mia_domain::{Entry, rows::Turn};
+use mia_language::work::{Counted, capitalized};
 
 use super::{
     Conversation,
-    rows::Turn,
-    steps::{Counted, capitalized, chevron, line},
+    steps::{chevron, line},
 };
 use crate::{ActiveLanguage as _, closeup::Place, pt};
 

@@ -185,14 +185,6 @@ impl Thing {
     }
 }
 
-/// A path as it stands among other words.
-pub fn in_words(path: &Path) -> String {
-    match path.display().to_string() {
-        path if path.contains(char::is_whitespace) => format!("\"{path}\" "),
-        path => format!("{path} "),
-    }
-}
-
 /// What is said to somebody who takes only text: it names the files of the pictures, which belong to
 /// the session then.
 pub async fn in_text(

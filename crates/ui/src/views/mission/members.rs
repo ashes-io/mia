@@ -34,7 +34,7 @@ impl MissionView {
         let replaced = &everybody.replaced;
         let on_standby_is = joined([&*count(on_standby), l.standby_uses_nothing()]);
         let groups = [
-            (l.duty(&Duty::Lead, &[]), String::new(), &lead),
+            (l.duty(&Duty::Lead, &[]).into(), String::new(), &lead),
             (l.members_at_work().into(), count(at_work), at_work),
             (l.members_on_standby().into(), on_standby_is, on_standby),
             (l.members_replaced().into(), count(replaced), replaced),
@@ -61,14 +61,14 @@ impl MissionView {
         let now = scene.people.now;
         let session = one.session;
         let own = &scene.mission.terms.duties;
-        let name = Called::speaker(session, scene.workbench, l)
-            .name()
+        let name = Called::speaker(session, scene.workbench, *l)
+            .name
             .to_string();
         let (_, runs) = l.runs_on(&session.agent, &scene.people);
         let (_, at) = self.at(one, scene, cx);
         let since = l.elapsed(now.duration_since(session.stirred()));
         let appointment = self.appointment_note(one, scene, cx);
-        let mut spoken = vec![name, l.duty(one.duty, own).into(), runs, at.to_string()];
+        let mut spoken = vec![name, l.duty(one.duty, own), runs, at.to_string()];
         if let Some(note) = appointment {
             spoken.push(note);
         }
@@ -81,8 +81,8 @@ impl MissionView {
         let now = scene.people.now;
         let session = one.session;
         let own = &scene.mission.terms.duties;
-        let name = Called::speaker(session, scene.workbench, l)
-            .name()
+        let name = Called::speaker(session, scene.workbench, *l)
+            .name
             .to_string();
         let (tile, runs) = l.runs_on(&session.agent, &scene.people);
         let (stands, at) = self.at(one, scene, cx);
@@ -90,7 +90,7 @@ impl MissionView {
         let appointment = self.appointment_note(one, scene, cx);
         let mut spoken = vec![
             name.clone(),
-            l.duty(one.duty, own).into(),
+            l.duty(one.duty, own),
             runs.clone(),
             at.to_string(),
         ];

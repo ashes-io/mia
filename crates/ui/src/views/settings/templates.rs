@@ -33,9 +33,7 @@ use crate::{
     LiveText, STRONG, Surfaces as _, TextSize as _, agent_tile,
     bot::{change_templates, effective_templates, models_or_note, one_line, template_settings},
     button, chip, form, hint, icon_button, long_choice, main_button, model_control, pictured_chip,
-    pt, radius,
-    setup::words_of,
-    small_button, spoken, switch,
+    pt, radius, small_button, spoken, switch,
     team::duty_tag,
     text_field,
     window::{
@@ -1061,12 +1059,12 @@ impl Render for TemplateForm {
             .collect();
         let names: Vec<SharedString> = duties
             .iter()
-            .map(|duty| l.duty(duty, &own_duties))
+            .map(|duty| l.duty(duty, &own_duties).into())
             .collect();
         let chosen = duties.iter().position(|it| *it == self.template.duty);
         let shown = chosen
             .map(|nth| names[nth].clone())
-            .unwrap_or_else(|| l.duty(&self.template.duty, &own_duties));
+            .unwrap_or_else(|| l.duty(&self.template.duty, &own_duties).into());
         let this = cx.weak_entity();
         let duty_control = long_choice(
             "template-duty",
@@ -1142,7 +1140,7 @@ fn agent_choice_picker(
                 .update(cx, |agents, cx| agents.models(&choice.agent, cx).cloned())
                 .and_then(Result::ok)
                 .unwrap_or_default();
-            let chosen = words_of(&choice.selection, None, &models);
+            let chosen = choice.selection.names(None, &models);
             let is_blocked = desk.read(cx).agent_settings().is_blocked(&choice.agent);
             let blocked = is_blocked.then(|| l.is_blocked().to_owned());
             let text = joined(std::iter::once(&name).chain(&chosen).chain(&blocked));

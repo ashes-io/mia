@@ -9,7 +9,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{ModelSpec, OptionSpec, Selection};
+use mia_domain::{ModelSpec, Selection, options_of};
 
 use super::{effort, option_control, select};
 use crate::{ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, pt};
@@ -137,7 +137,7 @@ fn control(
     let name = l.model();
     let model = select(&picker.read(cx).state, name, cx).placeholder(l.choose_a_model());
     let is_missing = unchosen == Unchosen::Missing && selection.model.is_none();
-    let taken = options(models, selection.model.as_deref());
+    let taken = options_of(models, selection.model.as_deref());
     let options: Vec<_> = (taken.into_iter().filter(|_| !is_missing))
         .map(|spec| {
             let on_change = {
@@ -221,18 +221,6 @@ pub fn under(name: impl Into<SharedString>, control: impl IntoElement, cx: &App)
         .gap(pt(4.))
         .child(above.child(name.into()))
         .child(control)
-}
-
-/// The options of a model, or without one those that all models take whose options are known.
-fn options<'a>(models: &'a [ModelSpec], chosen: Option<&str>) -> Vec<&'a OptionSpec> {
-    let mut known = models
-        .iter()
-        .filter(|model| chosen.is_none_or(|chosen| model.id == chosen))
-        .filter_map(|model| model.options.as_deref());
-    let first = known.next().unwrap_or_default();
-    let others: Vec<_> = known.collect();
-    let is_shared = |spec: &&OptionSpec| others.iter().all(|specs| specs.contains(spec));
-    first.iter().filter(is_shared).collect()
 }
 
 /// A model in the list. Without an id it stands for whatever the agent takes by itself.
@@ -338,15 +326,7 @@ impl Picker {
         if model == self.selection.model {
             return;
         }
-        let taken = options(&self.models, model.as_deref());
-        let mut selection = Selection {
-            model,
-            options: self.selection.options.clone(),
-        };
-        (selection.options).retain(|id, value| {
-            let spec = taken.iter().find(|spec| spec.id == *id);
-            spec.is_some_and(|spec| spec.check(value).is_ok())
-        });
+        let selection = self.selection.with_model(model, &self.models);
         let on_change = self.on_change.clone();
         window.defer(cx, move |window, cx| on_change(selection, window, cx));
     }

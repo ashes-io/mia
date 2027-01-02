@@ -127,7 +127,7 @@ impl LineUp<'_> {
         cx: &App,
     ) -> impl IntoElement + use<E> {
         let (l, p) = (cx.language(), cx.palette());
-        let name = l.duty(duty, self.own);
+        let name = SharedString::from(l.duty(duty, self.own));
         let why = why.map(|(what, words)| {
             div()
                 .h_flex()

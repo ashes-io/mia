@@ -5,12 +5,12 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Bot, Installation, Mode, ModelSpec, Obstacle, Profile, Setup};
+use mia_domain::{AgentId, AgentSettings, Bot, Mode, ModelSpec, Obstacle, Profile, Setup};
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Language, Row, TextSize as _, Tile,
-    agent_tile,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Row, TextSize as _, Tile, agent_tile,
     agents::Agents,
+    bot::template_settings,
     button, choice, model_control, pictured_chip, problem_note, pt, spoken, tiles,
     views::settings::unblock,
     window::desk::{Desk, Spot},
@@ -19,20 +19,42 @@ use crate::{
 /// How somebody new is run: with the user's default agent, or else that of the newest bot or the
 /// first one there is, as far as the user has it. `None` if the user has blocked them all.
 pub fn usual_setup(desk: &Entity<Desk>, cx: &mut App) -> Option<Setup> {
-    let agents = desk.read(cx).agents().clone();
-    let settings = desk.read(cx).agent_settings();
-    let newest = desk.read(cx).workbench().bots.last();
-    let newest = newest.map(|bot| bot.agent.agent.clone());
-    let newest = newest.filter(|it| !settings.is_blocked(it));
-    let agent = settings.usual_agent().cloned().or_else(|| {
-        agents.update(cx, |agents, cx| {
-            let known = agents.offered().map(|it| it.id.clone());
-            let all: Vec<_> = newest.into_iter().chain(known).collect();
-            let there = all.iter().find(|it| !agents.is_missing(it, cx));
-            there.or(all.first()).cloned()
-        })
-    })?;
-    Some(Setup::of(agent, &settings))
+    for_somebody_new(desk, cx, |settings, newest, offered, is_missing| {
+        Setup::usual(settings, newest, offered, is_missing)
+    })
+}
+
+/// How whoever takes on a task that names nobody is run. `None` if the user has blocked every
+/// agent.
+pub fn setup_of_lead(desk: &Entity<Desk>, cx: &mut App) -> Option<Setup> {
+    let templates = template_settings(desk, cx);
+    for_somebody_new(desk, cx, |settings, newest, offered, is_missing| {
+        Setup::of_lead(&templates, settings, newest, offered, is_missing)
+    })
+}
+
+/// Chooses among the agents on offer, knowing the newest bot. Whether an agent is missing is found
+/// out once that matters.
+fn for_somebody_new(
+    desk: &Entity<Desk>,
+    cx: &mut App,
+    choose: impl FnOnce(
+        &AgentSettings,
+        Option<&Bot>,
+        &[AgentId],
+        &mut dyn FnMut(&AgentId) -> bool,
+    ) -> Option<Setup>,
+) -> Option<Setup> {
+    let (agents, settings, newest) = {
+        let desk = desk.read(cx);
+        let newest = desk.workbench().bots.last().cloned();
+        (desk.agents().clone(), desk.agent_settings(), newest)
+    };
+    agents.update(cx, |agents, cx| {
+        let offered: Vec<_> = agents.offered().map(|it| it.id.clone()).collect();
+        let mut is_missing = |agent: &AgentId| agents.is_missing(agent, cx);
+        choose(&settings, newest.as_ref(), &offered, &mut is_missing)
+    })
 }
 
 /// A bot as it begins something new, which it does with the usual agent while the user has blocked
@@ -111,7 +133,7 @@ pub fn agent_menu(
     });
     let rows: Vec<_> = agents.update(cx, |agents, cx| {
         let row = |profile: &Profile| {
-            let found = found(agents.installation(&profile.id, cx), l);
+            let found = l.installation(agents.installation(&profile.id, cx));
             let is_chosen = profile.id == setup.agent.agent;
             let (setup, settings) = (setup.clone(), settings.clone());
             let (profile, on_change) = (profile.clone(), on_change.clone());
@@ -140,18 +162,6 @@ pub fn agent_menu(
                 .border_color(line)
                 .child(model)
         }))
-}
-
-/// Whether the user has an agent, in a word or by its version.
-fn found(installation: Option<&Result<Installation, Obstacle>>, l: Language) -> SharedString {
-    match installation {
-        None => l.looking_for_it().into(),
-        Some(Ok(installation)) => match installation.version {
-            Some(version) => version.to_string().into(),
-            None => l.agent_is_installed().into(),
-        },
-        Some(Err(obstacle)) => l.short_obstacle(obstacle).into(),
-    }
 }
 
 /// As many tiles side by side as there is room for.
@@ -258,7 +268,7 @@ fn agent_control(
         let tile = |profile: &Profile| Tile {
             picture: None,
             title: profile.name.clone().into(),
-            detail: found(agents.installation(&profile.id, cx), l),
+            detail: l.installation(agents.installation(&profile.id, cx)).into(),
         };
         profiles.iter().map(tile).collect()
     });
@@ -290,7 +300,7 @@ pub fn look_again(name: &'static str, agents: &Entity<Agents>) -> impl IntoEleme
 pub fn obstacle_note(profile: &Profile, obstacle: &Obstacle, desk: &Entity<Desk>, cx: &App) -> Div {
     let l = cx.language();
     if *obstacle == Obstacle::Blocked {
-        let words = spoken(l.what_blocked_means(&profile.name));
+        let words = spoken(l.why_not_used(profile, obstacle));
         let (desk, agent) = (desk.clone(), profile.id.clone());
         let again =
             button("unblock", l.unblock()).on_click(move |_, _, cx| unblock(&desk, &agent, cx));
@@ -302,11 +312,7 @@ pub fn obstacle_note(profile: &Profile, obstacle: &Obstacle, desk: &Entity<Desk>
             .child(again);
     }
     let agents = desk.read(cx).agents();
-    let words = match obstacle {
-        Obstacle::NotInstalled(_) if profile.guide.is_some() => l.install_it(&profile.name),
-        Obstacle::NotInstalled(program) => l.no_such_program(program),
-        obstacle => l.obstacle(obstacle),
-    };
+    let words = l.why_not_used(profile, obstacle);
     let guide = profile.guide.clone().map(|guide| {
         button("guide", l.how_to_install_it()).on_click(move |_, _, cx| cx.open_url(&guide))
     });
@@ -451,16 +457,5 @@ pub fn models_or_note(
             .list()
             .text_color(cx.palette().faint)
             .into_any_element()),
-    }
-}
-
-impl Language {
-    pub fn short_obstacle(self, obstacle: &Obstacle) -> &'static str {
-        match obstacle {
-            Obstacle::Blocked => self.is_blocked(),
-            Obstacle::NotInstalled(_) => self.not_installed(),
-            Obstacle::TooOld { .. } => self.agent_is_too_old(),
-            _ => self.agent_does_not_run(),
-        }
     }
 }

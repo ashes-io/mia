@@ -21,8 +21,8 @@ use super::{
     members::opens,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language, STRONG,
-    Sign, Surfaces as _, TextSize as _, Tones,
+    ActiveLanguage as _, ActivePalette as _, Called, Drawn as _, Icon, KeyboardRing as _, Language,
+    STRONG, Sign, Surfaces as _, TextSize as _, Tones,
     album::{Album, Thing, shown_pictures},
     choice, circle,
     conversation::{
@@ -115,7 +115,7 @@ impl BoardView {
                 let Some(mission) = workbench.mission(mission) else {
                     return Vec::new();
                 };
-                board_mention_candidates(mission, workbench, cx.language())
+                board_mention_candidates(mission, workbench, *cx.language())
             });
         });
         cx.observe(&words, |_, _, cx| cx.notify()).detach();
@@ -246,7 +246,7 @@ impl BoardView {
         let names = {
             let workbench = self.desk.read(cx).workbench();
             match workbench.board(self.mission) {
-                Some(board) => composer_targets(&words.text, &board, workbench, l),
+                Some(board) => composer_targets(&words.text, &board, workbench, *l),
                 None => vec![Named::Everybody],
             }
         };
@@ -293,7 +293,7 @@ impl BoardView {
         workbench: &Workbench,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mentions = board_mentions(raw, mission, workbench, cx.language());
+        let mentions = board_mentions(raw, mission, workbench, *cx.language());
         let desk = self.desk.clone();
         let mission_ref = mission.clone();
         self.texts.draw(
@@ -393,7 +393,7 @@ impl BoardView {
             .portrait_of(Party::Bot(mission.space))
             .map(|whose| Tones::of(whose.tones(), p));
         let text = (!post.words.text.is_empty()).then(|| {
-            let mentions = board_mentions(&post.words.text, mission, workbench, l);
+            let mentions = board_mentions(&post.words.text, mission, workbench, *l);
             let words = SelectableText::new(("board-user", post.id.0), post.words.text.clone());
             let desk = self.desk.clone();
             let mission_ref = mission.clone();
@@ -787,7 +787,7 @@ impl BoardView {
         let head = div()
             .w_full()
             .child(
-                Called::party(from, workbench, l)
+                Called::party(from, workbench, *l)
                     .drawn(p.soft)
                     .font_weight(STRONG),
             )
@@ -837,7 +837,7 @@ impl BoardView {
         }
         let typed = self.words.read(cx).said(cx).text;
         let targets = match workbench.board(self.mission) {
-            Some(board) => composer_targets(&typed, &board, workbench, l),
+            Some(board) => composer_targets(&typed, &board, workbench, *l),
             None => vec![Named::Everybody],
         };
         let to_label = if targets == [Named::Everybody] {
@@ -847,7 +847,7 @@ impl BoardView {
                 .iter()
                 .map(|target| match target {
                     Named::Everybody => l.to_everybody().to_string(),
-                    Named::Duty(duty) => l.duty(duty, &mission.terms.duties).to_string(),
+                    Named::Duty(duty) => l.duty(duty, &mission.terms.duties),
                     Named::One(party) => l.party(*party, workbench),
                 })
                 .collect();

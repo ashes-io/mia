@@ -4,9 +4,8 @@
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use mia_domain::{BotId, Matter, Need, NoticeSettings, Role, Session, Workbench};
-use mia_language::{Language, joined};
-use serde::Deserialize as _;
+use mia_domain::{Matter, Need, NoticeSettings, Workbench};
+use mia_language::Language;
 
 /// What begins to need the user within this time is told at once.
 const TOGETHER: Duration = Duration::from_secs(2);
@@ -85,7 +84,7 @@ impl Notices {
         } else {
             self.glance = None;
         }
-        let settings = settings(workbench);
+        let settings: NoticeSettings = workbench.part(NoticeSettings::NAME);
         let is_unseen = |need: &&Need| settings.call_for(need) && !self.seen.contains(&place(need));
         let unseen: Vec<_> = needs.iter().filter(is_unseen).collect();
         self.is_calling = !unseen.is_empty();
@@ -120,24 +119,19 @@ impl Notices {
     }
 }
 
-fn settings(workbench: &Workbench) -> NoticeSettings {
-    let settings = workbench.settings.get(NoticeSettings::NAME);
-    let settings = settings.and_then(|it| NoticeSettings::deserialize(it).ok());
-    settings.unwrap_or_default()
-}
-
 fn place(need: &Need) -> (Matter, Timestamp) {
     (need.matter(), need.since())
 }
 
 fn notice(needs: &[&Need], l: Language, workbench: &Workbench) -> Notice {
+    let now = Timestamp::now();
     if let [need] = needs {
-        let (title, body) = about_one(need, l, workbench);
+        let (title, body) = l.need(need, workbench, now);
         let about = Some(need.matter());
         return Notice { title, body, about };
     }
     let named = needs.iter().take(NAMED);
-    let mut lines: Vec<_> = named.map(|need| about_one(need, l, workbench).1).collect();
+    let mut lines: Vec<_> = named.map(|need| l.need(need, workbench, now).1).collect();
     if let Some(more) = needs.len().checked_sub(NAMED + 1) {
         lines.push(l.and_more(more + 1));
     }
@@ -145,54 +139,6 @@ fn notice(needs: &[&Need], l: Language, workbench: &Workbench) -> Notice {
         title: l.needs_you(needs.len()),
         body: lines.join("\n"),
         about: None,
-    }
-}
-
-/// What it needs the user for, and what it belongs to.
-fn about_one(need: &Need, l: Language, workbench: &Workbench) -> (String, String) {
-    let bot = |bot: BotId| workbench.bot(bot).map(|it| l.bot(it) + &l.behind_name(it));
-    let whose = |session: &Session| {
-        // A Home goes by its bot.
-        let is_home = matches!(session.role, Role::Home(_));
-        let title = (!is_home).then(|| l.session(session, workbench));
-        joined(session.bot().and_then(bot).into_iter().chain(title))
-    };
-    match need {
-        Need::Decision { item, decision } => {
-            let title = format!("#{} {}", item.number, item.title);
-            let about = joined(bot(item.owner.bot).into_iter().chain([title]));
-            (decision.question.clone(), about)
-        }
-        Need::Changes { worker, .. } => (l.what_becomes(worker).into(), whose(worker)),
-        Need::Session(session) => (l.doing(&session.state, Timestamp::now()), whose(session)),
-        Need::Page { session, request } => (l.wish(&request.wish), whose(session)),
-        Need::Automation {
-            automation,
-            setback,
-        } => {
-            let name = automation.plan.name.clone();
-            let about = joined(bot(automation.space.bot).into_iter().chain([name]));
-            (l.failure(&setback.failure), about)
-        }
-        Need::Chain { chain, .. } => (l.at_limit().into(), l.bots_in(chain.id, workbench)),
-        Need::Mission { mission, .. } => (
-            l.mission_needs_you(mission, workbench),
-            bot(mission.space.bot).unwrap_or_default(),
-        ),
-        Need::Proposal(proposal) => (
-            l.proposal(proposal, workbench),
-            bot(proposal.space.bot).unwrap_or_default(),
-        ),
-        Need::Unconfirmed { to, messages } => {
-            let to = l.party(*to, workbench);
-            let about = l.bots_in(messages[0].chain, workbench);
-            (l.did_it_arrive(messages.len(), &to), about)
-        }
-        Need::CutOff(workers) => {
-            let titles = workers.iter().map(|it| l.session(it, workbench));
-            let what = l.cut_off(workers.len(), &workers[0].title);
-            (what, joined(titles.take(NAMED)))
-        }
     }
 }
 

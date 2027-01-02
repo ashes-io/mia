@@ -13,12 +13,12 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{ChangeKind, ChangedFile, Content, FileKind, Hurdle, Refused};
+use mia_domain::{ChangeKind, ChangedFile, Content, Hurdle, Refused};
 
 use super::review::{Review, name};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Find, FindBar, Icon, Language, MONO, Measures as _,
-    STRONG, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, Find, FindBar, Icon, MONO, Measures as _, STRONG,
+    TextSize as _,
     controls::{Needle, hit_colors},
     icon_button, line_counts, pt, small_button, spoken,
     window::keys::Shortcut,
@@ -590,7 +590,7 @@ impl Review {
             State::Failed(refused) => note(l.refused(refused).into()),
             // That takes a moment, and the lines of before stay until then.
             State::Reading if self.lines.text.files.is_empty() => div().flex_1().into_any_element(),
-            State::Read if self.lines.text.files.is_empty() => note(l.no_lines(file)),
+            State::Read if self.lines.text.files.is_empty() => note(l.no_lines(file).into()),
             State::Reading | State::Read => {
                 let diff = Diff::new(&self.lines.diff)
                     .header_visible(false)
@@ -766,52 +766,9 @@ impl Review {
     }
 }
 
-impl Language {
-    /// Why there are no lines to see although the file has changed.
-    fn no_lines(self, file: &ChangedFile) -> SharedString {
-        let sizes = |before: u64, after: u64| match file.kind {
-            ChangeKind::Created => size(after),
-            ChangeKind::Deleted => size(before),
-            _ => format!("{} \u{2192} {}", size(before), size(after)),
-        };
-        let words = match (file.content, &file.kind) {
-            (Content::Binary { before, after }, _) => self.is_not_text(&sizes(before, after)),
-            (Content::TooLarge { before, after }, _) => {
-                self.too_large_to_be_shown(&sizes(before, after))
-            }
-            (Content::Repository, _) => self.submodule_is_at_another_commit().into(),
-            (Content::Text { .. }, ChangeKind::Created | ChangeKind::Deleted) => {
-                self.the_file_is_empty().into()
-            }
-            (Content::Text { .. }, _) => match file.file {
-                FileKind::Executable if file.was.is_some() => self.file_can_be_run_now(),
-                _ if file.was == Some(FileKind::Executable) => self.file_can_no_longer_be_run(),
-                _ => self.lines_are_the_same(),
-            }
-            .into(),
-        };
-        SharedString::from(words)
-    }
-}
-
-/// Rounded, as people say it.
-fn size(bytes: u64) -> String {
-    let (mut size, mut unit) = (bytes as f64, "B");
-    for larger in ["KB", "MB", "GB"] {
-        if size < 1000. {
-            break;
-        }
-        (size, unit) = (size / 1000., larger);
-    }
-    match unit {
-        "B" => format!("{bytes} B"),
-        _ => format!("{size:.1} {unit}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{DiffSide, changes, size};
+    use super::{DiffSide, changes};
 
     #[test]
     fn changes_are_led_to_from_their_first_to_their_last_line() {
@@ -833,11 +790,5 @@ mod tests {
             ((Original, 6), (Original, 6), 6),
         ];
         assert_eq!(places, expected);
-    }
-
-    #[test]
-    fn sizes_are_rounded() {
-        let sizes = [0, 999, 1000, 1_234_567].map(size);
-        assert_eq!(sizes, ["0 B", "999 B", "1.0 KB", "1.2 MB"]);
     }
 }

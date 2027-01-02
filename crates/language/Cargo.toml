@@ -33,6 +33,7 @@ fluent-syntax.workspace = true
 [dev-dependencies]
 fluent-syntax.workspace = true
 serde_json.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

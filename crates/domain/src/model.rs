@@ -99,6 +99,30 @@ pub struct Selection {
 }
 
 impl Selection {
+    /// What is chosen, by the names that the agent gives it where they are known. Where the choice
+    /// is left to the agent, the model `in_use` is what it has chosen.
+    pub fn names(&self, in_use: Option<&String>, models: &[ModelSpec]) -> Vec<String> {
+        let id = self.model.as_ref().or(in_use);
+        let model = models.iter().find(|model| Some(&model.id) == id);
+        let name = model.map_or(id, |model| Some(&model.name));
+        let specs = model.and_then(|model| model.options.as_deref());
+        let specs = specs.unwrap_or_default();
+        let options = self.options.iter().filter_map(|(id, value)| {
+            let spec = specs.iter().find(|spec| spec.id == *id);
+            match (value, spec.map(|spec| (&spec.label, &spec.kind))) {
+                (OptionValue::Text(value), Some((_, OptionKind::Choice(choices)))) => {
+                    let choice = choices.iter().find(|choice| choice.value == *value);
+                    Some(choice.map_or(value, |choice| &choice.label))
+                }
+                (OptionValue::Text(value), _) => Some(value),
+                (OptionValue::Switch(true), Some((label, _))) => Some(label),
+                // The rest says nothing without its name, and is seldom changed.
+                _ => None,
+            }
+        });
+        name.into_iter().chain(options).cloned().collect()
+    }
+
     /// These choices, completed by those of a less specific `base`.
     pub fn over(self, base: &Selection) -> Selection {
         let mut options = base.options.clone();
@@ -124,12 +148,36 @@ impl Selection {
         self.options.iter().filter_map(check).collect()
     }
 
+    /// The same with another of these `models`, or with none, without the options that it does not
+    /// take.
+    pub fn with_model(&self, model: Option<String>, models: &[ModelSpec]) -> Self {
+        let taken = options_of(models, model.as_deref());
+        let mut options = self.options.clone();
+        options.retain(|id, value| {
+            let spec = taken.iter().find(|spec| spec.id == *id);
+            spec.is_some_and(|spec| spec.check(value).is_ok())
+        });
+        Self { model, options }
+    }
+
     /// Drops the options that `model` does not accept.
     pub fn fit(&mut self, model: &ModelSpec) {
         for (id, _) in self.problems(model) {
             self.options.remove(&id);
         }
     }
+}
+
+/// The options of a model, or without one those that all models take whose options are known.
+pub fn options_of<'a>(models: &'a [ModelSpec], chosen: Option<&str>) -> Vec<&'a OptionSpec> {
+    let mut known = models
+        .iter()
+        .filter(|model| chosen.is_none_or(|chosen| model.id == chosen))
+        .filter_map(|model| model.options.as_deref());
+    let first = known.next().unwrap_or_default();
+    let others: Vec<_> = known.collect();
+    let is_shared = |spec: &&OptionSpec| others.iter().all(|specs| specs.contains(spec));
+    first.iter().filter(is_shared).collect()
 }
 
 #[cfg(test)]
@@ -325,5 +373,27 @@ mod tests {
             serde_json::from_str::<BTreeMap<_, _>>(&json).unwrap(),
             chosen.options
         );
+    }
+
+    #[test]
+    fn another_model_gets_only_the_options_that_it_takes() {
+        let named = |id: &str, options| ModelSpec {
+            id: id.into(),
+            ..model(Some(options))
+        };
+        let models = [
+            named("large", vec![effort(&["low", "high"]), budget()]),
+            named("small", vec![effort(&["low"])]),
+        ];
+        let options = [
+            ("effort", text("low")),
+            ("budget", OptionValue::Number(2048.0)),
+        ];
+        let chosen = selection(Some("large"), &options);
+        let small = chosen.with_model(Some("small".into()), &models);
+        assert_eq!(small.options.keys().collect::<Vec<_>>(), ["effort"]);
+        // Only what both of them take in the same way counts for no model in particular.
+        assert!(chosen.with_model(None, &models).options.is_empty());
+        assert!(options_of(&models, None).is_empty());
     }
 }

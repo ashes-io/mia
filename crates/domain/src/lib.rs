@@ -15,6 +15,8 @@ mod chain;
 mod command;
 mod conversation;
 mod duty;
+mod everybody;
+mod evidence;
 mod formation;
 mod gate;
 mod github;
@@ -32,27 +34,35 @@ mod model;
 mod notices;
 mod outline;
 mod page;
+mod panel;
 mod part;
 mod picture;
 mod portrait;
 mod presence;
+mod progress;
 mod proposal;
 mod queue;
 mod remote;
 mod review;
+pub mod review_notes;
+pub mod rows;
 mod schedule;
 mod secret;
 mod session;
+mod session_look;
 mod settings;
 mod setup;
 mod shared_list;
+mod sign;
 mod space;
 mod team;
 mod template;
 mod transcript;
 mod trouble;
 mod user;
+mod wanted;
 mod words;
+mod work_kind;
 mod workbench;
 mod workflow;
 mod worktree;
@@ -77,6 +87,8 @@ pub use command::{
 };
 pub use conversation::{Conversation, Said};
 pub use duty::{CustomDuty, Duty, Manner};
+pub use everybody::{Everybody, One};
+pub use evidence::Evidence;
 pub use formation::{Arrangement, Formation, Leads, NeedsApproval, TalksWith};
 pub use gate::{
     Fault, FaultPlace, Finding, Gate, GateError, HandedIn, Judge, Judgement, NextJudge, Round,
@@ -110,14 +122,18 @@ pub use mission::{
     Standstill, Terms, Used,
 };
 pub use mission_landing::{JudgedBy, MissionReport, PartOutcome, PartStanding, RequirementOutcome};
-pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
+pub use model::{
+    Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection, options_of,
+};
 pub use notices::NoticeSettings;
 pub use outline::{Outline, Thing};
 pub use page::{PageId, PageNews, PageRequest, PageRequests, Permit, Until, Wish};
+pub use panel::Panel;
 pub use part::{Part, PartError};
 pub use picture::{NoPicture, Picture, PictureKind};
 pub use portrait::{Animal, Character, Gender, Person, Portrait};
 pub use presence::Presence;
+pub use progress::Progress;
 pub use proposal::{Proposal, WishedMission};
 pub use queue::{Prompt, PromptState, Queue};
 pub use remote::{
@@ -132,11 +148,13 @@ pub use schedule::{Cron, CronError, Due, Schedule, Weekly};
 pub use secret::{KeyringError, Secret};
 pub use session::{
     Dialog, Obstacle, Outcome, Role, Session, SessionInstructions, SessionState, Signal, Spent,
-    title_of,
+    title_of, with_workers,
 };
+pub use session_look::SessionLook;
 pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
 pub use setup::Setup;
 pub use shared_list::SharedList;
+pub use sign::Sign;
 pub use space::{Contents, Space};
 pub use team::{
     AgentNow, Appointment, Chosen, InCommon, PassedOver, Staff, Team, TeamEntry, TeamRow, Who,
@@ -147,11 +165,13 @@ pub use template::{
 };
 pub use transcript::{
     Act, ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, PageAct, Passage,
-    Position, ToolCall, ToolEnd, ToolKind, Usage,
+    Position, ToolCall, ToolEnd, ToolKind, Usage, count_lines,
 };
 pub use trouble::{DataError, Trouble};
 pub use user::UserSettings;
+pub use wanted::Wanted;
 pub use words::Words;
+pub use work_kind::WorkKind;
 pub use workbench::{Matter, Need, Overview, UnderWay, Work, Workbench};
 pub use workflow::{
     CallState, KeptWorkflow, ScriptCall, ScriptError, ScriptFault, ScriptJob, ScriptLine,

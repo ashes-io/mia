@@ -2,8 +2,8 @@ use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 
 use super::spoken;
 use crate::{
-    ActivePalette as _, Called, KeyboardRing as _, PLAIN, STRONG, Sign, TextSize as _, height, pt,
-    radius, sign,
+    ActivePalette as _, Called, Drawn as _, KeyboardRing as _, PLAIN, STRONG, Sign, TextSize as _,
+    height, pt, radius, sign,
 };
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -104,7 +104,7 @@ impl RenderOnce for Row {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = cx.palette();
         let (far, way) = self.way.unzip();
-        let title = self.title.spoken();
+        let title = SharedString::from(self.title.spoken());
         let spoken = [
             Some(&title),
             self.detail.as_ref(),

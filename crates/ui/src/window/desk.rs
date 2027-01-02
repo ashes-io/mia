@@ -17,12 +17,14 @@ use gpui_kit::{
     },
 };
 use jiff::Timestamp;
+pub use mia_domain::Panel;
 use mia_domain::{
     AgentCommand, AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings,
     ChainId, Command, Deed, DutyId, Item, ItemId, Matter, MissionId, Mode, Need, NewSession,
     PageId, Presence, ProjectId, Proposal, Refused, Session, SessionCommand, SessionId,
-    SessionState, Space, UserSettings, Words, Workbench,
+    SessionState, Space, UserSettings, Wanted, Words, Workbench,
 };
+use mia_language::{Does, Look};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
@@ -42,7 +44,6 @@ use crate::{
     browser::{BrowserProgram, LookedAgain, Web},
     choose_appearance, choose_language, choose_zoom,
     closeup::Change,
-    mission::Wanted,
     views,
 };
 
@@ -106,31 +107,6 @@ pub enum Spot {
     NewDuty,
     /// One that the user has added.
     Duty(DutyId),
-}
-
-/// What the side panel can show about the active pane.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Panel {
-    /// What the bot of the session has to do, or the items of a mission.
-    #[default]
-    Items,
-    Brief,
-    Script,
-    Changes,
-    /// The texts that the bot keeps.
-    Files,
-    Browser,
-}
-
-impl Panel {
-    /// What there is to show about a session, which may be one without a bot.
-    pub fn of(session: &Session) -> &'static [Self] {
-        match (session.bot(), session.project) {
-            (Some(_), _) => &[Self::Items, Self::Changes, Self::Files, Self::Browser],
-            (None, Some(_)) => &[Self::Changes, Self::Files, Self::Browser],
-            (None, None) => &[Self::Changes, Self::Browser],
-        }
-    }
 }
 
 /// The place and size of the window on the screen, in pixels.
@@ -434,7 +410,7 @@ pub fn confirm_delete_session(
     let desk = desk.clone();
     views::settings::ask_once(
         move |l| {
-            let name = Called::session(&found, &workbench, l).spoken();
+            let name = Called::session(&found, &workbench, *l).spoken();
             let loss = match has_worktree {
                 true => l.delete_session_with_worktree_loss(),
                 false => l.delete_session_loss(),
@@ -616,35 +592,11 @@ impl Desk {
         self.open_side(Panel::Browser, cx);
     }
 
-    /// Who works or talks in a session: an auto-spawned role, the member of a mission whose it is,
-    /// its bot, or the agent itself if it has none of those.
+    /// Who works or talks in a session.
     pub fn who(&self, session: &Session, cx: &App) -> SharedString {
+        let agent = self.agents.read(cx).profile(&session.agent.agent);
         let l = cx.language();
-        if let mia_domain::Role::Home(space) = session.role
-            && let Some(bot) = self.workbench.bot(space.bot)
-        {
-            if session.portrait.is_some() || session.position.is_some() {
-                return Called::home_bot(bot, session.template.as_deref(), l).spoken();
-            }
-            return l.bot(bot).into();
-        }
-        if self.has_own_name(session) {
-            return Called::session(session, &self.workbench, l).spoken();
-        }
-        let bot = session.bot().and_then(|bot| self.workbench.bot(bot));
-        if let Some(bot) = bot {
-            return l.bot(bot).into();
-        }
-        let agent = &session.agent.agent;
-        let profile = self.agents.read(cx).profile(agent);
-        profile.map_or(&agent.0, |profile| &profile.name).into()
-    }
-
-    /// Whether a worker is somebody in its own right, and not just a worker of its bot.
-    pub fn has_own_name(&self, session: &Session) -> bool {
-        session.portrait.is_some()
-            || session.position.is_some()
-            || self.workbench.mission_of(session.id).is_some()
+        l.who(session, &self.workbench, agent).into()
     }
 
     /// The files of a bot, with what the user is writing into them. That is kept while the user
@@ -1604,10 +1556,45 @@ impl Desk {
         self.open_side(Panel::Changes, cx);
     }
 
-    /// Shows a mission where a bot has proposed it, from its beginning.
-    pub fn read_proposal(&mut self, proposal: &Proposal, cx: &mut Context<Self>) {
-        self.sought = Some(proposal.id);
-        self.open(proposal.session, cx);
+    /// Does what an answer of the user leads to.
+    pub fn carry_out(&mut self, does: Does, cx: &mut Context<Self>) {
+        let commands = match does {
+            Does::Send(commands) => commands,
+            Does::Look(look) => return self.look(look, cx),
+        };
+        for command in commands {
+            match command {
+                Command::Changes { worker, deed } => self.land(worker, deed, cx),
+                Command::Session(SessionCommand::Answer {
+                    session,
+                    inquiry,
+                    response,
+                }) => self.respond(session, &inquiry, response, cx).detach(),
+                command => self.send(command, cx),
+            }
+        }
+    }
+
+    /// Goes where the user sees more of what they are asked.
+    pub fn look(&mut self, look: Look, cx: &mut Context<Self>) {
+        match look {
+            Look::At(Matter::Session(session)) => self.open(session, cx),
+            Look::At(Matter::Page(session, page)) => self.open_page(session, page, cx),
+            Look::At(Matter::Item(item)) => self.open_item(item, cx),
+            Look::At(Matter::Automation(automation)) => self.open_automation(automation, cx),
+            Look::At(Matter::Chain(chain)) => self.open_chain(chain, cx),
+            Look::At(Matter::Mission(mission)) => self.open(mission, cx),
+            Look::Mission(mission, panel) => {
+                self.open(mission, cx);
+                self.open_side(panel, cx);
+            }
+            Look::Changes(worker) => self.show_changes(worker, cx),
+            Look::PullRequest(worker) => self.propose(worker, cx),
+            Look::Proposal { proposal, session } => {
+                self.sought = Some(proposal);
+                self.open(session, cx);
+            }
+        }
     }
 
     /// Whether the user wants to read this mission. It is told once.

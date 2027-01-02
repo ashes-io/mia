@@ -4,12 +4,9 @@ use std::ops::Range;
 
 use gpui_kit::{base::SelectableText, component::text::RangeHighlight, prelude::*, *};
 use mia_domain::{Entry, Line, MessageId, Notice, Outcome, Passage, Response, Subject, Workbench};
+use mia_language::{acts::tell, work::tells_more};
 
-use super::{
-    Conversation, Row, Step, acts,
-    said::beginning,
-    steps::{Cut, tells_more},
-};
+use super::{Conversation, Row, Step, said::beginning, steps::cut_of};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Find, FindBar, Language, Measures as _, Palette,
     closeup::Place,
@@ -329,7 +326,7 @@ fn is_shown(entry: &Entry, hit: &Hit) -> bool {
         (Entry::Tool { .. }, Part::Changes) => return false,
         _ => return true,
     };
-    Cut::of(hit.part, kind).is_shown(text, &hit.range)
+    cut_of(hit.part, kind).is_shown(text, &hit.range)
 }
 
 /// Everywhere in an entry where the text stands.
@@ -382,7 +379,7 @@ fn hits(
             }
             look(Part::Output, output, "");
         }
-        Entry::Act(act) => look(Part::Title, &acts::tell(act, l, workbench).text(), ""),
+        Entry::Act(act) => look(Part::Title, &tell(act, *l, workbench).text(), ""),
         Entry::Answered { inquiry, response } => {
             if let (Subject::Decisions(decisions), Response::Answers(answers)) =
                 (&inquiry.subject, response)

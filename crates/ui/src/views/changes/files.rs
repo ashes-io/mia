@@ -92,10 +92,9 @@ fn list(entries: &[TreeItem], order: &mut Vec<SharedString>) {
     }
 }
 
-/// What a file is called in the tree and in the user's notes. It tells every two files apart, also
-/// those whose names are no text.
+/// What a file is called in the tree.
 pub fn id(file: &ChangedFile) -> SharedString {
-    format!("{:?}", file.path).into()
+    file.id().into()
 }
 
 #[derive(Default)]

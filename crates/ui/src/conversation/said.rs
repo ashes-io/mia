@@ -3,21 +3,20 @@
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Act, Detail, Entry, EventKind, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Response,
-    Subject, Verdict, Words, title_of,
+    Act, Entry, GitHubEvent, MessageId, Passage, Response, Subject, Words, rows::Step, title_of,
 };
+use mia_language::acts::Acts;
 
 use super::{
     Conversation, TextOf,
-    acts::Acts,
     bar::{Bar, SAID},
     find::Part,
     links::with_links_and_mentions,
     prose::Flow,
-    rows::Step,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, STRONG, TextSize as _, Tones,
+    ActiveLanguage as _, ActivePalette as _, Called, Drawn as _, Icon, STRONG, TextSize as _,
+    Tones,
     album::shown_pictures,
     button,
     closeup::Place,
@@ -74,7 +73,7 @@ impl Conversation {
         if let Some(card) = begun(id, &self.desk, cx) {
             return div().py(pt(8.)).child(card).into_any_element();
         }
-        let line = Acts::new(place, act, cx.language(), self.desk.read(cx).workbench());
+        let line = Acts::new(place, act, *cx.language(), self.desk.read(cx).workbench());
         self.acts(line, cx)
     }
 
@@ -210,7 +209,7 @@ impl Conversation {
             Some(whose) => portrait(whose, SPEAKS).into_any_element(),
             None => pictured(Icon::Agent, cx),
         };
-        let from = Called::party(message.from, &workbench, l);
+        let from = Called::party(message.from, &workbench, *l);
         let how = l.message(message);
         let head = said_by(from, how, message.sent_at, self.desk.read(cx).now(), cx);
         let words = div().reading().child(self.prose(
@@ -456,79 +455,6 @@ pub(super) fn beginning(text: &str) -> &str {
     let characters = text.char_indices().nth(CHARACTERS).map(|(at, _)| at);
     let end = lines.into_iter().chain(characters).min();
     &text[..end.unwrap_or(text.len())]
-}
-
-impl Language {
-    /// What the sender does with a message.
-    pub fn message(self, message: &Message) -> &'static str {
-        match message.kind {
-            Kind::Job => self.hands_out_a_job(),
-            Kind::Question => self.asks(),
-            Kind::Reply {
-                automatic: false, ..
-            } => self.replies(),
-            Kind::Reply {
-                automatic: true, ..
-            } => self.cannot_answer_says_mia(),
-            Kind::Handoff => self.hands_this_over(),
-            Kind::Report(Verdict::Succeeded) => self.reports_done(),
-            Kind::Report(Verdict::Failed) => self.reports_not_done(),
-            Kind::Report(Verdict::Missing(_)) => self.has_not_reported_says_mia(),
-            Kind::Landing(fate) => match fate {
-                Fate::PutOff => self.changes_were_put_off(),
-                Fate::SentBack => self.sent_back_to_work(),
-                Fate::Proposed => self.changes_were_proposed(),
-                Fate::Merged => self.changes_were_merged(),
-                Fate::Discarded => self.changes_were_discarded(),
-            },
-            Kind::SentBack => self.sent_back_to_work(),
-            Kind::HandedIn => self.hands_in_its_work(),
-            Kind::Judgement { passed: true } => self.finds_the_work_good(),
-            Kind::Judgement { passed: false } => self.finds_faults(),
-            Kind::Joined => self.work_was_joined(),
-            Kind::Undecided => self.sent_back_too_often(),
-            Kind::Note => self.mentions_you(),
-            Kind::Post(_) => self.names_you_on_the_board(),
-        }
-    }
-
-    fn detail(self, detail: &Detail) -> String {
-        match detail {
-            Detail::Draft => self.is_a_draft().into(),
-            Detail::Merged => self.was_merged().into(),
-            Detail::NotMerged => self.was_not_merged().into(),
-            Detail::Approved => self.approved().into(),
-            Detail::ChangesRequested => self.changes_requested().into(),
-            Detail::ChecksPassed => self.checks_passed().into(),
-            Detail::ChecksFailed(checks) => self.checks_failed(&self.list(checks)),
-            Detail::Label(label) => label.clone(),
-        }
-    }
-
-    pub fn event(self, kind: EventKind) -> &'static str {
-        match kind {
-            EventKind::PullRequestOpened => self.pull_request_opened(),
-            EventKind::PullRequestReviewed => self.reviewed(),
-            EventKind::PullRequestCommented | EventKind::IssueCommented => self.comment_is_new(),
-            EventKind::PullRequestClosed => self.pull_request_closed(),
-            EventKind::ChecksFinished => self.checks_finished(),
-            EventKind::IssueOpened => self.issue_opened(),
-            EventKind::IssueLabeled => self.label_is_new(),
-            EventKind::IssueAssigned => self.assigned_to_you(),
-        }
-    }
-
-    /// What has happened, what came of it, and who did it.
-    fn happened(self, event: &GitHubEvent) -> String {
-        let kind = self.event(event.kind);
-        let detail = event.detail.as_ref().map(|detail| self.detail(detail));
-        let parts = [Some(kind), detail.as_deref(), event.by.as_deref()];
-        parts
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join("  ·  ")
-    }
 }
 
 #[cfg(test)]

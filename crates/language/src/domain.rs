@@ -2,13 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use jiff::Timestamp;
+use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Bot, BotFile, BotTemplate, ChainId, ConnectError, Contents, Dialog, Failure, Fate, Gender,
-    Hurdle, ItemError, Landing, LandingState, Mission, MissionLimit, Mode, NoPicture, NoReport,
-    Obstacle, Outcome, Party, PermissionMode, Permit, Proposal, Refused, Role, ScriptError,
-    ScriptFault, Session, SessionState, Space, Standstill, TemplateSettings, Verdict, Wish, Words,
-    Workbench,
+    Bot, BotFile, BotId, BotTemplate, BuiltIn, ChainId, ConnectError, Contents, Dialog, Extent,
+    Failure, Fate, Gender, Hurdle, Inquiry, Installation, ItemError, Landing, LandingState,
+    Mission, MissionLimit, Mode, Need, NoPicture, NoReport, Obstacle, Outcome, Party,
+    PermissionMode, Permit, Presence, Profile, Proposal, Refused, Role, ScriptError, ScriptFault,
+    Session, SessionState, Setback, Space, Standstill, Subject, TemplateSettings, ToolKind,
+    Verdict, Wish, Words, Workbench,
 };
 
 use crate::Language;
@@ -213,6 +214,63 @@ impl Language {
         self.row(&things.into_iter().flatten().collect::<Vec<_>>())
     }
 
+    /// What it needs the user for, and what it belongs to.
+    pub fn need(self, need: &Need, workbench: &Workbench, now: Timestamp) -> (String, String) {
+        /// So many of several workers are named.
+        const NAMED: usize = 3;
+
+        let bot = |bot: BotId| {
+            workbench
+                .bot(bot)
+                .map(|it| self.bot(it) + &self.behind_name(it))
+        };
+        let whose = |session: &Session| {
+            // A Home goes by its bot.
+            let is_home = matches!(session.role, Role::Home(_));
+            let title = (!is_home).then(|| self.session(session, workbench));
+            joined(session.bot().and_then(bot).into_iter().chain(title))
+        };
+        match need {
+            Need::Decision { item, decision } => {
+                let title = format!("#{} {}", item.number, item.title);
+                let about = joined(bot(item.owner.bot).into_iter().chain([title]));
+                (decision.question.clone(), about)
+            }
+            Need::Changes { worker, .. } => (self.what_becomes(worker).into(), whose(worker)),
+            Need::Session(session) => (self.doing(&session.state, now), whose(session)),
+            Need::Page { session, request } => (self.wish(&request.wish), whose(session)),
+            Need::Automation {
+                automation,
+                setback,
+            } => {
+                let name = automation.plan.name.clone();
+                let about = joined(bot(automation.space.bot).into_iter().chain([name]));
+                (self.failure(&setback.failure), about)
+            }
+            Need::Chain { chain, .. } => {
+                (self.at_limit().into(), self.bots_in(chain.id, workbench))
+            }
+            Need::Mission { mission, .. } => (
+                self.mission_needs_you(mission, workbench),
+                bot(mission.space.bot).unwrap_or_default(),
+            ),
+            Need::Proposal(proposal) => (
+                self.proposal(proposal, workbench),
+                bot(proposal.space.bot).unwrap_or_default(),
+            ),
+            Need::Unconfirmed { to, messages } => {
+                let to = self.party(*to, workbench);
+                let about = self.bots_in(messages[0].chain, workbench);
+                (self.did_it_arrive(messages.len(), &to), about)
+            }
+            Need::CutOff(workers) => {
+                let titles = workers.iter().map(|it| self.session(it, workbench));
+                let what = self.cut_off(workers.len(), &workers[0].title);
+                (what, joined(titles.take(NAMED)))
+            }
+        }
+    }
+
     /// What the user is told when a mission does not get on without them.
     pub fn mission_needs_you(self, mission: &Mission, workbench: &Workbench) -> String {
         let goal = workbench.item(mission.terms.goal);
@@ -361,6 +419,20 @@ impl Language {
         }
     }
 
+    /// What somebody is doing, in a word, for where a sign alone would not be heard or
+    /// understood.
+    pub fn presence(self, presence: Presence) -> &'static str {
+        match presence {
+            Presence::Working => self.working(),
+            Presence::Idle => self.idle(),
+            Presence::Waiting => self.waiting(),
+            Presence::NeedsYou => self.needs_you_now(),
+            Presence::Failed => self.failed(),
+            Presence::Paused => self.paused(),
+            Presence::Unknown => self.state_unknown(),
+        }
+    }
+
     /// What an agent is doing, as far as it has said so.
     pub fn doing(self, state: &SessionState, now: Timestamp) -> String {
         if let Some(until) = state.waits_until(now) {
@@ -494,6 +566,95 @@ impl Language {
             ConnectError::UnencryptedAddress => self.connect_error_unencrypted_address().into(),
             ConnectError::Keyring(reason) => self.keyring_cannot_be_used(reason),
             ConnectError::Unreachable(reason) => reason.clone(),
+        }
+    }
+
+    /// How often it has failed, and when mia tries again.
+    pub fn tried(self, setback: &Setback, now: Timestamp, zone: &TimeZone) -> String {
+        let again = self.moment(setback.retry_at.max(now), now, zone);
+        self.failed_and_tries_again(&again, setback.times)
+    }
+
+    /// How large changes are.
+    pub fn extent(self, extent: &Extent) -> String {
+        let Extent {
+            files,
+            added,
+            removed,
+            ..
+        } = extent;
+        joined([
+            self.count_of_files(*files),
+            self.lines_added_and_removed(*added, *removed),
+        ])
+    }
+
+    /// What an agent wants to know from the user. `who` stands for it.
+    pub fn question(self, inquiry: &Inquiry, who: &str) -> String {
+        match &inquiry.subject {
+            Subject::Tool { call, .. } => self.may(who, call.kind),
+            Subject::Decisions(decisions) => {
+                let first = decisions.first().map(|it| it.question.clone());
+                first.unwrap_or_default()
+            }
+            Subject::Elsewhere { .. } => self.asks_elsewhere(who),
+        }
+    }
+
+    fn may(self, who: &str, kind: ToolKind) -> String {
+        match kind {
+            ToolKind::Read => self.may_read(who),
+            ToolKind::Edit => self.may_change_file(who),
+            ToolKind::Search => self.may_search(who),
+            ToolKind::Run => self.may_run(who),
+            ToolKind::Fetch => self.may_open_address(who),
+            ToolKind::Mia | ToolKind::Other => self.may_use_this_tool(who),
+        }
+    }
+
+    /// Whether the user has an agent, in a word or by its version. Nothing is known while mia looks
+    /// for it.
+    pub fn installation(self, found: Option<&Result<Installation, Obstacle>>) -> String {
+        match found {
+            None => self.looking_for_it().into(),
+            Some(Ok(installation)) => match installation.version {
+                Some(version) => version.to_string(),
+                None => self.agent_is_installed().into(),
+            },
+            Some(Err(obstacle)) => self.short_obstacle(obstacle).into(),
+        }
+    }
+
+    /// Why an agent cannot be used, in a word.
+    pub fn short_obstacle(self, obstacle: &Obstacle) -> &'static str {
+        match obstacle {
+            Obstacle::Blocked => self.is_blocked(),
+            Obstacle::NotInstalled(_) => self.not_installed(),
+            Obstacle::TooOld { .. } => self.agent_is_too_old(),
+            _ => self.agent_does_not_run(),
+        }
+    }
+
+    /// Why an agent cannot be used, and what would help.
+    pub fn why_not_used(self, agent: &Profile, obstacle: &Obstacle) -> String {
+        match obstacle {
+            Obstacle::Blocked => self.what_blocked_means(&agent.name),
+            Obstacle::NotInstalled(_) if agent.guide.is_some() => self.install_it(&agent.name),
+            Obstacle::NotInstalled(program) => self.no_such_program(program),
+            obstacle => self.obstacle(obstacle),
+        }
+    }
+
+    /// What a command is for.
+    pub fn built_in(self, built_in: BuiltIn) -> &'static str {
+        match built_in {
+            BuiltIn::Compact => self.to_compact_the_conversation(),
+            BuiltIn::Review => self.to_review_the_changes(),
+            BuiltIn::Init => self.to_describe_the_project(),
+            BuiltIn::Goal => self.to_pursue_a_goal(),
+            BuiltIn::Model => self.to_choose_the_model(),
+            BuiltIn::NewSession => self.to_begin_a_session(),
+            BuiltIn::Changes => self.to_see_the_changes(),
         }
     }
 

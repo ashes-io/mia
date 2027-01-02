@@ -4,15 +4,14 @@
 use gpui_kit::{prelude::*, *};
 use jiff::tz::TimeZone;
 use mia_domain::{
-    Answer, AutomationCommand, AutomationId, Bot, ChainCommand, ChainId, Decided, Dialog, Halt,
-    Item, ItemId, ItemState, Limit, MessageCommand, MessageId, Mission, MissionCommand, MissionId,
-    MissionState, Mode, Need, NeedsApproval, Outcome, Party, Presence, ProposalCommand, Role,
-    Session, SessionCommand, SessionId, SessionState, Space, Standstill, Wish, Words, Workbench,
+    Answer, AutomationId, Bot, ChainId, Decided, Item, ItemId, ItemState, MessageId, Mission,
+    MissionId, Mode, Need, Party, Presence, Role, Session, SessionId, SessionState, Wish,
+    Workbench,
 };
+use mia_language::{Answers, Asker, Asks, Way};
 
 use super::{
     desk::{Desk, Shown},
-    landing,
     pane::{Content, Ghost, Held},
     words::joined,
 };
@@ -21,7 +20,7 @@ use crate::{
     Tones,
     asking::{self, Asked},
     declared::steps_bar,
-    mission::{MissionStands, Progress},
+    mission::{MissionStands, Progress, progress_bar},
     portrait, pt, sign,
 };
 
@@ -37,22 +36,43 @@ pub fn need(
 ) -> Option<DecisionCard> {
     match need {
         Need::Decision { item, .. } => decision(desk, item, Shown::InList, window, cx),
-        Need::Changes { worker, .. } => landing::changes(desk, worker.id, cx),
         Need::Session(session) => dialog(desk, session.id, window, cx),
-        Need::Automation { automation: it, .. } => automation(desk, it.id, cx),
-        Need::Chain { chain: it, .. } => chain(desk, it.id, Shown::InList, cx),
-        Need::Mission { mission: it, .. } => mission(desk, it.id, Shown::InList, cx),
         Need::Proposal(it) => proposal(desk, it.id, cx),
-        Need::Unconfirmed { to, messages } => {
-            let messages: Vec<_> = messages.iter().map(|message| message.id).collect();
-            unconfirmed(desk, *to, &messages, cx)
-        }
-        Need::CutOff(workers) => {
-            let workers: Vec<_> = workers.iter().map(|worker| worker.id).collect();
-            cut_off(desk, &workers, cx)
-        }
-        Need::Page { session, request } => page(desk, session.id, &request.wish, cx),
+        _ => asked(desk, need, Shown::InList, cx),
     }
+}
+
+/// Something that takes only the answers there are.
+fn asked(desk: &Entity<Desk>, need: &Need, shown: Shown, cx: &App) -> Option<DecisionCard> {
+    let state = desk.read(cx);
+    let asks = Asks::of(
+        need,
+        state.workbench(),
+        state.agents().read(cx).all(),
+        state.now(),
+        &TimeZone::system(),
+        *cx.language(),
+    )?;
+    let id = match need {
+        Need::Decision { item, .. } => ElementId::Uuid(item.id.into()),
+        Need::Changes { worker: it, .. } | Need::Session(it) => ElementId::Uuid(it.id.into()),
+        Need::Automation { automation, .. } => ElementId::Uuid(automation.id.into()),
+        Need::Chain { chain, .. } => ElementId::Uuid(chain.id.into()),
+        Need::Mission { mission, .. } => ElementId::Uuid(mission.id.into()),
+        Need::Proposal(proposal) => ElementId::Uuid(proposal.id.into()),
+        Need::Unconfirmed { messages, .. } => {
+            ElementId::NamedInteger("unconfirmed".into(), messages[0].id.0)
+        }
+        Need::CutOff(_) => "cut-off".into(),
+        Need::Page { session, request } => {
+            ElementId::Name(format!("{:?} {:?}", session.id, request.wish).into())
+        }
+    };
+    let card = card(desk, id, &asks, cx);
+    Some(match shown {
+        Shown::InList => headed(card, desk, &asks, cx),
+        Shown::InPlace => card,
+    })
 }
 
 /// The question an item has for the user, unless it has none.
@@ -63,28 +83,13 @@ pub fn decision(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<DecisionCard> {
-    let ItemState::NeedsYou(decision) = item.state() else {
-        return None;
-    };
-    let id = item.id;
-    let asked = Asked::ByItem(id);
-    let is_answered = desk.read(cx).is_answered(&asked);
-    let reply = desk.update(cx, |desk, cx| {
-        desk.reply(asked, std::slice::from_ref(decision), window, cx)
-    });
-    let now = desk.read(cx).now();
-    let card = DecisionCard::questions(ElementId::Uuid(id.into()), &reply)
-        .since(item.since(), now)
-        .disabled(is_answered);
-    let card = landing::with_changes(card, desk, item, cx);
-    if shown == Shown::InPlace {
-        return Some(card.wide());
-    }
-    let state = desk.read(cx);
-    let title = item.title.clone();
-    let card = asked_by(card, Some(item.owner), title, state, cx.language());
-    let desk = desk.clone();
-    Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_item(id, cx))))
+    let asks = Asks::item(item, desk.read(cx).workbench(), *cx.language())?;
+    let id = ElementId::Uuid(item.id.into());
+    let card = answerable(desk, id, Asked::ByItem(item.id), &asks, window, cx);
+    Some(match shown {
+        Shown::InList => headed(card, desk, &asks, cx),
+        Shown::InPlace => card.wide(),
+    })
 }
 
 /// What a session needs the user for.
@@ -94,148 +99,46 @@ pub fn dialog(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<DecisionCard> {
-    let workbench = desk.read(cx).workbench().clone();
-    let session = workbench.session(session)?;
-    let id = session.id;
-    let l = cx.language();
-    let open = {
-        let desk = desk.clone();
-        move |cx: &mut App| desk.update(cx, |desk, cx| desk.open(id, cx))
-    };
-    let title = l.session(session, &workbench);
-    let asked = |card, cx: &App| asked_by(card, session.space(), title, desk.read(cx), l);
-
-    let closeup = desk.read(cx).close_look(id);
+    let state = desk.read(cx);
+    let workbench = state.workbench();
+    let known = workbench.session(session)?;
+    let closeup = state.close_look(session);
     let inquiry = closeup.and_then(|it| it.read(cx).live().inquiries.first().cloned());
-    if let Some(inquiry) = inquiry {
-        let card = asking::card(desk, id, &inquiry, Shown::InList, window, cx);
-        let card = card.setting(asking::permission(desk, id, &inquiry, cx));
-        let now = desk.read(cx).now();
-        let card = asked(card.since(session.since, now), cx);
-        return Some(card.on_open(move |_, cx| open(cx)));
-    }
-    let who = desk.read(cx).who(session, cx);
-    let (question, look, detail): (SharedString, _, _) = match &session.state {
-        SessionState::Asking(Dialog::Approval) => {
-            (l.may_use_a_tool(&who).into(), l.have_a_look(), None)
-        }
-        SessionState::Asking(Dialog::Question) => {
-            (l.has_a_question(&who).into(), l.answer_it(), None)
-        }
-        SessionState::Idle(Some(Outcome::Failed { reason, .. })) => (
-            l.turn_has_failed().into(),
-            l.have_a_look(),
-            Some(reason.clone()),
-        ),
-        SessionState::Unresponsive => (
-            l.agent_does_not_respond().into(),
-            l.have_a_look(),
-            Some(l.it_may_be_asking().into()),
-        ),
-        SessionState::CannotStart(obstacle) => (
-            l.cannot_start().into(),
-            l.have_a_look(),
-            Some(l.obstacle(obstacle)),
-        ),
-        _ => return None,
+    let who = state.who(known, cx);
+    let asks = Asks::session(known, inquiry.as_ref(), &who, workbench, *cx.language())?;
+    let card = match &inquiry {
+        Some(inquiry) => asking::asked(desk, session, inquiry, &asks, Shown::InList, window, cx)
+            .setting(asking::permission(desk, session, inquiry, cx)),
+        None => card(desk, ElementId::Uuid(session.into()), &asks, cx),
     };
-    let card = DecisionCard::choice(ElementId::Uuid(id.into()), question, answers(&[look]), {
-        let open = open.clone();
-        move |_, _, cx| open(cx)
-    })
-    .since(session.since, desk.read(cx).now())
-    .on_open(move |_, cx| open(cx));
-    let card = asked(card, cx);
-    Some(match detail {
-        Some(detail) => card.detail(detail),
-        None => card,
-    })
+    Some(headed(card, desk, &asks, cx))
+}
+
+/// Asks what becomes of the changes of a worker.
+pub fn changes(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<DecisionCard> {
+    let worker = desk.read(cx).workbench().session(worker)?;
+    let landing = worker.landing.as_ref()?;
+    asked(desk, &Need::Changes { worker, landing }, Shown::InList, cx)
 }
 
 /// Whether to go on with an automation that fails.
 pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Option<DecisionCard> {
-    let state = desk.read(cx);
-    let workbench = state.workbench();
-    let automation = workbench.automation(automation)?;
+    let automation = desk.read(cx).workbench().automation(automation)?;
     let setback = automation.complaint()?;
-    let l = cx.language();
-    let id = automation.id;
-    let answers = answers(&[l.run_it_now(), l.pause()]);
-    let on_answer = {
-        let desk = desk.clone();
-        move |nth, _: &mut Window, cx: &mut App| {
-            let command = match nth {
-                0 => AutomationCommand::RunNow(id),
-                _ => AutomationCommand::Pause {
-                    automation: id,
-                    paused: true,
-                },
-            };
-            desk.update(cx, |desk, cx| desk.send(command, cx));
-        }
+    let need = Need::Automation {
+        automation,
+        setback,
     };
-    let card = DecisionCard::choice(
-        ElementId::Uuid(id.into()),
-        l.failure(&setback.failure),
-        answers,
-        on_answer,
-    );
-    let now = state.now();
-    let detail = match automation.is_running() {
-        true => l.tries_again_now().into(),
-        false => l.tried(setback, now, &TimeZone::system()),
-    };
-    let name = automation.plan.name.clone();
-    let card = asked_by(card, Some(automation.space), name, state, l);
-    let desk = desk.clone();
-    Some(
-        card.since(setback.since, now)
-            .detail(detail)
-            .disabled(automation.is_running())
-            .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_automation(id, cx))),
-    )
+    asked(desk, &need, Shown::InList, cx)
 }
 
 /// Whether a chain that has reached a limit may go on.
 pub fn chain(desk: &Entity<Desk>, chain: ChainId, shown: Shown, cx: &App) -> Option<DecisionCard> {
     let state = desk.read(cx);
-    let workbench = state.workbench();
-    let chain = workbench.chains.iter().find(|it| it.id == chain)?;
-    let l = cx.language();
-    let detail = match chain.paused()? {
-        Limit::Hops => l.one_leads_to_the_next(),
-        Limit::Pair => l.many_within_minutes(),
-        Limit::Turns => l.many_turns_without_you(),
-        Limit::Tokens => l.tokens_are_used_up(),
-    };
-    let id = chain.id;
-    let on_answer = {
-        let desk = desk.clone();
-        move |nth, _: &mut Window, cx: &mut App| {
-            let command = match nth {
-                0 => ChainCommand::Continue(id),
-                _ => ChainCommand::Stop(id),
-            };
-            desk.update(cx, |desk, cx| desk.send(command, cx));
-        }
-    };
-    let card = DecisionCard::choice(
-        ElementId::Uuid(id.into()),
-        l.at_limit(),
-        answers(&[l.keep_going(), l.stop()]),
-        on_answer,
-    );
-    let card = card.since(chain.since(), state.now()).detail(detail);
-    if shown == Shown::InPlace {
-        return Some(card);
-    }
-    let first = workbench.bots_in(id).first().copied();
-    let all = l.bots_in(id, workbench);
-    let card = match first.and_then(|bot| workbench.bot(bot)) {
-        Some(bot) if !state.is_about_one_bot() => card.asker(Some(bot.portrait), all, None),
-        _ => card.about(all),
-    };
-    Some(card.on_open(to_chain(desk, id)))
+    let chain = state.workbench().chains.iter().find(|it| it.id == chain)?;
+    let limit = chain.paused()?;
+    let need = Need::Chain { chain, limit };
+    asked(desk, &need, shown, cx)
 }
 
 /// What to do about a mission that does not get on. If the user has stopped it, they are asked
@@ -246,134 +149,26 @@ pub fn mission(
     shown: Shown,
     cx: &App,
 ) -> Option<DecisionCard> {
-    let state = desk.read(cx);
-    let workbench = state.workbench();
+    let workbench = desk.read(cx).workbench();
     let mission = workbench.mission(mission)?;
-    let why = match (mission.standstill(), mission.state(), shown) {
-        (Some(why), _, _) => Some(why),
-        (None, MissionState::Stopped(Halt::User), Shown::InPlace) => None,
-        _ => return None,
-    };
-    let l = cx.language();
-    let id = mission.id;
-    let primary_panel = match mission.terms.formation {
-        mia_domain::Formation::Teamwork => super::desk::Panel::Brief,
-        mia_domain::Formation::Workflow => super::desk::Panel::Script,
-        _ => super::desk::Panel::Items,
-    };
-    let recovery = match why {
-        Some(Standstill::Limit(_)) => Some((l.change_limits(), primary_panel)),
-        Some(
-            Standstill::NoJudge | Standstill::NoLead | Standstill::Silence | Standstill::NotPassed,
-        ) => Some((l.change_team(), primary_panel)),
-        Some(Standstill::Script(_)) => Some((l.read_the_script(), super::desk::Panel::Script)),
-        _ => None,
-    };
-    let has_recovery = recovery.map(|(_, panel)| panel);
-    let on_answer = {
-        let desk = desk.clone();
-        move |nth, _: &mut Window, cx: &mut App| {
-            desk.update(cx, |desk, cx| match (nth, has_recovery) {
-                (0, _) => desk.send(MissionCommand::Continue(id), cx),
-                (1, Some(panel)) => {
-                    desk.open(id, cx);
-                    desk.open_side(panel, cx);
-                }
-                _ => desk.send(MissionCommand::Cancel(id), cx),
-            });
-        }
-    };
-    let go_on = match why {
-        Some(Standstill::Hurdle { .. }) => l.try_again(),
-        _ => l.let_the_mission_go_on(),
-    };
-    let since = match why {
-        Some(why) => Need::Mission { mission, why }.since(),
-        None => mission.since(),
-    };
-    let mut labels = vec![go_on];
-    if let Some((label, _)) = recovery {
-        labels.push(label);
+    let asks = Asks::mission(mission, workbench, *cx.language())?;
+    let card = card(desk, ElementId::Uuid(mission.id.into()), &asks, cx);
+    match shown {
+        Shown::InList if mission.standstill().is_none() => None,
+        Shown::InList => Some(headed(card, desk, &asks, cx)),
+        Shown::InPlace => Some(card.wide()),
     }
-    labels.push(l.end_the_mission());
-    let card = DecisionCard::choice(
-        ElementId::Uuid(id.into()),
-        l.mission_needs_you(mission, workbench),
-        answers(&labels),
-        on_answer,
-    )
-    .since(since, state.now());
-    let card = match why {
-        Some(why) => card.detail(l.standstill(why)),
-        None => card,
-    };
-    if shown == Shown::InPlace {
-        return Some(card.wide());
-    }
-    let title = l.mission(mission, workbench);
-    let card = asked_by(card, Some(mission.space), title, state, l);
-    let desk = desk.clone();
-    Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))))
 }
 
-/// Whether a mission that a bot has proposed may begin. What the user has to approve for that, they
-/// have to see, and that is where it was proposed.
+/// Whether a mission that a bot has proposed may begin.
 pub fn proposal(desk: &Entity<Desk>, proposal: MissionId, cx: &App) -> Option<DecisionCard> {
     let state = desk.read(cx);
     let workbench = state.workbench();
     let proposal = workbench.proposal(proposal)?;
-    let l = cx.language();
-    let id = proposal.id;
     let wanted = state.wanted(proposal);
-    let formation = wanted.terms.formation;
-    let done_means = wanted.done_means.clone();
-    let needed = formation.arrangement().needs_approval;
-    let first = match needed {
-        None => l.begin_the_mission(),
-        Some(NeedsApproval::Brief) => l.read_the_brief(),
-        Some(NeedsApproval::Script) => l.read_the_script(),
-    };
-    let on_answer = {
-        let (desk, proposal) = (desk.clone(), proposal.clone());
-        move |nth, _: &mut Window, cx: &mut App| {
-            desk.update(cx, |desk, cx| match nth {
-                0 if needed.is_some() => desk.read_proposal(&proposal, cx),
-                0 => desk.send(wanted.clone().begin(id), cx),
-                _ => {
-                    let words = Words::default();
-                    let proposal = id;
-                    desk.send(ProposalCommand::Dismiss { proposal, words }, cx);
-                }
-            });
-        }
-    };
-    let card = DecisionCard::choice(
-        ElementId::Uuid(id.into()),
-        l.proposal(proposal, workbench),
-        answers(&[first, l.dismiss_the_proposal()]),
-        on_answer,
-    );
-    let from = l.party(Party::Bot(proposal.space), workbench);
-    let card = asked_by(card, Some(proposal.space), from, state, l);
-    let detail = match workbench.hurdle_of(proposal) {
-        Some(hurdle) => l.before_it_can_begin(&l.hurdle(&hurdle)),
-        None => {
-            let formation = l.formation(formation).to_owned();
-            let done_means = Some(done_means).filter(|it| !it.is_empty());
-            l.row(
-                &[formation]
-                    .into_iter()
-                    .chain(done_means)
-                    .collect::<Vec<_>>(),
-            )
-        }
-    };
-    let card = card.since(proposal.since, state.now()).detail(detail);
-    let (desk, proposal) = (desk.clone(), proposal.clone());
-    let read = move |_: &mut Window, cx: &mut App| {
-        desk.update(cx, |desk, cx| desk.read_proposal(&proposal, cx));
-    };
-    Some(card.on_open(read))
+    let asks = Asks::proposal(proposal, wanted, workbench, *cx.language());
+    let card = card(desk, ElementId::Uuid(proposal.id.into()), &asks, cx);
+    Some(headed(card, desk, &asks, cx))
 }
 
 /// Whether to send messages again that may or may not have reached someone.
@@ -383,73 +178,22 @@ pub fn unconfirmed(
     messages: &[MessageId],
     cx: &App,
 ) -> Option<DecisionCard> {
-    let state = desk.read(cx);
-    let workbench = state.workbench();
-    let first = workbench.message(messages[0])?;
-    let l = cx.language();
-    let receiver = l.party(to, workbench);
-    let words = first.text.lines().next().unwrap_or_default();
-    let detail = format!(
-        "{}\n{}",
-        l.words_of(&l.party(first.from, workbench), words),
-        l.risk_of_twice(),
-    );
-    let answers = answers(&[l.send_it_again(), l.do_not_send()]);
-    let on_answer = {
-        let (desk, messages) = (desk.clone(), messages.to_vec());
-        move |nth, _: &mut Window, cx: &mut App| {
-            let command = match nth {
-                0 => MessageCommand::SendAgain(messages.clone()),
-                _ => MessageCommand::TakeBack(messages.clone()),
-            };
-            desk.update(cx, |desk, cx| desk.send(command, cx));
-        }
-    };
-    let card = DecisionCard::choice(
-        ElementId::NamedInteger("unconfirmed".into(), first.id.0),
-        l.did_it_arrive(messages.len(), &receiver),
-        answers,
-        on_answer,
-    );
-    let card = asked_by(card, workbench.space_of(to), receiver, state, l);
-    Some(card.detail(detail).on_open(to_chain(desk, first.chain)))
-}
-
-fn to_chain(desk: &Entity<Desk>, chain: ChainId) -> impl Fn(&mut Window, &mut App) + use<> {
-    let desk = desk.clone();
-    move |_, cx| desk.update(cx, |desk, cx| desk.open_chain(chain, cx))
+    let workbench = desk.read(cx).workbench();
+    let messages = messages.iter().map(|id| workbench.message(*id));
+    let messages = messages.collect::<Option<_>>()?;
+    asked(desk, &Need::Unconfirmed { to, messages }, Shown::InList, cx)
 }
 
 /// Whether workers may go on that were cut off when mia ended.
 pub fn cut_off(desk: &Entity<Desk>, workers: &[SessionId], cx: &App) -> Option<DecisionCard> {
-    let state = desk.read(cx);
-    let workbench = state.workbench();
-    let first = workbench.session(workers[0])?;
-    let l = cx.language();
-    let titles = workers
-        .iter()
-        .filter_map(|worker| workbench.session(*worker));
-    let titles = titles.map(|worker| l.session(worker, workbench));
-    let answer = match workers {
-        [_] => l.let_it_go_on(),
-        _ => l.let_them_go_on(),
-    };
-    let on_answer = {
-        let (desk, workers) = (desk.clone(), workers.to_vec());
-        move |_, _: &mut Window, cx: &mut App| {
-            desk.update(cx, |desk, cx| {
-                for worker in &workers {
-                    desk.send(SessionCommand::Resume(*worker), cx);
-                }
-            });
-        }
-    };
-    let question = l.cut_off(workers.len(), &l.session(first, workbench));
-    let id = first.id;
-    let card = DecisionCard::choice("cut-off", question, answers(&[answer]), on_answer);
-    let card = asked_by(card, first.space(), joined(titles), state, l);
-    let desk = desk.clone();
-    Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))))
+    let workbench = desk.read(cx).workbench();
+    let workers = workers.iter().map(|id| workbench.session(*id));
+    asked(
+        desk,
+        &Need::CutOff(workers.collect::<Option<_>>()?),
+        Shown::InList,
+        cx,
+    )
 }
 
 /// What an agent needs the user for in the browser.
@@ -459,88 +203,88 @@ pub fn page(
     wish: &Wish,
     cx: &App,
 ) -> Option<DecisionCard> {
-    let state = desk.read(cx);
-    let workbench = state.workbench();
-    let session = workbench.session(session)?;
+    let session = desk.read(cx).workbench().session(session)?;
     let mut requests = session.page_requests.open().iter();
-    let since = requests.find(|request| request.wish == *wish)?.since;
-    let l = cx.language();
-    let id = session.id;
-    let (answers, commands) = match wish {
-        Wish::Permit(permit) => {
-            let command = |allowed| SessionCommand::Permit {
-                session: id,
-                permit: permit.clone(),
-                allowed,
-            };
-            let texts = [l.allow(), l.do_not_allow()];
-            (answers(&texts), vec![command(true), command(false)])
-        }
-        Wish::Page { page, .. } => {
-            let command = SessionCommand::HandBack {
-                session: id,
-                page: *page,
-            };
-            (answers(&[l.give_page_back()]), vec![command])
-        }
-    };
-    let on_answer = {
-        let desk = desk.clone();
-        move |nth: usize, _: &mut Window, cx: &mut App| {
-            desk.update(cx, |desk, cx| desk.send(commands[nth].clone(), cx));
-        }
-    };
-    let card = DecisionCard::choice(
-        ElementId::Name(format!("{id:?} {wish:?}").into()),
-        l.wish(wish),
-        answers,
-        on_answer,
-    );
-    let now = state.now();
-    let title = l.session(session, workbench);
-    let card = asked_by(card, session.space(), title, state, l);
-    let desk = desk.clone();
-    let page = match wish {
-        Wish::Page { page, .. } => Some(*page),
-        Wish::Permit(_) => None,
-    };
-    Some(
-        card.since(since, now)
-            .detail(l.about_wish(wish))
-            .on_open(move |_, cx| {
-                desk.update(cx, |desk, cx| match page {
-                    Some(page) => desk.open_page(id, page, cx),
-                    None => desk.open(id, cx),
-                });
-            }),
-    )
+    let request = requests.find(|request| request.wish == *wish)?;
+    asked(desk, &Need::Page { session, request }, Shown::InList, cx)
 }
 
-/// Says on a card who asks, about what and for which project. Where everything around belongs to
-/// one bot, what it is about is enough.
-pub fn asked_by(
-    card: DecisionCard,
-    space: Option<Space>,
-    about: impl Into<SharedString>,
-    desk: &Desk,
-    l: Language,
+/// Draws what the user is asked with the answers there are, and not who asks.
+fn card(desk: &Entity<Desk>, id: ElementId, asks: &Asks, cx: &App) -> DecisionCard {
+    let (answers, on_answer) = ways(desk, asks.ways());
+    let card = DecisionCard::choice(id, asks.question.clone(), answers, on_answer);
+    with_help(card, desk, asks, cx)
+}
+
+/// The same where the user may also write an answer. They answer only once.
+pub fn answerable(
+    desk: &Entity<Desk>,
+    id: ElementId,
+    asked: Asked,
+    asks: &Asks,
+    window: &mut Window,
+    cx: &mut App,
 ) -> DecisionCard {
-    let about = about.into();
-    if desk.is_about_one_bot() {
-        return card.about(about);
-    }
-    let workbench = desk.workbench();
-    match space.and_then(|space| workbench.bot(space.bot)) {
-        Some(bot) => {
-            // The Home of a bot has the name of the bot.
-            let about = (about != *l.bot(bot)).then_some(about);
-            let project = space.and_then(|space| workbench.project_name(space.project));
-            let about = joined(about.into_iter().chain(project.map(Into::into)));
-            let about = (!about.is_empty()).then(|| about.into());
-            card.asker(Some(bot.portrait), Called::bot(bot, l), about)
+    let is_answered = desk.read(cx).is_answered(&asked);
+    let card = match &asks.answers {
+        Answers::Ways(_) => card(desk, id, asks, cx),
+        Answers::Words(questions) => {
+            let reply = desk.update(cx, |desk, cx| desk.reply(asked, questions, window, cx));
+            with_help(DecisionCard::questions(id, &reply), desk, asks, cx)
         }
-        None => card.asker(None, about, None),
-    }
+    };
+    card.disabled(is_answered)
+}
+
+/// Adds what helps to decide, and what can be decided on the same occasion.
+fn with_help(card: DecisionCard, desk: &Entity<Desk>, asks: &Asks, cx: &App) -> DecisionCard {
+    let state = desk.read(cx);
+    let workbench = state.workbench();
+    let report = asks.report.and_then(|mission| workbench.mission(mission));
+    let report = report.and_then(|mission| crate::mission::report(mission, workbench, cx));
+    let card = card
+        .disabled(asks.is_under_way)
+        .when_some(asks.since, |card, since| card.since(since, state.now()))
+        .when_some(asks.detail.clone(), DecisionCard::detail)
+        .when_some(asks.command.clone(), DecisionCard::command)
+        .when_some(report, DecisionCard::evidence);
+    asks.also.iter().fold(card, |card, also| {
+        let (answers, on_answer) = ways(desk, &also.ways);
+        card.also(also.about.clone(), answers, on_answer)
+    })
+}
+
+/// The answers to choose from, and what comes of each.
+fn ways(
+    desk: &Entity<Desk>,
+    ways: &[Way],
+) -> (Vec<Answer>, impl Fn(usize, &mut Window, &mut App) + use<>) {
+    let (answers, does): (Vec<_>, Vec<_>) = ways
+        .iter()
+        .cloned()
+        .map(|Way { answer, does }| (answer, does))
+        .unzip();
+    let desk = desk.clone();
+    let on_answer = move |nth: usize, _: &mut Window, cx: &mut App| {
+        desk.update(cx, |desk, cx| desk.carry_out(does[nth].clone(), cx));
+    };
+    (answers, on_answer)
+}
+
+/// Says on a card who asks, about what and for which project, and lets the user look at it. Where
+/// everything around belongs to one bot, what it is about is enough.
+fn headed(card: DecisionCard, desk: &Entity<Desk>, asks: &Asks, cx: &App) -> DecisionCard {
+    let asker = asks.asker.clone();
+    let card = match asker.filter(|_| !desk.read(cx).is_about_one_bot()) {
+        Some(Asker {
+            portrait,
+            name,
+            about,
+        }) => card.asker(portrait, name, about.map(Into::into)),
+        None => card.about(asks.about.clone()),
+    };
+    let (desk, look) = (desk.clone(), asks.look);
+    card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.look(look, cx)))
 }
 
 /// Begins a row with the portrait of its bot and ends it with how it stands. Where all rows
@@ -567,16 +311,6 @@ fn before(picture: impl IntoElement) -> Div {
         .justify_center()
         .size(PICTURE)
         .child(picture)
-}
-
-/// Answers to choose from. mia itself would take the first.
-fn answers(texts: &[&str]) -> Vec<Answer> {
-    let answers = texts.iter().enumerate().map(|(nth, text)| Answer {
-        text: (*text).into(),
-        recommended: nth == 0,
-        ..Answer::default()
-    });
-    answers.collect()
 }
 
 /// An item that goes on without the user, together with the one worker that is on it. The worker
@@ -618,7 +352,7 @@ fn item_among(
         .mission_with(item)
         .filter(|mission| mission.terms.goal == item.id)
     {
-        let stands = MissionStands::of(mission, workbench, l);
+        let stands = MissionStands::of(mission, workbench, *l);
         let progress = Progress::of(mission, workbench);
         let details = [
             Some(number),
@@ -635,7 +369,10 @@ fn item_among(
         );
         let row = draggable_content(row, content, desk);
         let row = match progress.all > 0 {
-            true => row.way(l.parts_done(progress.all, progress.done), progress.bar(cx)),
+            true => row.way(
+                l.parts_done(progress.all, progress.done),
+                progress_bar(progress, cx),
+            ),
             false => row,
         };
         let picture = owner(workbench.bot(item.owner.bot)).into_any_element();
@@ -737,7 +474,7 @@ pub fn in_motion(row: Row, desk: &Entity<Desk>, session: SessionId, cx: &App) ->
     };
     let project = || workbench.project_name(session.project);
     let whose = bot.map(|bot| l.bot(bot)).or_else(project);
-    let activity = l.activity(&activity).to_string();
+    let activity = l.activity(&activity);
     row.detail(joined(whose.into_iter().chain([activity])))
 }
 
@@ -780,7 +517,7 @@ pub fn session_that(
     let workbench = state.workbench();
     let session = workbench.session(session)?;
     let l = cx.language();
-    let title = Called::session(session, workbench, l);
+    let title = Called::session(session, workbench, *l);
     let bot = bot_beside(session, state, l);
     let details = [
         bot,
@@ -809,7 +546,7 @@ pub fn mission_that(
     let state = desk.read(cx);
     let workbench = state.workbench();
     let l = cx.language();
-    let stands = MissionStands::of(mission, workbench, l);
+    let stands = MissionStands::of(mission, workbench, *l);
     let title = l.mission(mission, workbench);
     let row = Row::new(ElementId::Uuid(mission.id.into()), title, on_click);
     let picture = owner(workbench.bot(mission.space.bot)).into_any_element();
@@ -835,7 +572,7 @@ fn bot_beside(session: &Session, desk: &Desk, l: Language) -> Option<String> {
     let bot = desk.workbench().bot(session.bot()?)?;
     match session.role {
         Role::Home(_) => l.home_task_title(session, bot).map(|_| {
-            Called::home_bot(bot, session.template.as_deref(), l)
+            Called::home_bot(bot, session.template.as_deref(), *l)
                 .spoken()
                 .to_string()
         }),

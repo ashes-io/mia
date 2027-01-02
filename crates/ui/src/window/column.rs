@@ -14,7 +14,8 @@ use gpui_kit::{
 };
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Item, Mission, Presence, Project, ProjectId, Role as SessionRole, Session, TileColor, Workbench,
+    Item, Mission, Presence, Project, ProjectId, Role as SessionRole, Session, TileColor,
+    Workbench, with_workers,
 };
 
 use super::{
@@ -243,14 +244,14 @@ impl Column {
         let shown = state.shown().filter(|_| state.page().is_none());
         let is_open = shown == Some(mission.id.into());
         let current = shown.and_then(Content::session);
-        let stands = MissionStands::of(mission, workbench, l);
+        let stands = MissionStands::of(mission, workbench, *l);
         let name = l.mission(mission, workbench);
         let time = l.time_of_mission(mission, now);
         let row = Entry {
             content: mission.id.into(),
             picture: Icon::Team.when_on(is_open).into_any_element(),
             spoken: format!("{name}, {}, {time}", stands.words),
-            name,
+            name: name.into(),
             time: Some(time),
             sign: Some(stands.sign),
             is_open,
@@ -262,7 +263,7 @@ impl Column {
             .present()
             .filter(|one| mission.member(one.session.id).is_some())
             .map(|one| {
-                let called = Called::session(one.session, workbench, l).spoken();
+                let called = Called::session(one.session, workbench, *l).spoken();
                 let mut presence = Presence::of(&one.session.state, now);
                 let waits_for_others = one
                     .session
@@ -276,7 +277,7 @@ impl Column {
                     content: one.session.id.into(),
                     picture: portrait(one.portrait, pt(18.)).into_any_element(),
                     spoken: format!("{called}, {}", l.presence(presence)),
-                    name: called,
+                    name: called.into(),
                     time: None,
                     sign: Sign::of(presence),
                     is_open: current == Some(one.session.id),
@@ -297,7 +298,7 @@ impl Column {
         let now = state.now();
         let workbench = state.workbench();
         let is_open = state.page().is_none() && state.is_current(session.id);
-        let called = Called::session(session, workbench, l).spoken();
+        let called = Called::session(session, workbench, *l).spoken();
         let presence = Presence::of(&session.state, now);
         let news = state.has_news(session).then_some(Sign::News);
         let stands = Sign::of(presence).or(news);
@@ -330,7 +331,7 @@ impl Column {
             SessionRole::Home(space) => workbench
                 .bot(space.bot)
                 .filter(|bot| l.home_task_title(session, bot).is_some())
-                .map(|bot| Called::home_bot(bot, session.template.as_deref(), l).spoken()),
+                .map(|bot| Called::home_bot(bot, session.template.as_deref(), *l).spoken()),
             _ => None,
         };
         let spoken = match bot_meta {
@@ -341,7 +342,7 @@ impl Column {
             content: id.into(),
             picture,
             spoken,
-            name: called,
+            name: called.into(),
             time: Some(time),
             sign: sign_on_right,
             is_open,
@@ -746,29 +747,6 @@ impl Column {
             .child(news(&self.desk, cx))
             .child(settings)
     }
-}
-
-/// Every worker behind the session it works for, as far as that is among them, and whether it
-/// stands below one.
-fn with_workers<'a>(sessions: &[&'a Session]) -> Vec<(&'a Session, bool)> {
-    let parent = |session: &Session| match session.role {
-        SessionRole::Worker { parent, .. } => {
-            parent.filter(|parent| sessions.iter().any(|it| it.id == *parent))
-        }
-        _ => None,
-    };
-    let mut ordered = Vec::new();
-    let mut next: Vec<_> = sessions
-        .iter()
-        .rev()
-        .filter(|it| parent(it).is_none())
-        .collect();
-    while let Some(session) = next.pop() {
-        ordered.push((*session, parent(session).is_some()));
-        let below = sessions.iter().rev();
-        next.extend(below.filter(|it| parent(it) == Some(session.id)));
-    }
-    ordered
 }
 
 fn should_show_below_project(

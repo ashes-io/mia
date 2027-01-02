@@ -541,6 +541,29 @@ impl SessionState {
     }
 }
 
+/// Every worker behind the session it works for, as far as that is among them, and whether it
+/// stands below one.
+pub fn with_workers<'a>(sessions: &[&'a Session]) -> Vec<(&'a Session, bool)> {
+    let parent = |session: &Session| match session.role {
+        Role::Worker { parent, .. } => {
+            parent.filter(|parent| sessions.iter().any(|it| it.id == *parent))
+        }
+        _ => None,
+    };
+    let mut ordered = Vec::new();
+    let mut next: Vec<_> = sessions
+        .iter()
+        .rev()
+        .filter(|it| parent(it).is_none())
+        .collect();
+    while let Some(session) = next.pop() {
+        ordered.push((*session, parent(session).is_some()));
+        let below = sessions.iter().rev();
+        next.extend(below.filter(|it| parent(it) == Some(session.id)));
+    }
+    ordered
+}
+
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
@@ -951,5 +974,31 @@ mod tests {
         assert_eq!(run.receives_for(), Some(Party::Session(run_id)));
         assert_eq!(worker.speaks_for(), Some(Party::Worker(worker_id)));
         assert_eq!(worker.receives_for(), Some(Party::Worker(worker_id)));
+    }
+
+    #[test]
+    fn workers_stand_behind_the_session_they_work_for() {
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
+        };
+        let space = Space::without_project(Uuid::nil().into());
+        let worker = |id: u128, parent: u128| {
+            let role = Role::Worker {
+                space,
+                item: None,
+                parent: Some(Uuid::from_u128(parent).into()),
+            };
+            let id = Uuid::from_u128(id).into();
+            Session::new(id, role, agent.clone(), Timestamp::UNIX_EPOCH)
+        };
+        // The third one works for somebody who is not among them.
+        let sessions = [worker(4, 2), worker(3, 9), worker(2, 3), worker(1, 3)];
+        let sessions: Vec<_> = sessions.iter().collect();
+        let ordered: Vec<_> = with_workers(&sessions)
+            .into_iter()
+            .map(|(session, is_below)| (Uuid::from(session.id).as_u128(), is_below))
+            .collect();
+        assert_eq!(ordered, [(3, false), (2, true), (4, true), (1, true)]);
     }
 }

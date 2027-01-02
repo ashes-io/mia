@@ -7,8 +7,8 @@ use gpui_kit::{
 };
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Automation, AutomationCommand, AutomationId, Outcome, Planner, Presence, Run, RunIn, RunResult,
-    SessionState, Wake, Workbench,
+    Automation, AutomationCommand, AutomationId, Planner, Presence, Run, RunIn, SessionState, Wake,
+    Workbench,
 };
 
 use self::editor::Editor;
@@ -763,20 +763,4 @@ fn editor(
         Subject::NewAutomation(bot) => (None, bot),
     };
     cx.new(|cx| Editor::new(automation, bot, desk, window, cx))
-}
-
-impl From<&RunResult> for Sign {
-    fn from(result: &RunResult) -> Self {
-        match result {
-            RunResult::Checking | RunResult::Started(_) => Self::AtWork,
-            RunResult::Waiting(_) => Self::Waiting,
-            RunResult::Ended { outcome, .. } => match outcome {
-                Outcome::Completed => Self::Done,
-                Outcome::Interrupted => Self::Stopped,
-                Outcome::Failed { .. } => Self::Failed,
-            },
-            RunResult::Missed | RunResult::Skipped => Self::Stopped,
-            RunResult::Failed(_) => Self::Failed,
-        }
-    }
 }

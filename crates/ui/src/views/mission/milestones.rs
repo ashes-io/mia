@@ -282,11 +282,7 @@ impl MissionView {
         let (l, p) = (cx.language(), cx.palette());
         let own = &scene.mission.terms.duties;
         if gate.rounds().is_empty() {
-            let names: Vec<_> = gate
-                .duties()
-                .iter()
-                .map(|duty| l.duty(duty, own).to_string())
-                .collect();
+            let names: Vec<_> = gate.duties().iter().map(|duty| l.duty(duty, own)).collect();
             let summary = l.whole_milestone_gate(&l.list(&names));
             let label = spoken(summary).label().text_color(p.faint);
             return (Some(label.into_any_element()), None);

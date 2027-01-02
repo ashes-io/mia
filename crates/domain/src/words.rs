@@ -30,6 +30,21 @@ impl Words {
         self.for_shell().is_some() || AgentCommand::read(&self.text).is_some()
     }
 
+    /// Several answers to one question.
+    pub fn together(answers: Vec<Self>) -> Self {
+        let texts = answers.iter().map(|it| &*it.text);
+        let texts: Vec<_> = texts.filter(|text| !text.is_empty()).collect();
+        Self {
+            text: texts.join("\n"),
+            pictures: answers
+                .iter()
+                .flat_map(|it| &it.pictures)
+                .copied()
+                .collect(),
+            ..Self::default()
+        }
+    }
+
     /// Whether there is nothing in it for an agent.
     pub fn is_empty(&self) -> bool {
         self.text.trim().is_empty() && self.pictures.is_empty()

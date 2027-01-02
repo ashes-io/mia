@@ -11,11 +11,12 @@ use gpui_kit::{
     div, transparent_black,
 };
 use mia_domain::{MessageId, SessionId};
+use mia_language::mentions::Mention;
 
 use super::{
     Conversation,
     find::{Part, highlight},
-    names::{Mention, general_mentions},
+    general_mentions,
     prose::{Flow, prose},
 };
 use crate::{ActiveLanguage as _, ActivePalette as _, closeup::Place, window::entries};
@@ -259,7 +260,7 @@ impl Conversation {
                 .session(self.session)
                 .and_then(|session| session.project)
         });
-        general_mentions(text, project, workbench, cx.language())
+        general_mentions(text, project, workbench, *cx.language())
     }
 
     /// Formatted Markdown with clickable blue `@` mentions and search highlights.
