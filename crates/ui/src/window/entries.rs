@@ -537,7 +537,7 @@ pub fn asked_by(
             let project = space.and_then(|space| workbench.project_name(space.project));
             let about = joined(about.into_iter().chain(project.map(Into::into)));
             let about = (!about.is_empty()).then(|| about.into());
-            card.asker(Some(bot.portrait), Called::bot(bot, l), about)
+            card.asker(Some(bot.portrait), Called::bot(bot, *l), about)
         }
         None => card.asker(None, about, None),
     }
@@ -780,7 +780,7 @@ pub fn session_that(
     let workbench = state.workbench();
     let session = workbench.session(session)?;
     let l = cx.language();
-    let title = Called::session(session, workbench, l);
+    let title = Called::session(session, workbench, *l);
     let bot = bot_beside(session, state, l);
     let details = [
         bot,
@@ -835,7 +835,7 @@ fn bot_beside(session: &Session, desk: &Desk, l: Language) -> Option<String> {
     let bot = desk.workbench().bot(session.bot()?)?;
     match session.role {
         Role::Home(_) => l.home_task_title(session, bot).map(|_| {
-            Called::home_bot(bot, session.template.as_deref(), l)
+            Called::home_bot(bot, session.template.as_deref(), *l)
                 .spoken()
                 .to_string()
         }),

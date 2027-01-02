@@ -16,8 +16,8 @@ use mia_domain::{
 
 use super::{automations, new_item};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Banner, Called, DecisionCard, Icon, KeyboardRing as _,
-    Language, STRONG, Stands, TextSize as _, Tones,
+    ActiveLanguage as _, ActivePalette as _, Banner, Called, DecisionCard, Drawn as _, Icon,
+    KeyboardRing as _, Language, STRONG, Stands, TextSize as _, Tones,
     asking::Asked,
     bot::pause_in,
     button, empty_state, height, icon_button, pt, radius, section_label,
@@ -331,7 +331,7 @@ impl BotItems {
                 .w_full()
                 .min_w_0()
                 .justify_start()
-                .child(Called::bot(bot, l).drawn(soft).title())
+                .child(Called::bot(bot, *l).drawn(soft).title())
         };
         let new_session = {
             let desk = self.desk.clone();

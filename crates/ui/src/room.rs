@@ -270,7 +270,7 @@ impl<'a> ProjectRoom<'a> {
             let Some(session_look) = look(session.id) else {
                 continue;
             };
-            let who = Called::speaker(session, workbench, l);
+            let who = Called::speaker(session, workbench, *l);
             let member = workbench
                 .mission_of(session.id)
                 .and_then(|m| m.member(session.id));
@@ -374,7 +374,7 @@ impl<'a> ProjectRoom<'a> {
             spectator_steps.push(SpectatorStep {
                 at: post.at,
                 portrait: workbench.portrait_of(author),
-                who: Called::party(author, workbench, l),
+                who: Called::party(author, workbench, *l),
                 duty: match author {
                     Party::Worker(sid) => workbench
                         .mission(post.mission)
@@ -424,7 +424,7 @@ impl<'a> ProjectRoom<'a> {
                     };
                     let judge_session = workbench.session(judge.session);
                     let who = judge_session
-                        .map(|s| Called::session(s, workbench, l))
+                        .map(|s| Called::session(s, workbench, *l))
                         .unwrap_or_else(|| l.someone_who_is_gone().into());
                     let pic = judge_session.and_then(|s| {
                         s.portrait.or_else(|| {
@@ -493,7 +493,7 @@ impl<'a> ProjectRoom<'a> {
                     spectator_steps.push(SpectatorStep {
                         at: msg.sent_at,
                         portrait: workbench.portrait_of(msg.from),
-                        who: Called::party(msg.from, workbench, l),
+                        who: Called::party(msg.from, workbench, *l),
                         duty: None,
                         summary: format!("{}: {}", l.message(msg), truncate_line(first, 120)),
                         session: match msg.from {
@@ -710,7 +710,7 @@ fn collect_decisions<'a, 'b>(
                 session: session.id,
                 inquiry: Box::new(inquiry),
                 portrait,
-                asker: Called::speaker(session, workbench, l),
+                asker: Called::speaker(session, workbench, *l),
                 numbered,
             });
         } else if session.state.needs_user(now) {
@@ -830,7 +830,7 @@ fn collect_threads(
         }
         threads.push(RoomThread {
             target: ThreadTarget::Session(session.id),
-            title: Called::session(session, workbench, l),
+            title: Called::session(session, workbench, *l),
             portrait: role_portrait(session, workbench),
             sign: Sign::of(Presence::of(&session.state, now)),
         });

@@ -15,7 +15,8 @@ use super::{
     prose::Flow,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Called, Icon, STRONG, TextSize as _, Tones,
+    ActiveLanguage as _, ActivePalette as _, Called, Drawn as _, Icon, STRONG, TextSize as _,
+    Tones,
     album::shown_pictures,
     button,
     closeup::Place,
@@ -208,7 +209,7 @@ impl Conversation {
             Some(whose) => portrait(whose, SPEAKS).into_any_element(),
             None => pictured(Icon::Agent, cx),
         };
-        let from = Called::party(message.from, &workbench, l);
+        let from = Called::party(message.from, &workbench, *l);
         let how = l.message(message);
         let head = said_by(from, how, message.sent_at, self.desk.read(cx).now(), cx);
         let words = div().reading().child(self.prose(

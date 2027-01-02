@@ -14,8 +14,9 @@ use mia_domain::{
 
 use super::{beside_each_other, head, page};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Banner, Called, Closeup, HEADING, KeyboardRing as _,
-    Language, Sign, Stands, Surfaces as _, TextSize as _, Tones, banner_pill, button, choice,
+    ActiveLanguage as _, ActivePalette as _, Banner, Called, Closeup, Drawn as _, HEADING,
+    KeyboardRing as _, Language, Sign, Stands, Surfaces as _, TextSize as _, Tones, banner_pill,
+    button, choice,
     conversation::{Flow, prose},
     declared::steps_line,
     empty_state, main_button,
@@ -468,7 +469,7 @@ impl Language {
         let of_item = item.filter(|_| waits || matches!(session.role, Role::Home(_)));
         let title = match of_item {
             Some(item) => item.title.clone().into(),
-            None => Called::session(session, workbench, self),
+            None => Called::session(session, workbench, *self),
         };
         let has_task_title = bot.is_some_and(|bot| self.home_task_title(session, bot).is_some());
         let who = match session.role {
@@ -478,11 +479,9 @@ impl Language {
                 None => name.map(|name| self.worker_of(&name)),
             },
             Role::Home(_) if of_item.is_none() && !has_task_title => None,
-            Role::Home(_) | Role::Run { .. } => bot.map(|bot| {
-                Called::home_bot(bot, session.template.as_deref(), self)
-                    .spoken()
-                    .into()
-            }),
+            Role::Home(_) | Role::Run { .. } => {
+                bot.map(|bot| Called::home_bot(bot, session.template.as_deref(), *self).spoken())
+            }
         };
         let job = bot.map(|bot| self.job_of(bot).to_owned());
         let project = workbench.project_name(session.project);

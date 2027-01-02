@@ -21,8 +21,8 @@ use super::{
     members::opens,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language, STRONG,
-    Sign, Surfaces as _, TextSize as _, Tones,
+    ActiveLanguage as _, ActivePalette as _, Called, Drawn as _, Icon, KeyboardRing as _, Language,
+    STRONG, Sign, Surfaces as _, TextSize as _, Tones,
     album::{Album, Thing, shown_pictures},
     choice, circle,
     conversation::{
@@ -787,7 +787,7 @@ impl BoardView {
         let head = div()
             .w_full()
             .child(
-                Called::party(from, workbench, l)
+                Called::party(from, workbench, *l)
                     .drawn(p.soft)
                     .font_weight(STRONG),
             )

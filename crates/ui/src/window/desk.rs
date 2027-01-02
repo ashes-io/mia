@@ -434,7 +434,7 @@ pub fn confirm_delete_session(
     let desk = desk.clone();
     views::settings::ask_once(
         move |l| {
-            let name = Called::session(&found, &workbench, l).spoken();
+            let name = Called::session(&found, &workbench, *l).spoken();
             let loss = match has_worktree {
                 true => l.delete_session_with_worktree_loss(),
                 false => l.delete_session_loss(),
@@ -624,12 +624,16 @@ impl Desk {
             && let Some(bot) = self.workbench.bot(space.bot)
         {
             if session.portrait.is_some() || session.position.is_some() {
-                return Called::home_bot(bot, session.template.as_deref(), l).spoken();
+                return Called::home_bot(bot, session.template.as_deref(), *l)
+                    .spoken()
+                    .into();
             }
             return l.bot(bot).into();
         }
         if self.has_own_name(session) {
-            return Called::session(session, &self.workbench, l).spoken();
+            return Called::session(session, &self.workbench, *l)
+                .spoken()
+                .into();
         }
         let bot = session.bot().and_then(|bot| self.workbench.bot(bot));
         if let Some(bot) = bot {

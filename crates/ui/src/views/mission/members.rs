@@ -61,8 +61,8 @@ impl MissionView {
         let now = scene.people.now;
         let session = one.session;
         let own = &scene.mission.terms.duties;
-        let name = Called::speaker(session, scene.workbench, l)
-            .name()
+        let name = Called::speaker(session, scene.workbench, *l)
+            .name
             .to_string();
         let (_, runs) = l.runs_on(&session.agent, &scene.people);
         let (_, at) = self.at(one, scene, cx);
@@ -81,8 +81,8 @@ impl MissionView {
         let now = scene.people.now;
         let session = one.session;
         let own = &scene.mission.terms.duties;
-        let name = Called::speaker(session, scene.workbench, l)
-            .name()
+        let name = Called::speaker(session, scene.workbench, *l)
+            .name
             .to_string();
         let (tile, runs) = l.runs_on(&session.agent, &scene.people);
         let (stands, at) = self.at(one, scene, cx);

@@ -44,7 +44,7 @@ pub use assets::{Assets, MONO, SANS};
 pub use browser::{
     Browser, BrowserProgram, BrowserView, Note, PageCanvas, TellFetched, Web, browser_setup,
 };
-pub use called::Called;
+pub use called::{Called, Drawn};
 pub use closeup::{Closeup, Earlier, Excerpt, News};
 pub use colors::{Filled, Palette, Tone};
 pub use controls::*;

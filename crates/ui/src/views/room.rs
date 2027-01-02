@@ -18,8 +18,8 @@ use mia_domain::{
 };
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language, STRONG,
-    Sign, Surfaces as _, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, Called, Drawn as _, Icon, KeyboardRing as _, Language,
+    STRONG, Sign, Surfaces as _, TextSize as _,
     album::{Album, Thing, shown_pictures},
     asking, circle,
     closeup::Change,
@@ -466,7 +466,7 @@ impl RoomView {
             let desk = self.desk.clone();
             thread_pill(
                 ElementId::named_usize("thread", nth),
-                label,
+                label.into(),
                 selected,
                 icon,
                 item.sign,
@@ -540,7 +540,7 @@ impl RoomView {
             .then(|| workbench.session(session_id))
             .flatten()
             .map(|session| {
-                let title = Called::session(session, workbench, l).spoken();
+                let title = Called::session(session, workbench, *l).spoken();
                 let target = workbench
                     .mission_of_session(session_id)
                     .or_else(|| workbench.mission_of(session_id))
@@ -627,7 +627,7 @@ impl RoomView {
         let now = self.desk.read(cx).now();
         let session = workbench.session(session_id);
         let called = session
-            .map(|s| Called::speaker(s, workbench, l))
+            .map(|s| Called::speaker(s, workbench, *l))
             .unwrap_or_else(|| l.someone_who_is_gone().into());
         let spoken_name = called.spoken();
         let pic = match session {
@@ -811,7 +811,7 @@ impl RoomView {
                 let items = roles.iter().map(|session| {
                     let id = session.id;
                     let desk = self.desk.clone();
-                    let called = Called::speaker(session, workbench, l);
+                    let called = Called::speaker(session, workbench, *l);
                     let spoken_label = format!("{}, {}", called.spoken(), l.progress(session, now));
                     let duty = workbench
                         .mission_of(id)
@@ -946,7 +946,7 @@ impl RoomView {
                 .then(|| decision.origin_session(workbench))
                 .flatten()
                 .and_then(|sid| workbench.session(sid))
-                .map(|session| Called::session(session, workbench, l).spoken())
+                .map(|session| Called::session(session, workbench, *l).spoken())
         };
         let mut cards = Vec::new();
         for decision in decisions {
@@ -964,7 +964,9 @@ impl RoomView {
                     asker,
                     numbered,
                 } => {
-                    let about = origin.filter(|label| *label != asker.spoken());
+                    let about = origin
+                        .filter(|label| *label != asker.spoken())
+                        .map(Into::into);
                     let mut card =
                         asking::card(&self.desk, *session, inquiry, Shown::InPlace, window, cx)
                             .asker(*portrait, asker.clone(), about)

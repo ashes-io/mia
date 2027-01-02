@@ -29,7 +29,7 @@ use super::{
     words::joined,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language,
+    ActiveLanguage as _, ActivePalette as _, Called, Drawn as _, Icon, KeyboardRing as _, Language,
     Measures as _, PLAIN, Sign, Surfaces as _, TextSize as _, button, choice, height, icon_button,
     mission::MissionStands,
     portrait, pt,
@@ -434,7 +434,7 @@ pub fn title_of(content: Option<Content>, desk: &Desk, cx: &App) -> Called {
     let name = match content {
         Some(Content::Session(session)) => {
             let session = desk.workbench().session(session);
-            session.map(|session| Called::session(session, desk.workbench(), l))
+            session.map(|session| Called::session(session, desk.workbench(), *l))
         }
         Some(Content::Page(_, page)) => {
             let found = desk.web().read(cx).find(page);
@@ -557,7 +557,7 @@ fn whose(session: &Session, desk: &Desk, cx: &App) -> String {
             let bot_meta = bot
                 .filter(|b| l.home_task_title(session, b).is_some())
                 .map(|b| {
-                    Called::home_bot(b, session.template.as_deref(), l)
+                    Called::home_bot(b, session.template.as_deref(), *l)
                         .spoken()
                         .to_string()
                 });
@@ -766,7 +766,7 @@ pub fn chooser(
             if !has_filter || trimmed.is_empty() {
                 return true;
             }
-            let title = Called::session(session, workbench, l).spoken();
+            let title = Called::session(session, workbench, *l).spoken();
             let bot = session
                 .bot()
                 .and_then(|bot| workbench.bot(bot))

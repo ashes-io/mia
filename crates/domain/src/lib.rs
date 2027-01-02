@@ -136,7 +136,7 @@ pub use schedule::{Cron, CronError, Due, Schedule, Weekly};
 pub use secret::{KeyringError, Secret};
 pub use session::{
     Dialog, Obstacle, Outcome, Role, Session, SessionInstructions, SessionState, Signal, Spent,
-    title_of,
+    title_of, with_workers,
 };
 pub use session_look::SessionLook;
 pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};

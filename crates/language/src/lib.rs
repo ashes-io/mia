@@ -26,6 +26,7 @@
 //! mia needs besides, such as the fonts to look in, is in `common.ftl`.
 
 pub mod acts;
+mod called;
 mod catalogue;
 mod domain;
 mod mission;
@@ -37,6 +38,7 @@ mod spacing;
 mod standing;
 pub mod work;
 
+pub use called::Called;
 pub use domain::joined;
 pub use region::Day;
 pub use standing::Standing;

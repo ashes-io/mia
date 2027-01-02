@@ -696,7 +696,7 @@ impl Language {
     fn bot_entries(self, workbench: &Workbench) -> impl Iterator<Item = Entry> {
         let bots = workbench.bots.iter();
         bots.map(move |bot| {
-            let name = Called::bot(bot, self).spoken();
+            let name = Called::bot(bot, *self).spoken();
             Entry::new(Goal::Home(bot.id), name, self.job_of(bot))
         })
     }
@@ -743,7 +743,7 @@ impl Language {
         let bot = session.bot().and_then(|bot| workbench.bot(bot));
         let bot_label = bot.map(|bot| match session.role {
             mia_domain::Role::Home(_) if self.home_task_title(session, bot).is_some() => {
-                Called::home_bot(bot, session.template.as_deref(), self)
+                Called::home_bot(bot, session.template.as_deref(), *self)
                     .spoken()
                     .to_string()
             }
@@ -751,7 +751,7 @@ impl Language {
         });
         let about = [bot_label, workbench.project_name(session.project)];
         let about = joined(about.into_iter().flatten());
-        let name = Called::session(session, workbench, self).spoken();
+        let name = Called::session(session, workbench, *self).spoken();
         Entry::new(Goal::Session(session.id), name, about).also(self.to_find_a_session())
     }
 

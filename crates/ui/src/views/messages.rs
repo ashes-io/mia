@@ -17,8 +17,8 @@ use mia_domain::{
 
 use super::{has_room_for_both, head, side_by_side};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language, Row,
-    STRONG, Sign, Surfaces as _, TextSize as _, Tones,
+    ActiveLanguage as _, ActivePalette as _, Called, Drawn as _, Icon, KeyboardRing as _, Language,
+    Row, STRONG, Sign, Surfaces as _, TextSize as _, Tones,
     album::{Album, Thing, shown_pictures},
     button, choice, circle,
     conversation::{
@@ -566,7 +566,7 @@ impl Talk {
         };
         let picture = match session_of(message.from) {
             Some(session) => base::Button::new(("message-portrait", message.id.0 as usize))
-                .accessibility_label(Called::party(message.from, workbench, l).spoken())
+                .accessibility_label(Called::party(message.from, workbench, *l).spoken())
                 .on_click(entries::opens(&self.desk, session.into()))
                 .keyboard_ring(cx)
                 .rounded(SPEAKS * 0.24)
@@ -575,7 +575,7 @@ impl Talk {
             None => picture,
         };
         let party_header = |slot: &'static str, party: Party, strong: bool| {
-            let called = Called::party(party, workbench, l);
+            let called = Called::party(party, workbench, *l);
             let label = called.spoken();
             let drawn = called
                 .drawn(p.soft)
