@@ -3117,11 +3117,11 @@ fn with_paired_devices(l: Language) -> State {
         service_name: "studio.example".into(),
         tls: RemoteTls::Own,
         port: 7443,
-        public_address: Some("studio.example:7443".into()),
-        addresses: vec!["198.51.100.12:7443".into()],
+        public_address: None,
+        addresses: vec!["192.0.2.20:7443".into()],
         fingerprint: "9f2a7c4e18b0d365a1c4f82e7b9031d4c6e8f0123456789abcdef0123456789a".into(),
         pairing: Some(PairingOffer {
-            code: "mia1-eyJhIjoiMTk4LjUxLjEwMC4xMjo3NDQzIiwic2VjcmV0IjoiZmljdGlvbmFsIn0".into(),
+            code: "mia1-eyJhIjoiMTkyLjAuMi4yMDo3NDQzIiwiZiI6IjlmMmE3YzRlMThiMGQzNjVhMWM0ZjgyZTdiOTAzMWQ0YzZlOGYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWEiLCJzIjoiNWQwYzQxZjJhOTdlNGIzODg2ZDFlMGI3YzJmNWE5MTMifQ".into(),
             expires_at: now + SignedDuration::from_secs(540),
         }),
         devices: vec![

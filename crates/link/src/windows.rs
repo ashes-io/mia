@@ -62,12 +62,12 @@ use crate::{
 /// The windows of the service, and whoever else speaks to it. Dropping this hangs up on them.
 pub struct Windows(Arc<Shared>);
 
-/// A weak handle through which connections from other computers enter [`Windows`] while it lives.
+/// A weak handle through which connections from other devices enter [`Windows`] while it lives.
 #[derive(Clone)]
 pub struct Doorway(Weak<Shared>);
 
 impl Doorway {
-    /// Serves a caller from another computer that has already opened WebSocket frames, proved who
+    /// Serves a caller from another device that has already opened WebSocket frames, proved who
     /// it is and understands this end.
     pub(crate) fn serve_authenticated(
         &self,

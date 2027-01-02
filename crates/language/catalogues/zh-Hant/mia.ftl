@@ -20,7 +20,7 @@ usage =
            mia [OPTIONS] quit        結束Mia，有工作進行時先詢問
            mia [OPTIONS] quit --now  結束Mia，中斷正在進行的工作
            mia [OPTIONS] service     不開視窗執行，直到沒有事情可做
-           mia [OPTIONS] devices     檢視或修改其他電腦的連線權限（on、off、pair、turn-away）
+           mia [OPTIONS] devices     檢視或修改其他裝置的連線權限（on、off、pair、turn-away）
            mia [OPTIONS] connect CODE [--name NAME]
                                      將這台電腦與另一台電腦上的Mia配對
            mia [OPTIONS] disconnect [--all | NAME]

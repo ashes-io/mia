@@ -19,6 +19,7 @@ use mia_domain::{
 use super::{
     ask_once,
     page::{Group, group, page},
+    qr_code::qr_code,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, STRONG, Sign, Surfaces as _,
@@ -450,7 +451,7 @@ impl Devices {
                 .small(),
             );
         }
-        group(l.access_from_other_computers(), form(lines, cx)).about(l.paired_device_warning())
+        group(l.access_from_other_devices(), form(lines, cx)).about(l.paired_device_warning())
     }
 
     fn pairing_group(&self, l: Language, cx: &mut Context<Self>) -> Group {
@@ -488,32 +489,54 @@ impl Devices {
                 let cancel = button("cancel-code", l.cancel()).on_click(cx.listener(
                     |this, _, window, cx| this.apply(RemoteChange::CancelPairing, window, cx),
                 ));
-                div()
-                    .p(pt(14.))
+                let ways = div()
                     .v_flex()
-                    .gap(pt(10.))
-                    .card(cx)
+                    .gap(pt(2.))
+                    .child(spoken(l.scan_the_pairing_code()).list().font_weight(STRONG))
                     .child(
-                        div()
-                            .id("pairing-code-well")
-                            .test_support()
-                            .p(pt(10.))
-                            .well(cx)
-                            .child(spoken(offer.code.clone()).code().label()),
+                        spoken(l.or_paste_the_pairing_code())
+                            .label()
+                            .text_color(p.soft),
+                    );
+                let well = div()
+                    .id("pairing-code-well")
+                    .test_support()
+                    .p(pt(10.))
+                    .well(cx)
+                    .child(spoken(offer.code.clone()).code().label());
+                let foot = div()
+                    .h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(pt(8.))
+                    .child(
+                        spoken(l.one_time_code_left(&left))
+                            .label()
+                            .text_color(p.soft),
                     )
                     .child(
                         div()
+                            .ml_auto()
                             .h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap(pt(8.))
-                            .child(
-                                spoken(l.one_time_code_left(&left))
-                                    .label()
-                                    .text_color(p.soft),
-                            )
-                            .child(div().h_flex().gap(pt(6.)).child(cancel).child(copy)),
+                            .gap(pt(6.))
+                            .children([cancel, copy]),
+                    );
+                div()
+                    .p(pt(14.))
+                    .h_flex()
+                    .flex_wrap()
+                    .items_start()
+                    .gap(pt(14.))
+                    .card(cx)
+                    .children(qr_code(&offer.code, l.pairing_code_to_scan()))
+                    .child(
+                        div()
+                            .v_flex()
+                            .flex_1()
+                            .min_w(pt(240.))
+                            .gap(pt(10.))
+                            .children([ways.into_any_element(), well.into_any_element()])
+                            .child(foot),
                     )
             }
             None => div().p(pt(14.)).h_flex().card(cx).child(
@@ -630,7 +653,7 @@ impl Render for Devices {
         let l = cx.language();
         let left = [self.environments_group(l, cx), self.access_group(l, cx)];
         let right = [self.pairing_group(l, cx), self.devices_group(l, cx)];
-        page(l.other_computers(), l.other_computers_about())
+        page(l.other_devices(), l.other_devices_about())
             .left(left)
             .right(right)
     }

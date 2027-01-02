@@ -255,10 +255,10 @@ made-with = Made with
 what-others-have-made = What others have made and Mia contains: code, fonts and icons
 show-the-licences = Show the licences
 
-# Using mia from another computer.
-other-computers = Other computers
-other-computers-about = Pair another computer once to open windows of this Mia from there.
-access-from-other-computers = Access from other computers
+# Using mia from another computer or a phone.
+other-devices = Other devices
+other-devices-about = Pair a phone or another computer once, and use this Mia from there.
+access-from-other-devices = Access from other devices
 paired-device-warning = Whoever has a paired device can do with this machine whatever you can: read and change files in projects, run commands through agents, and use your keys.
 allow-paired-devices = Allow paired devices
 name-of-this-computer = Name of this computer
@@ -276,6 +276,9 @@ pair-a-device = Pair a device
 turn-on-to-pair = Turn on access above before pairing a device.
 one-time-code-left = Valid for { $left } · works once
 copy-pairing-code = Copy code
+pairing-code-to-scan = Pairing code to scan
+scan-the-pairing-code = Scan it with Mia on your phone
+or-paste-the-pairing-code = On a computer, paste the code into Mia instead.
 paired-devices = Paired devices
 no-paired-devices = No device is paired yet.
 connected-now = Connected now
@@ -294,9 +297,9 @@ work-on-this-computer = Work on this computer
 connect-error-invalid-code = The pairing code is not valid.
 connect-error-code-rejected = The pairing code was rejected, expired, or used already.
 connect-error-untrusted-certificate = The certificate of the other computer does not match the pairing code.
-connect-error-turned-away = This device was turned away or access from other computers is off.
+connect-error-turned-away = This device was turned away or access from other devices is off.
 connect-error-too-many-attempts = Too many attempts; wait a moment and try again.
-connect-error-version-mismatch = The other computer runs Mia { $service }, and this computer has { $window }.
+connect-error-version-mismatch = The other computer runs Mia { $service }, and this device has { $window }.
 connect-error-unencrypted-address = An unencrypted address is allowed only on 127.0.0.1 or ::1.
 
 unlimited = Unlimited

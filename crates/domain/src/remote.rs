@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{DeviceId, any_path};
 
-/// How connections from other computers are encrypted.
+/// How connections from other devices are encrypted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RemoteTls {
     /// mia listens with its own self-generated certificate, pinned by the pairing code.
@@ -15,7 +15,7 @@ pub enum RemoteTls {
     Proxy,
 }
 
-/// A paired computer that may open windows of this service.
+/// A paired computer or phone that may use this service.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairedDevice {
     pub id: DeviceId,
@@ -32,7 +32,7 @@ pub struct PairingOffer {
     pub expires_at: Timestamp,
 }
 
-/// How access from other computers stands right now on the service.
+/// How access from other devices stands right now on the service.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteStatus {
     pub enabled: bool,
@@ -46,7 +46,7 @@ pub struct RemoteStatus {
     pub devices: Vec<PairedDevice>,
 }
 
-/// Something the user changes about access from other computers.
+/// Something the user changes about access from other devices.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RemoteChange {
     SetEnabled(bool),
@@ -76,13 +76,11 @@ pub enum ConnectError {
     CodeRejected,
     #[error("the certificate of the other computer does not match the pairing code")]
     UntrustedCertificate,
-    #[error("this device was turned away or access from other computers is off")]
+    #[error("this device was turned away or access from other devices is off")]
     TurnedAway,
     #[error("too many attempts; wait a moment and try again")]
     TooManyAttempts,
-    #[error(
-        "the other computer runs Mia {service_version}, and this computer has {window_version}"
-    )]
+    #[error("the other computer runs Mia {service_version}, and this device has {window_version}")]
     VersionMismatch {
         service_version: String,
         window_version: String,

@@ -1,4 +1,4 @@
-//! Reaching a service from another computer: TLS with mia's own certificate or a local proxy,
+//! Reaching a service from another device: TLS with mia's own certificate or a local proxy,
 //! one-time pairing codes, per-device Ed25519 keys, and pre-authentication limits.
 //!
 //! What both ends share is here. Each has a module of its own for the rest.

@@ -44,9 +44,9 @@ pub enum Wish {
     Follow(Option<Matter>),
     /// To have it end.
     Quit,
-    /// To see how access from other computers stands.
+    /// To see how access from other devices stands.
     RemoteStatus,
-    /// To change access from other computers without opening a window.
+    /// To change access from other devices without opening a window.
     ChangeRemote(RemoteChange),
 }
 
@@ -65,7 +65,7 @@ pub enum Reaction {
     /// It takes a window, and none is open. The caller opens one and sees to this wish there. It
     /// may be another one than theirs, if the service had them start.
     OpenWindow(Wish),
-    /// How access from other computers stands now, or why that could not be changed.
+    /// How access from other devices stands now, or why that could not be changed.
     Remote(Result<RemoteStatus, String>),
 }
 
@@ -97,9 +97,9 @@ pub enum Request {
     Quit,
     /// Whether the user looks at the window from now on.
     IsSeen(bool),
-    /// How access from other computers stands right now.
+    /// How access from other devices stands right now.
     RemoteStatus,
-    /// Changes access from other computers and returns how it stands now.
+    /// Changes access from other devices and returns how it stands now.
     ChangeRemote(RemoteChange),
     /// Takes the text of the service's last crash report, if there is one not yet told.
     TakeCrashReport,

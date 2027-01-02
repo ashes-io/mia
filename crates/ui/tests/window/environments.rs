@@ -58,9 +58,9 @@ async fn already_used_local_install_binds_remote_from_header_switcher_and_switch
         [EnvironmentTarget::Remote(studio.device_id)]
     );
 
-    // Open Settings -> Other computers and manage multiple environments.
+    // Open Settings -> Other devices and manage multiple environments.
     user.click("Settings");
-    user.click("Other computers");
+    user.click("Other devices");
     assert!(user.everything().contains("Environments"));
     assert!(user.everything().contains("studio.example"));
     assert!(user.everything().contains("198.51.100.10:7443"));
@@ -112,7 +112,7 @@ async fn settings_renames_and_removes_saved_environments_with_confirmation(
     let mut user = User::with(Ok(Arc::new(sample::workbench(Language::EN))), backstage, cx).await;
 
     user.click("Settings");
-    user.click("Other computers");
+    user.click("Other devices");
     assert!(user.everything().contains("studio.example"));
     assert!(user.everything().contains("prod.example"));
 
@@ -276,7 +276,7 @@ async fn connect_errors_and_remote_lost_warning_localize_across_languages(cx: &m
     user.click("日本語");
     user.click("設定を閉じる");
     let ja = user.everything();
-    assert!(ja.contains("別のコンピューターは"), "{ja}");
+    assert!(ja.contains("接続先のコンピューターのMiaは"), "{ja}");
     assert!(!ja.contains("runs Mia"), "{ja}");
 }
 

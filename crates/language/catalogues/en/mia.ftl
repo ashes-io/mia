@@ -24,7 +24,7 @@ usage =
            mia [OPTIONS] quit        end Mia, and ask first if something is at work
            mia [OPTIONS] quit --now  end Mia, and cut off what is at work
            mia [OPTIONS] service     work without a window, as long as there is something to do
-           mia [OPTIONS] devices     show or change access from other computers (on, off, pair, turn-away)
+           mia [OPTIONS] devices     show or change access from other devices (on, off, pair, turn-away)
            mia [OPTIONS] connect CODE [--name NAME]
                                      pair this computer with another computer's Mia
            mia [OPTIONS] disconnect [--all | NAME]

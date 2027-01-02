@@ -1062,7 +1062,7 @@ async fn custom_templates_and_custom_duties_are_created_edited_and_removed(
 }
 
 #[gpui_kit::test]
-async fn other_computers_shows_warning_turns_on_pairs_and_turns_away_a_device(
+async fn other_devices_shows_warning_turns_on_pairs_and_turns_away_a_device(
     cx: &mut TestAppContext,
 ) {
     let mut user = User::of(sample::workbench(Language::EN), cx).await;
@@ -1078,7 +1078,7 @@ async fn other_computers_shows_warning_turns_on_pairs_and_turns_away_a_device(
             connected: true,
         });
     user.click("Settings");
-    user.click("Other computers");
+    user.click("Other devices");
 
     let text = user.everything();
     assert!(
@@ -1100,6 +1100,11 @@ async fn other_computers_shows_warning_turns_on_pairs_and_turns_away_a_device(
 
     user.click("Pair a device");
     assert!(user.everything().contains("mia1-test-one-time-code"));
+    assert!(user.sees("Scan it with Mia on your phone"));
+    let scannable = user.find("Pairing code to scan").bounds().size;
+    assert!(scannable.width >= px(180.) && scannable.width == scannable.height);
+    user.click("Cancel");
+    assert!(!user.sees("Pairing code to scan"));
 
     assert!(user.everything().contains("Laptop"));
     user.click("Turn away");

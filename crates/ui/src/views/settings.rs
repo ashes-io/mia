@@ -17,6 +17,7 @@ mod notices;
 mod page;
 pub mod places;
 mod program;
+mod qr_code;
 mod templates;
 mod user;
 mod words;
@@ -499,7 +500,7 @@ impl Language {
             Part::Look => self.look_and_language(),
             Part::Notices => self.notifications(),
             Part::Keys => self.shortcuts(),
-            Part::Devices => self.other_computers(),
+            Part::Devices => self.other_devices(),
             Part::Program => self.start_and_version(),
             Part::Agents => self.agents(),
             Part::Templates => self.bot_templates(),

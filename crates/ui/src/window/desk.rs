@@ -87,7 +87,7 @@ pub enum Spot {
     Look,
     Notices,
     Keys,
-    /// Using mia from another computer, and paired devices.
+    /// Using mia from another device, and paired devices.
     Devices,
     /// When mia starts by itself, and which one it is.
     Program,
