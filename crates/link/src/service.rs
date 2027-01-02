@@ -14,8 +14,9 @@ use std::{
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
     AgentId, AutomationId, BotFile, ChangedFile, Command, ConnectError, Event, FolderListing,
-    Installation, KeptWorkflow, Loss, ModelSpec, Picture, PictureId, Position, ProjectId, Refused,
-    Review, Run, Secret, SessionId, SessionInstructions, Space, Trouble, Workbench, Written,
+    Installation, KeptWorkflow, Loss, ModelSpec, Picture, PictureId, Position, Profile, ProjectId,
+    Refused, Review, Run, Secret, SessionId, SessionInstructions, Space, Trouble, Workbench,
+    Written,
 };
 use mia_models::{Draft, Helper};
 use mia_news::{Answer, Feed, Follower, News, Page};
@@ -497,6 +498,11 @@ impl Service {
         session: Option<SessionId>,
     ) -> Answer<Vec<String>> {
         self.look(Ask::ListFiles { project, session })
+    }
+
+    /// Every agent there is with the present settings, whether it is installed or not.
+    pub fn agents(&self) -> Answer<Vec<Profile>> {
+        self.look(Ask::Agents)
     }
 
     /// Asks an agent for its models. It is started for that, which can take seconds.

@@ -102,6 +102,7 @@ pub enum Ask {
     ListFolder(#[serde(with = "any_path::option")] Option<PathBuf>),
     #[cfg(feature = "browser")]
     Browser(AskBrowser),
+    Agents,
     Models(AgentId),
     Find(AgentId),
     DeleteVariable {

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{AgentId, Mode, PermissionMode};
 
 /// What there is to know about an agent before it runs.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub id: AgentId,
     pub name: String,
@@ -43,13 +43,13 @@ impl Profile {
 }
 
 /// The small tile by which the user knows an agent wherever there is no room for its name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentTile {
     pub letter: char,
     pub color: TileColor,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TileColor {
     Orange,
     Graphite,
@@ -59,7 +59,7 @@ pub enum TileColor {
 }
 
 /// What an agent can do in one mode.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Capabilities {
     /// Those to choose from. Empty if only the agent itself decides what it may do.
     pub permissions: Vec<PermissionMode>,

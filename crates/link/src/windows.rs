@@ -803,6 +803,7 @@ impl Caller {
             Ask::Browser(AskBrowser::DownloadBrowser) => {
                 self.follow(number, download.follow((self.id, number), programs))
             }
+            Ask::Agents => self.once(number, engine.agents()),
             Ask::Models(agent) => self.once(number, engine.models(agent)),
             Ask::Find(agent) => self.once(number, engine.find(agent)),
             Ask::DeleteVariable { agent, name } => {

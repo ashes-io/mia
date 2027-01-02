@@ -163,10 +163,8 @@ fn an_agent_that_the_user_has_added_is_there_until_they_remove_it() {
         custom: vec![own.clone()],
         ..none.clone()
     };
-    let known = bench.engine.agents(&none).len();
-    let added = bench.engine.agents(&settings).split_off(known);
-    assert_eq!(added.len(), 1);
-    assert_eq!((&added[0].id, &*added[0].name), (&own.id, "Own"));
+    let agents = || bench.engine.agents().wait().unwrap();
+    let known = agents();
 
     let find = || bench.engine.find(own.id.clone()).wait();
     let set = |settings: &AgentSettings| {
@@ -179,8 +177,12 @@ fn an_agent_that_the_user_has_added_is_there_until_they_remove_it() {
     assert_eq!(find(), Err(unknown.clone()));
     set(&settings);
     assert!(find().unwrap().program.ends_with("sh"));
+    let added = agents().split_off(known.len());
+    assert_eq!(added.len(), 1);
+    assert_eq!((&added[0].id, &*added[0].name), (&own.id, "Own"));
     set(&none);
     assert_eq!(find(), Err(unknown));
+    assert_eq!(agents(), known);
 }
 
 #[test]

@@ -238,6 +238,9 @@ fn what_only_the_engine_knows_can_be_asked_for() {
     let house = House::new();
     let window = house.window();
     let agent = || AgentId(SCRIPTED.into());
+    let agents = window.agents().wait().unwrap();
+    assert_eq!(agents[0].id, agent());
+    assert_eq!(agents, house.bench.engine.agents().wait().unwrap());
     let models = window.models(agent()).wait().unwrap();
     assert_eq!(models[0].name, "Large");
     let found = window.find(agent()).wait().unwrap();
