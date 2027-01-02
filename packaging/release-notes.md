@@ -1,41 +1,21 @@
 供试用的早期版本。 · An early release, to try out.
 
-![在开始页选择 agent、模型和权限 / Choosing the agent, its model and what it may do on Start](https://raw.githubusercontent.com/ashes-io/mia/9fb617a5e30cbe726987428e57067d90a3ee5449/easier-to-use/start/agent.webp)
+![在设置的 agent 列表中用开关屏蔽 agent / Blocking an agent with its switch in the settings](https://raw.githubusercontent.com/ashes-io/mia/c1d9e0c950719a288ab42990e8f31b73276b8829/block-an-agent-0101/settings-blocked-agents-light-en.png)
 
 <sub>由 Mia 自身绘制，内容为虚构示例。 · Drawn by Mia itself, with made-up content.</sub>
 
 ## @VERSION@ 更新内容
 
-这一版的重点是更顺手：第一个任务少走弯路，输入方式和各家 CLI 一致，团队遇到问题时自己接着做。
+**屏蔽不想用的 agent**（`PR #421`）
 
-**输入框的写法与 agent 自己的 CLI 一致**（`PR #394`、`PR #406`）
+- 在“设置 → Agent”列表里，每个 agent 都有一个开关。关闭后，Mia 不会启动它，不会自己选它，也不会在任何地方提供它。
+- 正在进行的回合会做完。设定用它的 bot 由你的默认 agent 接手新工作，权限不会变大。
+- 已有的会话仍可查看，旁边就能解除屏蔽。你的其他设置都不改动，重新打开开关就全部恢复。
 
-- `/` 列出 agent 的命令，`$` 列出 Codex 的技能，`@` 列出文件、子代理和可以对话的对象。`/compact`、`/review` 等内置命令真正执行，不再当作普通文字发给模型。
-- `!` 让 shell 执行后面的内容，输出直接显示在对话里。只有你在会话输入框里写下的 `!` 才会执行。
-- 聊天里没有的命令会明确提示，不占用模型的一次回合。
+**Mia 以自己的名字运行 agent**（`PR #415`）
 
-**开始一个任务**（`PR #383`、`PR #392`、`PR #393`）
-
-- 在“开始”页就能添加项目、选择 agent、模型和权限；没有安装 agent 时会告诉你怎么安装。
-- 读取你信任的项目不再询问；在自己副本里工作的成员可以直接改文件，执行命令仍会询问。
-- 有新结果的会话带蓝点，可以重命名。`Ctrl N` 新建会话，`Ctrl J` 跳到下一件等你处理的事。
-
-**改动与审阅**（`PR #395`、`PR #396`、`PR #398`）
-
-- 直接在项目文件夹里工作的会话，也能逐行查看未提交的改动并留下评论。
-- `.worktreeinclude` 里列出的忽略文件（例如 `.env`）会带到成员的副本中。
-
-**多个 agent 协作**（`PR #377`、`PR #391`、`PR #401`–`PR #405`）
-
-- 有工作在身的成员回合失败后会自动重试三次；某个 agent 一直失败时，由团队里的下一个接手。
-- 任务成员可以不经询问做什么，只需说一次，对之后加入的成员也有效。
-- 工作流里能看清谁在做什么；等你确认的任务卡片一直在视线内。
-- 内置角色模板增加到 18 个，除技术负责人外都可以单独停用。
-- 提问的答案用 `Alt 1`、`Alt 2` 直接选择，键盘焦点在哪里都可以。
-
-**自动化**（`PR #399`、`PR #400`）
-
-- 不需要先有 bot 就能设置自动化；等你批准时，它会说明在等什么。
+- 在聊天中，Claude Code、Codex 和 OpenCode 会如实告诉服务商，驱动它们的程序是 Mia。此前 Mia 让 Codex 自称 Codex。
+- **升级时请注意**：如果你的网关只接受 Codex 自己的名称，升级后它会拒绝请求。请在“设置 → Agent → Codex → 环境变量”中，将 `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` 设为 `codex_cli_rs`。
 
 ## 安装
 
@@ -73,36 +53,16 @@ Arch 上还需要适合你显卡的 Vulkan 驱动：`vulkan-radeon`、`vulkan-in
 
 ## What's new in @VERSION@
 
-This version is about being easier to use: fewer detours in the first task, a field that works like each agent's own CLI, and teams that go on by themselves when something fails.
+**Block an agent that you do not want** (`PR #421`)
 
-**You write to an agent as in its own CLI** (`PR #394`, `PR #406`)
+- Every agent has a switch in the settings, under **Agents**. Switched off, Mia starts it for nothing, never chooses it by itself and offers it nowhere.
+- A turn that is under way is finished. A bot that is set to the agent begins new work with your usual one, and may do no more than it was allowed.
+- Conversations with it can still be read, and unblock it right there. Nothing else that you have set up is changed, so switching it on again brings all of it back.
 
-- `/` offers the commands of the agent, `$` the skills of Codex, and `@` files, subagents and everybody you can speak to. Built-in commands such as `/compact` and `/review` are carried out and no longer go to the model as plain text.
-- `!` has the shell run the rest, and what it prints stands in the conversation. Only an exclamation mark that you write in the field of a session is run.
-- A command that does not exist in the chat gets a line that says so, and costs no turn of the model.
+**Mia runs agents under its own name** (`PR #415`)
 
-**Beginning a task** (`PR #383`, `PR #392`, `PR #393`)
-
-- On Start you add a project and choose the agent, its model and what it may do. Without any agent, Start tells how to install one.
-- Reading a project that you trust no longer asks. Members who work in a copy of their own change files there freely; commands still ask.
-- Sessions with news have a blue dot, and can be renamed. `Ctrl N` begins a session, `Ctrl J` leads to the next thing that waits for you.
-
-**Changes and review** (`PR #395`, `PR #396`, `PR #398`)
-
-- A session that works right in the project's folder shows what is not committed there, line by line, and takes your comments.
-- Ignored files that `.worktreeinclude` names, such as `.env`, come along into the copies of the members.
-
-**Agents working together** (`PR #377`, `PR #391`, `PR #401`–`PR #405`)
-
-- Whoever has a job tries again up to three times after a failed turn, and the next in the team takes over from an agent that keeps failing.
-- What the members of a mission may do without asking is said once, and goes for those that come later too.
-- A workflow shows who does what, and the card of a mission that waits for you stays in sight.
-- There are 18 built-in role templates, and each but the tech lead can be switched off.
-- `Alt 1`, `Alt 2` … answer a question from wherever the keyboard is.
-
-**Automations** (`PR #399`, `PR #400`)
-
-- An automation can be set up without a bot, and says what it waits for when it needs your approval.
+- In a chat, Claude Code, Codex and OpenCode tell their provider truthfully that Mia is the program that drives them. Until now Mia had Codex introduce itself as Codex.
+- **When you upgrade**: a gateway that accepts Codex only under its own name will refuse it from now on. Set the variable `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` to `codex_cli_rs` in the settings, under **Agents**, **Codex**, **Environment**.
 
 ## Install
 
