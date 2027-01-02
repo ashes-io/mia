@@ -1,7 +1,7 @@
 //! Times and rules in words that nobody has to know cron for.
 
 use jiff::{Timestamp, tz::TimeZone};
-use mia_domain::{Outcome, RunResult, Schedule, Setback, Wake, Watch, Weekly};
+use mia_domain::{Outcome, RunResult, Schedule, Wake, Watch, Weekly};
 use mia_language::Day;
 
 use crate::Language;
@@ -66,12 +66,6 @@ impl Language {
             [] => events,
             about => self.events_about(&self.row(about), &events),
         }
-    }
-
-    /// How often it has failed, and when mia tries again.
-    pub fn tried(self, setback: &Setback, now: Timestamp, zone: &TimeZone) -> String {
-        let again = self.moment(setback.retry_at.max(now), now, zone);
-        self.failed_and_tries_again(&again, setback.times)
     }
 
     /// What has come of a run.

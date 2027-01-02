@@ -15,6 +15,7 @@ mod chain;
 mod command;
 mod conversation;
 mod duty;
+mod evidence;
 mod formation;
 mod gate;
 mod github;
@@ -32,6 +33,7 @@ mod model;
 mod notices;
 mod outline;
 mod page;
+mod panel;
 mod part;
 mod picture;
 mod portrait;
@@ -55,6 +57,7 @@ mod template;
 mod transcript;
 mod trouble;
 mod user;
+mod wanted;
 mod words;
 mod work_kind;
 mod workbench;
@@ -81,6 +84,7 @@ pub use command::{
 };
 pub use conversation::{Conversation, Said};
 pub use duty::{CustomDuty, Duty, Manner};
+pub use evidence::Evidence;
 pub use formation::{Arrangement, Formation, Leads, NeedsApproval, TalksWith};
 pub use gate::{
     Fault, FaultPlace, Finding, Gate, GateError, HandedIn, Judge, Judgement, NextJudge, Round,
@@ -118,6 +122,7 @@ pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionVa
 pub use notices::NoticeSettings;
 pub use outline::{Outline, Thing};
 pub use page::{PageId, PageNews, PageRequest, PageRequests, Permit, Until, Wish};
+pub use panel::Panel;
 pub use part::{Part, PartError};
 pub use picture::{NoPicture, Picture, PictureKind};
 pub use portrait::{Animal, Character, Gender, Person, Portrait};
@@ -157,6 +162,7 @@ pub use transcript::{
 };
 pub use trouble::{DataError, Trouble};
 pub use user::UserSettings;
+pub use wanted::Wanted;
 pub use words::Words;
 pub use work_kind::WorkKind;
 pub use workbench::{Matter, Need, Overview, UnderWay, Work, Workbench};

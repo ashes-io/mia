@@ -1,4 +1,4 @@
-use mia_domain::{Bot, Party, Role, Session, Workbench};
+use mia_domain::{Bot, Party, Profile, Role, Session, Workbench};
 
 use crate::Language;
 
@@ -106,6 +106,30 @@ impl<T: Into<String>> From<T> for Called {
         let position = String::new();
         let name = name.into();
         Self { name, position }
+    }
+}
+
+impl Language {
+    /// Who works or talks in a session: an auto-spawned role, the member of a mission whose it is,
+    /// its bot, or the `agent` itself if it has none of those.
+    pub fn who(self, session: &Session, workbench: &Workbench, agent: Option<&Profile>) -> String {
+        if let Role::Home(space) = session.role
+            && let Some(bot) = workbench.bot(space.bot)
+        {
+            if session.portrait.is_some() || session.position.is_some() {
+                return Called::home_bot(bot, session.template.as_deref(), self).spoken();
+            }
+            return self.bot(bot);
+        }
+        if workbench.has_own_name(session) {
+            return Called::session(session, workbench, self).spoken();
+        }
+        let bot = session.bot().and_then(|bot| workbench.bot(bot));
+        if let Some(bot) = bot {
+            return self.bot(bot);
+        }
+        let id = &session.agent.agent;
+        agent.map_or(&id.0, |agent| &agent.name).clone()
     }
 }
 

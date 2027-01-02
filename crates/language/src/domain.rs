@@ -2,13 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
-use jiff::Timestamp;
+use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Bot, BotFile, BotId, BotTemplate, ChainId, ConnectError, Contents, Dialog, Failure, Fate,
-    Gender, Hurdle, ItemError, Landing, LandingState, Mission, MissionLimit, Mode, Need, NoPicture,
-    NoReport, Obstacle, Outcome, Party, PermissionMode, Permit, Presence, Proposal, Refused, Role,
-    ScriptError, ScriptFault, Session, SessionState, Space, Standstill, TemplateSettings, Verdict,
-    Wish, Words, Workbench,
+    Bot, BotFile, BotId, BotTemplate, ChainId, ConnectError, Contents, Dialog, Extent, Failure,
+    Fate, Gender, Hurdle, Inquiry, ItemError, Landing, LandingState, Mission, MissionLimit, Mode,
+    Need, NoPicture, NoReport, Obstacle, Outcome, Party, PermissionMode, Permit, Presence,
+    Proposal, Refused, Role, ScriptError, ScriptFault, Session, SessionState, Setback, Space,
+    Standstill, Subject, TemplateSettings, ToolKind, Verdict, Wish, Words, Workbench,
 };
 
 use crate::Language;
@@ -565,6 +565,49 @@ impl Language {
             ConnectError::UnencryptedAddress => self.connect_error_unencrypted_address().into(),
             ConnectError::Keyring(reason) => self.keyring_cannot_be_used(reason),
             ConnectError::Unreachable(reason) => reason.clone(),
+        }
+    }
+
+    /// How often it has failed, and when mia tries again.
+    pub fn tried(self, setback: &Setback, now: Timestamp, zone: &TimeZone) -> String {
+        let again = self.moment(setback.retry_at.max(now), now, zone);
+        self.failed_and_tries_again(&again, setback.times)
+    }
+
+    /// How large changes are.
+    pub fn extent(self, extent: &Extent) -> String {
+        let Extent {
+            files,
+            added,
+            removed,
+            ..
+        } = extent;
+        joined([
+            self.count_of_files(*files),
+            self.lines_added_and_removed(*added, *removed),
+        ])
+    }
+
+    /// What an agent wants to know from the user. `who` stands for it.
+    pub fn question(self, inquiry: &Inquiry, who: &str) -> String {
+        match &inquiry.subject {
+            Subject::Tool { call, .. } => self.may(who, call.kind),
+            Subject::Decisions(decisions) => {
+                let first = decisions.first().map(|it| it.question.clone());
+                first.unwrap_or_default()
+            }
+            Subject::Elsewhere { .. } => self.asks_elsewhere(who),
+        }
+    }
+
+    fn may(self, who: &str, kind: ToolKind) -> String {
+        match kind {
+            ToolKind::Read => self.may_read(who),
+            ToolKind::Edit => self.may_change_file(who),
+            ToolKind::Search => self.may_search(who),
+            ToolKind::Run => self.may_run(who),
+            ToolKind::Fetch => self.may_open_address(who),
+            ToolKind::Mia | ToolKind::Other => self.may_use_this_tool(who),
         }
     }
 

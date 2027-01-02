@@ -319,6 +319,13 @@ impl Workbench {
         self.projects.iter().find(|project| project.id == id)
     }
 
+    /// Whether a worker is somebody in its own right, and not just a worker of its bot.
+    pub fn has_own_name(&self, session: &Session) -> bool {
+        session.portrait.is_some()
+            || session.position.is_some()
+            || self.mission_of(session.id).is_some()
+    }
+
     /// What the project of a session, of a space or of what is in one is called.
     pub fn project_name(&self, project: Option<ProjectId>) -> Option<String> {
         Some(self.project(project?)?.name.clone())

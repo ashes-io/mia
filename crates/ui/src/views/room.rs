@@ -38,7 +38,7 @@ use crate::{
     team::duty_tag,
     window::{
         desk::{Desk, Shown},
-        entries, landing,
+        entries,
         pane::Content,
     },
     words_field::{WordsField, Wrote},
@@ -1000,7 +1000,7 @@ impl RoomView {
                     }
                 }
                 RoomDecision::Landing { session, detail } => {
-                    if let Some(mut card) = landing::changes(&self.desk, *session, cx) {
+                    if let Some(mut card) = entries::changes(&self.desk, *session, cx) {
                         if let Some(label) = origin {
                             card = card.about(label);
                         }

@@ -17,7 +17,7 @@ use crate::{
     button, main_button, pt, section_label, sign, spoken,
     window::{
         desk::{Desk, Shown},
-        entries, landing,
+        entries,
         pane::Content,
         words::joined,
     },
@@ -168,7 +168,7 @@ impl Items {
         let undecided = workbench.workers(item.id).filter(|it| it.is_undecided());
         let changes: Vec<_> = undecided
             .filter(|_| question.is_none())
-            .filter_map(|worker| landing::changes(&self.desk, worker.id, cx))
+            .filter_map(|worker| entries::changes(&self.desk, worker.id, cx))
             .collect();
         div()
             .v_flex()

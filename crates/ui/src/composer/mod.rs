@@ -519,7 +519,7 @@ impl Composer {
         let answers = desk.text_question(self.session, cx);
         let is_free = answers.is_none();
         let who = desk.who(session, cx);
-        let is_anybodys = session.is_worker() && !desk.has_own_name(session);
+        let is_anybodys = session.is_worker() && !desk.workbench().has_own_name(session);
         let invitation = SharedString::from(match answers {
             Some(asked) if desk.reply_has_choices(&asked, cx) => {
                 l.or_say_what_you_think().to_owned()

@@ -23,7 +23,7 @@ use crate::{
     button, empty_state, height, icon_button, pt, radius, section_label,
     window::{
         desk::{Desk, Page, Shown},
-        entries, landing,
+        entries,
         words::joined,
     },
 };
@@ -271,7 +271,7 @@ impl BotItems {
                     card(entries::decision(desk, item, Shown::InList, window, cx)?)
                 }
             }
-            Line::Changes(worker) => card(landing::changes(desk, *worker, cx)?),
+            Line::Changes(worker) => card(entries::changes(desk, *worker, cx)?),
             Line::Dialog(session) => {
                 if matches!(&active_in_chat, Some(Asked::BySession(active, _)) if active == session)
                 {

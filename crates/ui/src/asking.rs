@@ -5,13 +5,13 @@ use std::collections::HashMap;
 
 use gpui_kit::{base::SelectableText, prelude::*, *};
 use mia_domain::{
-    Answer, Approval, Command, Decision, Effect, Inquiry, InquiryId, ItemCommand, ItemId,
-    ItemState, MissionCommand, Response, SessionCommand, SessionId, Subject, ToolCall, ToolKind,
-    Words,
+    Command, Decision, Evidence, Inquiry, InquiryId, ItemCommand, ItemId, ItemState,
+    MissionCommand, Response, SessionCommand, SessionId, Subject, ToolCall, Words,
 };
+use mia_language::Asks;
 
 use crate::{
-    ActiveLanguage as _, DecisionCard, Language, Replied, Reply, Surfaces as _, TextSize as _,
+    ActiveLanguage as _, DecisionCard, Replied, Reply, Surfaces as _, TextSize as _,
     album::in_text,
     controls::diff,
     pt,
@@ -21,11 +21,6 @@ use crate::{
         entries,
     },
 };
-
-/// What fits on a card in a list, in lines and characters.
-const IN_A_LIST: (usize, usize) = (6, 300);
-/// What is enough where there is room.
-const IN_PLACE: (usize, usize) = (400, 40_000);
 
 /// Something that waits for an answer from the user.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -92,64 +87,32 @@ pub fn card(
     window: &mut Window,
     cx: &mut App,
 ) -> DecisionCard {
-    let l = cx.language();
     let state = desk.read(cx);
     let who = state.workbench().session(session);
     let who = who.map_or_else(SharedString::default, |it| state.who(it, cx));
+    let asks = Asks::inquiry(inquiry, session, &who, *cx.language());
+    asked(desk, session, inquiry, &asks, shown, window, cx)
+}
+
+/// The card for what an agent `asks` with an inquiry.
+pub(crate) fn asked(
+    desk: &Entity<Desk>,
+    session: SessionId,
+    inquiry: &Inquiry,
+    asks: &Asks,
+    shown: Shown,
+    window: &mut Window,
+    cx: &mut App,
+) -> DecisionCard {
     let id = ElementId::Name(inquiry.id.0.clone().into());
     let asked = Asked::BySession(session, inquiry.id.clone());
-    let is_answered = state.is_answered(&asked);
+    let card = entries::answerable(desk, id, asked, asks, window, cx);
     let card = match &inquiry.subject {
-        Subject::Tool {
-            call,
-            reason,
-            approvals,
-        } => {
-            let answers = approvals.iter().map(|it| l.approval(it, call)).collect();
-            let ids: Vec<_> = approvals.iter().map(|it| it.id.clone()).collect();
-            let (desk, inquiry_id) = (desk.clone(), inquiry.id.clone());
-            let on_answer = move |nth: usize, _: &mut Window, cx: &mut App| {
-                let response = Response::Approval(ids[nth].clone());
-                desk.update(cx, |desk, cx| {
-                    desk.respond(session, &inquiry_id, response, cx).detach()
-                });
-            };
-            let card = DecisionCard::choice(id, question(inquiry, &who, l), answers, on_answer);
-            let card = match names_only_what_changes(call) {
-                true => card,
-                false => card.command(call.title.clone()),
-            };
-            let card = match reason {
-                Some(reason) => card.detail(reason.clone()),
-                None => card,
-            };
-            match evidence(call, shown, cx) {
-                Some(evidence) => card.evidence(evidence),
-                None => card,
-            }
+        Subject::Tool { call, .. } => {
+            card.when_some(evidence(call, shown, cx), DecisionCard::evidence)
         }
-        Subject::Decisions(decisions) => {
-            let reply = desk.update(cx, |desk, cx| desk.reply(asked, decisions, window, cx));
-            DecisionCard::questions(id, &reply)
-        }
-        Subject::Elsewhere { words, .. } => {
-            let answer = Answer {
-                text: l.go_there().into(),
-                recommended: true,
-                ..Answer::default()
-            };
-            let desk = desk.clone();
-            let question = question(inquiry, &who, l);
-            let card = DecisionCard::choice(id, question, vec![answer], move |_, _, cx| {
-                desk.update(cx, |desk, cx| desk.open(session, cx));
-            });
-            match words {
-                Some(words) => card.detail(words.clone()),
-                None => card,
-            }
-        }
+        _ => card,
     };
-    let card = card.disabled(is_answered);
     match shown {
         Shown::InList => card,
         Shown::InPlace => card.wide(),
@@ -223,7 +186,8 @@ impl Desk {
             match (replied, &target) {
                 (Replied::Refused(refused), _) => desk.refuse(refused.clone(), cx),
                 (Replied::Answers(answers), Asked::ByItem(item)) => {
-                    desk.decide(*item, together(answers.concat()), cx).detach();
+                    desk.decide(*item, Words::together(answers.concat()), cx)
+                        .detach();
                 }
                 (Replied::Answers(answers), Asked::BySession(session, inquiry)) => {
                     desk.answer(*session, inquiry, answers.clone(), cx).detach();
@@ -373,7 +337,7 @@ impl Desk {
             return Task::ready(true);
         };
         let sent = match asked {
-            Asked::ByItem(item) => self.decide(*item, together(answers.concat()), cx),
+            Asked::ByItem(item) => self.decide(*item, Words::together(answers.concat()), cx),
             Asked::BySession(session, inquiry) => self.answer(*session, inquiry, answers, cx),
         };
         cx.spawn_in(window, async move |_, cx| {
@@ -443,68 +407,22 @@ impl Desk {
     }
 }
 
-/// Several answers to one question.
-fn together(answers: Vec<Words>) -> Words {
-    let texts = answers.iter().map(|it| &*it.text);
-    let texts: Vec<_> = texts.filter(|text| !text.is_empty()).collect();
-    Words {
-        text: texts.join("\n"),
-        pictures: answers
-            .iter()
-            .flat_map(|it| &it.pictures)
-            .copied()
-            .collect(),
-        ..Words::default()
-    }
-}
-
-/// What somebody wants to know.
-pub fn question(inquiry: &Inquiry, who: &str, l: Language) -> SharedString {
-    match &inquiry.subject {
-        Subject::Tool { call, .. } => l.may(who, call.kind),
-        Subject::Decisions(decisions) => {
-            let first = decisions.first().map(|it| it.question.clone());
-            first.unwrap_or_default().into()
-        }
-        Subject::Elsewhere { .. } => l.asks_elsewhere(who).into(),
-    }
-}
-
-/// Whether the title says no more than the changes, which are shown below it.
-fn names_only_what_changes(call: &ToolCall) -> bool {
-    let changes = |file: &str| call.changes.iter().any(|change| change.path == file);
-    call.title.split(", ").all(changes)
-}
-
 /// What the tool is about to do, as far as its title does not say it.
 fn evidence(call: &ToolCall, shown: Shown, cx: &App) -> Option<AnyElement> {
-    let (lines, characters) = match shown {
-        Shown::InList => IN_A_LIST,
-        Shown::InPlace => IN_PLACE,
+    let room = match shown {
+        Shown::InList => Evidence::IN_A_LIST,
+        Shown::InPlace => Evidence::IN_PLACE,
     };
-    if !call.changes.is_empty() {
-        let ground = div()
+    Some(match Evidence::of(call, room)? {
+        Evidence::Changes(changes) => div()
             .id("diff-well")
             .max_h(pt(180.))
             .overflow_y_scroll()
             .well(cx)
-            .py(pt(6.));
-        return Some(
-            ground
-                .child(diff(&call.changes, lines, cx))
-                .into_any_element(),
-        );
-    }
-    if !matches!(call.kind, ToolKind::Mia | ToolKind::Other) || call.input.trim().is_empty() {
-        return None;
-    }
-    let cut: String = call.input.chars().take(characters).collect();
-    let mut text = cut.lines().take(lines).collect::<Vec<_>>().join("\n");
-    if text.len() < call.input.trim_end().len() {
-        text.push_str(" …");
-    }
-    Some(
-        div()
+            .py(pt(6.))
+            .child(diff(changes, room.0, cx))
+            .into_any_element(),
+        Evidence::Input(text) => div()
             .id("input")
             .role(Role::Label)
             .aria_label(text.clone())
@@ -517,33 +435,5 @@ fn evidence(call: &ToolCall, shown: Shown, cx: &App) -> Option<AnyElement> {
             .code()
             .child(SelectableText::new("text", text).in_paint_order())
             .into_any_element(),
-    )
-}
-
-impl Language {
-    fn may(self, who: &str, kind: ToolKind) -> SharedString {
-        match kind {
-            ToolKind::Read => self.may_read(who),
-            ToolKind::Edit => self.may_change_file(who),
-            ToolKind::Search => self.may_search(who),
-            ToolKind::Run => self.may_run(who),
-            ToolKind::Fetch => self.may_open_address(who),
-            ToolKind::Mia | ToolKind::Other => self.may_use_this_tool(who),
-        }
-        .into()
-    }
-
-    fn approval(self, approval: &Approval, call: &ToolCall) -> Answer {
-        let text = match approval.effect {
-            Effect::AllowOnce => self.allow_once(),
-            Effect::AllowForSession => self.allow_in_this_session(),
-            Effect::Deny => self.do_not_allow(),
-        };
-        Answer {
-            text: text.into(),
-            // The command stands above the answers already.
-            detail: approval.scope.clone().filter(|it| *it != call.title),
-            recommended: approval.effect == Effect::AllowOnce,
-        }
-    }
+    })
 }

@@ -9,7 +9,6 @@ mod limits;
 mod line_up;
 mod report;
 mod stands;
-mod wanted;
 mod wish;
 
 use gpui_kit::*;
@@ -22,7 +21,6 @@ pub use limits::MissionBounds;
 pub use line_up::LineUp;
 pub use report::report;
 pub use stands::{MissionStands, Progress};
-pub use wanted::Wanted;
 pub use wish::task_mode_choice;
 
 use self::{

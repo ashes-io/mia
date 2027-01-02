@@ -1,5 +1,6 @@
-use mia_domain::{MissionId, NeedsApproval, Proposal, ProposalCommand, Terms, Workbench};
 use serde::{Deserialize, Serialize};
+
+use crate::{MissionId, NeedsApproval, Proposal, ProposalCommand, Terms, Workbench};
 
 /// A mission as the user wants to begin it. As long as they have not, nobody else knows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
