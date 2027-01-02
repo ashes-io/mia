@@ -5440,6 +5440,7 @@ dependencies = [
  "mia-language",
  "mia-memory",
  "mia-models",
+ "mia-news",
  "mia-program",
  "mia-store",
  "mia-terminal",
@@ -5517,17 +5518,16 @@ dependencies = [
  "mia-engine",
  "mia-keyring",
  "mia-models",
+ "mia-news",
  "mia-terminal",
  "qoi",
  "ring",
  "rustix",
  "rustls",
- "rustls-pki-types",
  "serde",
  "serde_json",
  "subtle",
  "tempfile",
- "thiserror 2.0.24",
  "tungstenite",
  "uuid",
  "webpki-roots",
@@ -5556,6 +5556,16 @@ dependencies = [
  "mia-domain",
  "serde",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "mia-news"
+version = "0.0.11"
+dependencies = [
+ "async-channel",
+ "mia-domain",
+ "mia-terminal",
+ "serde",
 ]
 
 [[package]]

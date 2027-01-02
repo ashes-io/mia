@@ -2,12 +2,17 @@
 //!
 //! Each end is called after what it has to do with. The service has [`Windows`]: it lets them in
 //! and answers them with its engine. A window has the [`Service`], which offers what the engine
-//! offers, with the same [`Answer`](mia_engine::Answer)s and [`Follower`](mia_engine::Follower)s.
+//! offers, with the same [`Answer`](mia_news::Answer)s and [`Follower`](mia_news::Follower)s.
+//!
+//! The service's end is there with the feature `service`, and pages of the browser with the
+//! feature `browser`. A window without either, such as on a phone, needs nothing of the engine.
 //!
 //! ```no_run
 //! # use std::{path::Path, sync::Arc};
+//! # #[cfg(feature = "service")]
 //! # use mia_engine::Engine;
 //! # use mia_link::*;
+//! # #[cfg(feature = "service")]
 //! # fn the_service(run: &Path, engine: Engine) -> std::io::Result<()> {
 //! let windows = Windows::admit(run, Build::of_this_program()?, |heard| match heard {
 //!     Heard::Opened(window) => println!("{window:?} is open"),
@@ -50,26 +55,33 @@
 //! comparing: the engine shares what it has not changed.
 
 mod carrier;
+#[cfg(feature = "service")]
 mod download;
 mod edits;
+#[cfg(feature = "service")]
 mod errands;
 mod frames;
 mod hearing;
 mod meeting;
+#[cfg(feature = "browser")]
 mod pages;
 mod questions;
 pub mod remote;
 mod reply;
 mod service;
+#[cfg(feature = "service")]
 mod windows;
 
 pub use carrier::Carrier;
 pub use meeting::{Build, Called, Caller, End, call, call_over, end};
+#[cfg(feature = "browser")]
 pub use pages::PageView;
-pub use remote::{
-    Certificate, ConnectError, RemoteDoor, StoredTarget, call_remote, open_remote_window,
-    pair_device,
-};
+#[cfg(feature = "service")]
+pub use remote::{Certificate, RemoteDoor};
+pub use remote::{ConnectError, StoredTarget, call_remote, open_remote_window, pair_device};
 pub use reply::Reply;
-pub use service::{Browsing, Presence, Service};
+#[cfg(feature = "browser")]
+pub use service::Browsing;
+pub use service::{Presence, Service};
+#[cfg(feature = "service")]
 pub use windows::{Doorway, Heard, WindowId, Windows};

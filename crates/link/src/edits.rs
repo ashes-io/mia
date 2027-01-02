@@ -1,6 +1,6 @@
 //! What makes one workbench out of another. A small change stays small, however much there is.
 
-use std::{borrow::Cow, collections::BTreeMap, ptr};
+use std::{borrow::Cow, collections::BTreeMap};
 
 use mia_domain::{
     Automation, Bot, Chain, Item, Message, Mission, Post, Project, Proposal, Session, SharedList,
@@ -34,6 +34,7 @@ struct Edited<'a, T: Clone> {
     put: Vec<(usize, Cow<'a, T>)>,
 }
 
+#[cfg(feature = "service")]
 impl<'a> Edits<'a> {
     pub fn between(old: &Workbench, new: &'a Workbench) -> Self {
         Self {
@@ -50,7 +51,9 @@ impl<'a> Edits<'a> {
             settings: (old.settings != new.settings).then_some(Cow::Borrowed(&new.settings)),
         }
     }
+}
 
+impl Edits<'_> {
     pub fn apply(self, workbench: &mut Workbench) {
         self.projects.apply(&mut workbench.projects);
         self.bots.apply(&mut workbench.bots);
@@ -68,6 +71,7 @@ impl<'a> Edits<'a> {
     }
 }
 
+#[cfg(feature = "service")]
 impl<'a, T: Clone + PartialEq> Edited<'a, T> {
     /// The entries that are in both have to be in the same order.
     fn between<'b, Id: PartialEq>(
@@ -82,9 +86,9 @@ impl<'a, T: Clone + PartialEq> Edited<'a, T> {
         let (mut gone, mut put) = (Vec::new(), Vec::new());
         for (place, was) in old.into_iter().enumerate() {
             // What is shared is the same, and there is no need to look at it.
-            let is_there = |now: &T| ptr::eq(now, was) || id(now) == id(was);
+            let is_there = |now: &T| std::ptr::eq(now, was) || id(now) == id(was);
             match new.next_if(|(_, now)| is_there(now)) {
-                Some((_, now)) if ptr::eq(now, was) || now == was => {}
+                Some((_, now)) if std::ptr::eq(now, was) || now == was => {}
                 Some((place, now)) => put.push((place, Cow::Borrowed(now))),
                 None => gone.push(place),
             }
@@ -92,7 +96,9 @@ impl<'a, T: Clone + PartialEq> Edited<'a, T> {
         put.extend(new.map(|(place, entry)| (place, Cow::Borrowed(entry))));
         Self { gone, put }
     }
+}
 
+impl<T: Clone> Edited<'_, T> {
     fn apply(self, list: &mut impl List<T>) {
         if !self.gone.is_empty() {
             list.remove(&self.gone);
@@ -143,7 +149,7 @@ impl<T> List<T> for SharedList<T> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "service"))]
 mod tests {
     use super::*;
 

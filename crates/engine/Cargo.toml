@@ -19,6 +19,7 @@ mia-keyring.workspace = true
 mia-language.workspace = true
 mia-memory.workspace = true
 mia-models.workspace = true
+mia-news.workspace = true
 mia-program.workspace = true
 mia-store.workspace = true
 mia-terminal.workspace = true

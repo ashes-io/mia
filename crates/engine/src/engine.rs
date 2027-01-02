@@ -12,22 +12,20 @@ use mia_agents::{Agent, Overheard};
 use mia_bridge::Bridge;
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, Event, FolderListing,
-    Installation, KeptWorkflow, Live, Loss, MemoryFilter, MemoryHit, MemoryQuery, MemoryRecord,
-    ModelSpec, Obstacle, Picture, PictureId, Profile, ProjectId, Refused, Review, Run, Secret,
-    SessionId, SessionInstructions, Space, Workbench, Written,
+    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, FolderListing,
+    Installation, KeptWorkflow, Loss, MemoryFilter, MemoryHit, MemoryQuery, MemoryRecord,
+    ModelSpec, Obstacle, Picture, PictureId, Position, Profile, ProjectId, Refused, Review, Run,
+    Secret, SessionId, SessionInstructions, Space, Workbench, Written,
 };
 use mia_keyring::Keyring;
 use mia_memory::{MemoryStore, MemoryStoreError};
 use mia_models::{Draft, Helper};
-use mia_store::{Error, Position, SpaceFolder, Store};
-use mia_terminal::Terminal;
-use serde::{Deserialize, Serialize};
+use mia_news::{Answer, Feed, Follower, News, Page};
+use mia_store::{Error, SpaceFolder, Store};
 
 use crate::{
     core::{Clock, Core, Inbox, LookersOn, all_agents},
     drafts::Drafts,
-    follower::{Feed, Follower},
     launch::Sender,
     ledger::Ledger,
     pages,
@@ -80,55 +78,6 @@ pub struct Engine {
     browser: Arc<Browser>,
     /// Says nothing, but hangs up when the engine's thread has ended.
     ended: Mutex<mpsc::Receiver<()>>,
-}
-
-/// What comes of something the engine was asked for. Nobody has to wait for it.
-pub struct Answer<T>(async_channel::Receiver<Result<T, Refused>>);
-
-impl<T> Answer<T> {
-    /// One that comes through the sender. If that is dropped, mia is about to end.
-    pub fn later() -> (Sender<T>, Self) {
-        let (sender, receiver) = async_channel::bounded(1);
-        (sender, Self(receiver))
-    }
-
-    pub async fn get(self) -> Result<T, Refused> {
-        self.0.recv().await.unwrap_or(Err(Refused::Quitting))
-    }
-
-    /// Like `get`, for a thread that has nothing else to do.
-    pub fn wait(self) -> Result<T, Refused> {
-        self.0.recv_blocking().unwrap_or(Err(Refused::Quitting))
-    }
-}
-
-impl<T> From<Result<T, Refused>> for Answer<T> {
-    /// An answer that is known already.
-    fn from(result: Result<T, Refused>) -> Self {
-        let (sender, answer) = Self::later();
-        let _ = sender.try_send(result);
-        answer
-    }
-}
-
-/// What is new in a session. The first news say how things are.
-#[derive(Default)]
-pub struct News {
-    /// New entries of the transcript, or the last ones there are, oldest first.
-    pub events: Vec<Event>,
-    /// Where the entries before the first ones end, for [`Engine::earlier`].
-    pub earlier: Option<Position>,
-    pub live: Live,
-    /// The agent's own interface, while it runs in Terminal mode.
-    pub terminal: Option<Arc<Terminal>>,
-}
-
-/// Part of a transcript, oldest entry first.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Page {
-    pub events: Vec<Event>,
-    /// Where the page before this one ends, if there is one.
-    pub earlier: Option<Position>,
 }
 
 /// How long dropping the engine waits at most. An agent that does not end when it is asked to is

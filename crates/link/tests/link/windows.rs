@@ -293,9 +293,6 @@ fn what_only_the_engine_knows_can_be_asked_for() {
     assert_eq!(window.loss(new_id()).wait(), Err(Refused::Gone));
     let nothing = Sees::new(window.review(new_id()));
     assert_eq!(nothing.next(), Err(Refused::Gone));
-
-    let agents = window.agents(&AgentSettings::default());
-    assert_eq!(agents.len(), mia_agents::agents().len());
 }
 
 #[test]

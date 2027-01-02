@@ -2,10 +2,10 @@ use std::{mem, path::PathBuf, sync::Arc};
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, ChainId, Event, Item, ItemId, Message, MessageId,
-    Mission, MissionId, Picture, PictureId, Post, Project, ProjectId, Proposal, Run, Session,
-    SessionId, SharedList, Space, Workbench,
+    Mission, MissionId, Picture, PictureId, Position, Post, Project, ProjectId, Proposal, Run,
+    Session, SessionId, SharedList, Space, Workbench,
 };
-use mia_store::{Change, Error, Page, Position, SpaceFolder, Store};
+use mia_store::{Change, Error, Page, SpaceFolder, Store};
 use serde_json::Value;
 
 /// Everything mia knows, in memory and on the disk. A change is made in memory first, and

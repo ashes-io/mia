@@ -28,7 +28,8 @@ use std::{
 use jiff::Timestamp;
 use mia_browser::{Browser, Event, Events, PageId, Size, View};
 use mia_domain::{Command, Refused, Secret, Trouble, Workbench};
-use mia_engine::{Answer, Engine, Follower, News};
+use mia_engine::Engine;
+use mia_news::{Answer, Follower, News};
 use mia_terminal::{Relay, Terminal};
 #[cfg(windows)]
 use ring::rand::{SecureRandom as _, SystemRandom};
@@ -51,9 +52,10 @@ use crate::{
     errands::{Errand, Errands, either},
     frames::{Frame, Frames, Number, Voice},
     meeting::{Purpose, greet, hear, socket},
-    pages::{self, SharedMemory},
+    pages::{SharedMemory, easel},
     questions::{
-        Ask, Browsed, GiveSecret, Question, Remark, SecretFrame, Seen, SessionNews, TerminalNews,
+        Ask, AskBrowser, Browsed, GiveSecret, Question, Remark, SecretFrame, Seen, SessionNews,
+        TerminalNews,
     },
 };
 
@@ -550,7 +552,7 @@ impl Shared {
             _ => return Ok(()),
         };
         match wait_for_view(page, size, &browser, &events) {
-            Some(view) => pages::show(page, view, events, memory, voice, frames),
+            Some(view) => easel::show(page, view, events, memory, voice, frames),
             None => Ok(()),
         }
     }
@@ -644,7 +646,7 @@ impl Shared {
                         (self.hear)(Heard::Retry);
                         caller.errands.say(frame(number, &Ok::<_, Refused>(())));
                     }
-                    _ if matches!(ask, Ask::Session(_) | Ask::Browsing) => {
+                    _ if matches!(ask, Ask::Session(_) | Ask::Browser(AskBrowser::Browsing)) => {
                         caller.errands.say(Frame::last(number));
                     }
                     _ => {
@@ -766,35 +768,37 @@ impl Caller {
                 self.once(number, engine.list_files(project, session))
             }
             Ask::ListFolder(path) => self.once(number, engine.list_folder(path)),
-            Ask::ReadDownload { session, path } => {
+            Ask::Browser(AskBrowser::ReadDownload { session, path }) => {
                 self.once(number, engine.read_download(session, path))
             }
-            Ask::Browsing => {
+            Ask::Browser(AskBrowser::Browsing) => {
                 let (events, browser) = (browser.subscribe(), Arc::downgrade(browser));
                 let voice = self.voice.clone();
                 Box::pin(tell_browsing(voice, number, browser, events))
             }
-            Ask::OpenPage { session, address } => {
+            Ask::Browser(AskBrowser::OpenPage { session, address }) => {
                 let (sender, answer) = Answer::later();
                 let reply = move |page| drop(sender.try_send(Ok(page)));
                 browser.open(session, address.as_deref(), reply);
                 self.once(number, answer)
             }
-            Ask::ClosePage(page) => {
+            Ask::Browser(AskBrowser::ClosePage(page)) => {
                 browser.close(page);
                 self.once(number, Ok(()).into())
             }
-            Ask::HandBack(page) => {
+            Ask::Browser(AskBrowser::HandBack(page)) => {
                 browser.hand_back(page);
                 self.once(number, Ok(()).into())
             }
-            Ask::BrowserProgram => self.once(number, Ok(programs.find()).into()),
-            Ask::NewerBrowser => {
+            Ask::Browser(AskBrowser::BrowserProgram) => {
+                self.once(number, Ok(programs.find()).into())
+            }
+            Ask::Browser(AskBrowser::NewerBrowser) => {
                 let (sender, answer) = Answer::later();
                 programs.check(move |newer| drop(sender.try_send(Ok(newer))));
                 self.once(number, answer)
             }
-            Ask::DownloadBrowser => {
+            Ask::Browser(AskBrowser::DownloadBrowser) => {
                 self.follow(number, download.follow((self.id, number), programs))
             }
             Ask::Models(agent) => self.once(number, engine.models(agent)),
