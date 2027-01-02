@@ -10,13 +10,13 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use mia_domain::*;
 use mia_engine::MemoryKeyring;
 use mia_link::{
-    Build, Carrier, Certificate, ConnectError, Presence, RemoteDoor, open_remote_window,
+    Build, Carrier, Certificate, ConnectError, Presence, RemoteDoor, Service, open_remote_window,
     pair_device,
     remote::{MAX_PRE_AUTH_BYTES, PreAuthCarrier, call_remote, tls_client, tls_server},
 };
@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use tungstenite::{Message, WebSocket};
 
 use crate::{
+    agent::PATIENCE,
     bench::{entries, text},
     house::{House, Sees, build, frame, sees_the_same},
     pages::{BLUE, GREEN, SIZE, is, open, site},
@@ -527,6 +528,99 @@ fn a_slow_or_broken_line_compresses_and_drops_old_page_frames_and_sends_words_on
     assert_eq!(count, 1, "queued message must arrive exactly once");
 }
 
+/// A window that reaches the service over a line that can be cut.
+fn window_over(house: &House, door: &RemoteDoor, proxy: &BreakableProxy) -> Service {
+    let address = Some(format!("127.0.0.1:{}", proxy.port));
+    let offer = door.change(RemoteChange::PairDevice { address }).unwrap();
+    let keyring = Arc::new(MemoryKeyring::new());
+    let code = offer.pairing.unwrap().code;
+    let (target, caller) = pair_device(&code, "Phone", &*keyring, &build()).unwrap();
+    drop(caller);
+    let window = open_remote_window(target, keyring, build(), |_, _| {}).unwrap();
+    house.opens();
+    sees_the_same(&window, &house.bench);
+    window
+}
+
+#[test]
+fn a_service_that_stays_away_is_dialed_less_and_less_often_until_somebody_asks() {
+    let house = House::new();
+    let (_folder, door, port) = setup_door(&house);
+    let proxy = BreakableProxy::start(port, Duration::ZERO);
+    let window = window_over(&house, &door, &proxy);
+    let presence = Sees::new(window.presence());
+
+    let grows = || {
+        let dials = proxy.dialed(5);
+        let pauses = dials.windows(2).map(|two| two[1] - two[0]);
+        for (pause, least) in pauses.zip([100, 200, 400, 800]) {
+            let least = Duration::from_millis(least * 3 / 4);
+            assert!(pause >= least, "{pause:?} is less than {least:?}");
+        }
+    };
+    proxy.cut();
+    grows();
+    let asked = Instant::now();
+    window.try_again();
+    let dials = proxy.dialed(6);
+    assert!(dials[5] - asked < Duration::from_millis(1000));
+
+    proxy.restore();
+    presence.until(|it| *it == Presence::Gone);
+    presence.until(|it| *it == Presence::Here);
+    sees_the_same(&window, &house.bench);
+    let cut = Instant::now();
+    proxy.cut();
+    assert!(
+        proxy.dialed(3)[2] - cut < Duration::from_millis(1200),
+        "it begins anew"
+    );
+    grows();
+
+    let closed = Instant::now();
+    drop(window);
+    assert!(presence.is_over());
+    assert!(
+        closed.elapsed() < Duration::from_millis(1000),
+        "nobody waits for that"
+    );
+}
+
+#[test]
+fn a_service_that_lets_windows_in_and_hangs_up_is_not_dialed_all_the_time() {
+    let house = House::new();
+    let (_folder, door, port) = setup_door(&house);
+    let proxy = BreakableProxy::start(port, Duration::ZERO);
+    let _window = window_over(&house, &door, &proxy);
+    proxy.dials.lock().unwrap().clear();
+    house.windows.goodbye();
+    let dials = proxy.dialed(4);
+    assert!(dials[3] - dials[0] >= Duration::from_millis(500));
+}
+
+#[test]
+fn another_network_is_dialed_over_at_once_even_while_somebody_speaks_into_the_old_one() {
+    let house = House::new();
+    let (_folder, door, port) = setup_door(&house);
+    let proxy = BreakableProxy::start(port, Duration::ZERO);
+    let window = window_over(&house, &door, &proxy);
+    let presence = Sees::new(window.presence());
+    presence.until(|it| *it == Presence::Here);
+
+    proxy.goes_dead();
+    thread::scope(|scope| {
+        // More than fits on the way.
+        let speaks = scope.spawn(|| window.keep_file(None, "a".repeat(64 << 20), Vec::new()));
+        thread::sleep(Duration::from_millis(500));
+        assert!(!speaks.is_finished());
+        window.try_again();
+        presence.until(|it| *it == Presence::Gone);
+        presence.until(|it| *it == Presence::Here);
+        assert!(speaks.join().unwrap().wait().is_err());
+    });
+    sees_the_same(&window, &house.bench);
+}
+
 #[test]
 fn remote_window_lists_service_folders_uploads_files_and_fetches_browser_downloads() {
     let house = House::new();
@@ -803,6 +897,10 @@ fn start_meddler(
 struct BreakableProxy {
     port: u16,
     down: Arc<AtomicBool>,
+    /// When it was called.
+    dials: Arc<std::sync::Mutex<Vec<Instant>>>,
+    /// How many of the first calls nothing gets through any more, without anybody noticing.
+    dead: Arc<AtomicUsize>,
     active: Arc<std::sync::Mutex<Vec<TcpStream>>>,
     to_client: Arc<AtomicUsize>,
 }
@@ -815,8 +913,15 @@ impl BreakableProxy {
         let active = Arc::new(std::sync::Mutex::new(Vec::<TcpStream>::new()));
         let to_client = Arc::new(AtomicUsize::new(0));
         let (down_flag, active_list, counter) = (down.clone(), active.clone(), to_client.clone());
+        let (dials, dead) = (Arc::<std::sync::Mutex<Vec<_>>>::default(), Arc::default());
+        let (dialed, is_dead) = (dials.clone(), Arc::<AtomicUsize>::clone(&dead));
         thread::spawn(move || {
             for client in listener.incoming().flatten() {
+                let number = {
+                    let mut dialed = dialed.lock().unwrap();
+                    dialed.push(Instant::now());
+                    dialed.len()
+                };
                 if down_flag.load(Relaxed) {
                     let _ = client.shutdown(Shutdown::Both);
                     continue;
@@ -833,11 +938,18 @@ impl BreakableProxy {
                 }
                 let (c2, s2) = (client.try_clone().unwrap(), server.try_clone().unwrap());
                 let down1 = down_flag.clone();
+                let (dead1, dead2) = (is_dead.clone(), is_dead.clone());
+                let waits = move |dead: &AtomicUsize| {
+                    while number <= dead.load(Relaxed) {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                };
                 thread::spawn(move || {
                     let mut buf = [0_u8; 8192];
                     let reader = client;
                     let mut writer = s2;
                     while let Ok(n @ 1..) = reader.read(&mut buf) {
+                        waits(&dead1);
                         if down1.load(Relaxed) {
                             break;
                         }
@@ -854,6 +966,7 @@ impl BreakableProxy {
                     let reader = server;
                     let mut writer = c2;
                     while let Ok(n @ 1..) = reader.read(&mut buf) {
+                        waits(&dead2);
                         if down2.load(Relaxed) {
                             break;
                         }
@@ -870,9 +983,29 @@ impl BreakableProxy {
         Self {
             port,
             down,
+            dials,
+            dead,
             active,
             to_client,
         }
+    }
+
+    /// Waits until it has been called so often since it was cut, and says when that was.
+    fn dialed(&self, times: usize) -> Vec<Instant> {
+        let begun = Instant::now();
+        loop {
+            let dials = self.dials.lock().unwrap().clone();
+            if dials.len() >= times {
+                return dials;
+            }
+            assert!(begun.elapsed() < PATIENCE, "dialed {} times", dials.len());
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Nothing gets through the connections there are any more, and nobody is told.
+    fn goes_dead(&self) {
+        self.dead.store(self.dials.lock().unwrap().len(), Relaxed);
     }
 
     fn bytes_to_client(&self) -> usize {
@@ -881,6 +1014,7 @@ impl BreakableProxy {
 
     fn cut(&self) {
         self.down.store(true, Relaxed);
+        self.dials.lock().unwrap().clear();
         for stream in self.active.lock().unwrap().drain(..) {
             let _ = stream.shutdown(Shutdown::Both);
         }
