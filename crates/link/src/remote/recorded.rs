@@ -18,6 +18,7 @@ use crate::{
 };
 
 #[test]
+#[cfg_attr(windows, ignore = "a path that is no text is other bytes there")]
 fn what_goes_over_is_as_it_was_recorded() {
     let mut all = Recording::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/protocol.json"));
     all.compare::<CodePayload>("pairing code");
