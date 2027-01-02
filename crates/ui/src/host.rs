@@ -129,12 +129,12 @@ pub trait Host: 'static {
         0
     }
 
-    /// How access from other computers stands on the service right now.
+    /// How access from other devices stands on the service right now.
     fn remote_status(&self, _cx: &mut App) -> Task<Result<RemoteStatus, Refused>> {
         Task::ready(Ok(RemoteStatus::default()))
     }
 
-    /// Changes access from other computers on the service.
+    /// Changes access from other devices on the service.
     fn change_remote(
         &self,
         _change: RemoteChange,

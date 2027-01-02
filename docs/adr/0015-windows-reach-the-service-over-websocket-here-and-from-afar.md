@@ -23,5 +23,5 @@ The user wants to use Mia from another computer later on, also over the internet
 
 - Whoever has a paired device can do with this machine what the user can. The settings say so before it is turned on.
 - The key of the certificate is a file that only the user may read, as the host key of SSH is. Of the devices Mia keeps only what it needs to recognise their keys. A device keeps its own key in the keyring of its system.
-- Both ends still have to be the same version. A window from afar that meets another one says which is needed.
+- On one machine both ends are the same version. From afar they have to speak the same protocol, which has a number of its own, and their versions may differ. A window that meets a service with another number says which versions the two are.
 - The computer that shows the window needs Mia installed. A telephone or a browser cannot be a window.

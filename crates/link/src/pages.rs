@@ -42,7 +42,7 @@ use crate::{
 
 /// What a window says to a page.
 #[derive(Serialize, Deserialize)]
-enum Said {
+pub enum Said {
     Resize(Size),
     Input(Input),
     Offer(String),
@@ -60,7 +60,7 @@ enum Said {
 
 /// What the service says of a [`Screen`].
 #[derive(Serialize, Deserialize)]
-struct Shown {
+pub struct Shown {
     /// The pictures are in memory, and do not follow.
     is_shared: bool,
     picture: Main,
@@ -71,7 +71,7 @@ struct Shown {
 
 /// The picture of the page itself.
 #[derive(Serialize, Deserialize)]
-enum Main {
+pub enum Main {
     None,
     /// The one of the last screen.
     Same,
@@ -80,7 +80,7 @@ enum Main {
 
 /// Where a picture is among all those of a screen.
 #[derive(Serialize, Deserialize)]
-struct Place {
+pub struct Place {
     at: u64,
     length: u64,
     width: u32,

@@ -153,9 +153,9 @@ fn a_window_on_another_desktop_pairs_works_reconnects_and_is_turned_away() {
     tools.waits_for("This computer");
     assert!(device_file.exists());
 
-    // Removing the saved remote in Settings -> Other computers deletes device.json cleanly.
+    // Removing the saved remote in Settings -> Other devices deletes device.json cleanly.
     tools.clicks(r#"button "Settings""#);
-    tools.clicks(r#"tab "Other computers""#);
+    tools.clicks(r#"tab "Other devices""#);
     tools.waits_for("studio.example");
     tools.clicks(r#"button "studio.example, More""#);
     tools.clicks("Remove");
@@ -240,9 +240,9 @@ fn an_already_used_client_pairs_multiple_remotes_and_switches_live_in_the_gui() 
     tools.wait_for_window(&client_desk);
     tools.waits_for("studio.example");
 
-    // Pair a second remote from Settings -> Other computers while already on studio.example.
+    // Pair a second remote from Settings -> Other devices while already on studio.example.
     tools.clicks(r#"button "Settings""#);
-    tools.clicks(r#"tab "Other computers""#);
+    tools.clicks(r#"tab "Other devices""#);
     tools.waits_for("Environments");
     tools.clicks(r#"button "Connect to another computer""#);
     tools.fills(r#"textbox "Pairing code""#, &lab_code);
@@ -250,9 +250,9 @@ fn an_already_used_client_pairs_multiple_remotes_and_switches_live_in_the_gui() 
     tools.wait_for_window(&client_desk);
     tools.waits_for("lab.example");
 
-    // Rename lab.example -> lab-prod in Settings -> Other computers without reconnecting.
+    // Rename lab.example -> lab-prod in Settings -> Other devices without reconnecting.
     tools.clicks(r#"button "Settings""#);
-    tools.clicks(r#"tab "Other computers""#);
+    tools.clicks(r#"tab "Other devices""#);
     tools.waits_for("lab.example");
     tools.clicks(r#"button "lab.example, More""#);
     tools.clicks("Rename");
@@ -262,7 +262,7 @@ fn an_already_used_client_pairs_multiple_remotes_and_switches_live_in_the_gui() 
     tools.clicks(r#"button "Leave the settings""#);
 
     // Switch live between lab-prod -> studio.example -> This computer.
-    // studio.example restores its own remembered page (Settings -> Other computers), so switch
+    // studio.example restores its own remembered page (Settings -> Other devices), so switch
     // back to This computer right from the Environments list.
     tools.clicks(r#"button "lab-prod""#);
     tools.clicks("studio.example");

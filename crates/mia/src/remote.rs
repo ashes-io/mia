@@ -4,7 +4,7 @@
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::{
     fs::{self, OpenOptions},
-    io::{self, Write as _},
+    io::{self, IsTerminal as _, Write as _},
     path::{Path, PathBuf},
 };
 
@@ -14,6 +14,7 @@ use mia_domain::{
 use mia_keyring::{Keyring, Place, SystemKeyring};
 use mia_link::{Build, Called, StoredTarget, pair_device};
 use mia_service::{Call, Desktop, Mia, Reaction, Wish};
+use qrcodegen::{QrCode, QrCodeEcc};
 use serde::{Deserialize, Serialize};
 
 use crate::{complaint::Complaint, reach};
@@ -434,9 +435,39 @@ fn pair(mia: &Mia, args: &[&str]) -> Result<(), Complaint> {
     let offer = status
         .pairing
         .ok_or_else(|| Complaint::other("no pairing code was created"))?;
+    // An old Windows console would show the colors as text.
+    if cfg!(unix)
+        && io::stdout().is_terminal()
+        && let Some(drawn) = scannable(&offer.code)
+    {
+        print!("{drawn}");
+    }
     println!("{}", offer.code);
     println!("expires: {}", offer.expires_at);
     Ok(())
+}
+
+/// The code as a QR code that a phone scans from the terminal, in half blocks, black on white
+/// whatever the terminal's own colors are. `None` if it is too long for one.
+fn scannable(code: &str) -> Option<String> {
+    const QUIET: i32 = 4;
+    let code = QrCode::encode_text(code, QrCodeEcc::Low).ok()?;
+    let across = -QUIET..code.size() + QUIET;
+    let row = |y| {
+        let blocks: String = across
+            .clone()
+            .map(
+                |x| match (code.get_module(x, y), code.get_module(x, y + 1)) {
+                    (true, true) => '█',
+                    (true, false) => '▀',
+                    (false, true) => '▄',
+                    (false, false) => ' ',
+                },
+            )
+            .collect();
+        format!("\x1b[38;5;16;48;5;231m{blocks}\x1b[0m\n")
+    };
+    Some(across.clone().step_by(2).map(row).collect())
 }
 
 fn turn_away(mia: &Mia, who: &str) -> Result<(), Complaint> {
@@ -666,6 +697,35 @@ mod tests {
         assert_eq!(reg.active, EnvironmentTarget::Local);
         assert!(reg.remotes.is_empty());
         assert!(!target_path(dir.path()).exists());
+    }
+
+    #[test]
+    fn a_pairing_code_is_drawn_for_a_camera_in_half_blocks_black_on_white() {
+        let drawn = scannable("mia1-eyJhIjoiMTkyLjAuMi4yMDo3NDQzIn0").unwrap();
+        let rows: Vec<&str> = drawn
+            .lines()
+            .map(|row| {
+                row.strip_prefix("\x1b[38;5;16;48;5;231m")
+                    .and_then(|row| row.strip_suffix("\x1b[0m"))
+                    .expect("every row sets its colors and puts them back")
+            })
+            .collect();
+
+        // White around the corner by which a camera finds the code.
+        let corner = [
+            "            ",
+            "            ",
+            "    █▀▀▀▀▀█ ",
+            "    █ ███ █ ",
+            "    █ ▀▀▀ █ ",
+            "    ▀▀▀▀▀▀▀ ",
+        ];
+        for (row, expected) in rows.iter().zip(corner) {
+            assert!(row.starts_with(expected), "{row:?}");
+        }
+        let across = rows[0].chars().count();
+        assert!(rows.iter().all(|row| row.chars().count() == across));
+        assert_eq!(rows.len(), across.div_ceil(2), "as high as wide");
     }
 
     #[test]

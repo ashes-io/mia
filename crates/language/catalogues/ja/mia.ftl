@@ -18,7 +18,7 @@ usage =
              mia [OPTIONS] quit        Miaを終了する。作業中のものがあれば先に確認する
              mia [OPTIONS] quit --now  作業を中断してMiaを終了する
              mia [OPTIONS] service     することがある間、ウィンドウなしで動く
-             mia [OPTIONS] devices     ほかのコンピューターからの接続を確認・変更する（on、off、pair、turn-away）
+             mia [OPTIONS] devices     ほかの端末からの接続を確認・変更する（on、off、pair、turn-away）
              mia [OPTIONS] connect CODE [--name NAME]
                                        このコンピューターを別のコンピューターのMiaとペアリングする
              mia [OPTIONS] disconnect [--all | NAME]

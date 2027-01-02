@@ -683,7 +683,7 @@ async fn header_controls_and_window_buttons_occlude_drag_while_empty_space_remai
     let tab_bounds = h.see(|window| {
         window
             .within("settings")
-            .find_by_label("Other computers")
+            .find_by_label("Other devices")
             .bounds()
     });
     assert!(
@@ -702,7 +702,7 @@ async fn header_controls_and_window_buttons_occlude_drag_while_empty_space_remai
     let tab_after_scroll = h.see(|window| {
         window
             .within("settings")
-            .find_by_label("Other computers")
+            .find_by_label("Other devices")
             .bounds()
     });
     assert!(

@@ -74,7 +74,6 @@ pub enum StartError {
 /// All methods return at once. Dropping the engine quits it.
 pub struct Engine {
     inbox: Inbox,
-    agents: Vec<Arc<dyn Agent>>,
     browser: Arc<Browser>,
     /// Says nothing, but hangs up when the engine's thread has ended.
     ended: Mutex<mpsc::Receiver<()>>,
@@ -146,7 +145,6 @@ impl Engine {
         };
         core.recover().map_err(StartError::Store)?;
         pages::follow(&core.browser, inbox.clone()).map_err(StartError::Thread)?;
-        let agents = core.agents.clone();
         let (alive, ended) = mpsc::channel();
         thread::Builder::new()
             .name("engine".into())
@@ -157,7 +155,6 @@ impl Engine {
             .map_err(StartError::Thread)?;
         Ok(Self {
             inbox,
-            agents,
             browser: world.browser,
             ended: Mutex::new(ended),
         })
@@ -381,10 +378,12 @@ impl Engine {
         })
     }
 
-    /// Every agent there is with these settings, whether it is installed or not.
-    pub fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {
-        let agents = all_agents(&self.agents, settings);
-        agents.iter().map(|agent| agent.profile()).collect()
+    /// Every agent there is with the present settings, whether it is installed or not.
+    pub fn agents(&self) -> Answer<Vec<Profile>> {
+        self.ask(|core| {
+            let agents = all_agents(&core.agents, &core.setting(AgentSettings::NAME));
+            Ok(agents.iter().map(|agent| agent.profile()).collect())
+        })
     }
 
     /// The browser with the pages of the sessions.

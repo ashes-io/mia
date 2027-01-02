@@ -29,13 +29,14 @@ use subtle::ConstantTimeEq as _;
 use tungstenite::protocol::Role;
 
 use super::{
-    CODE_PREFIX, Challenge, CodePayload, DEFAULT_PRE_AUTH_DEADLINE, Knock, PreAuthCarrier,
-    RemoteRefusal, TlsCarrier, Welcome, auth_transcript, sanitize_name, say_frame, sha256,
+    CODE_PREFIX, Challenge, CodePayload, DEFAULT_PRE_AUTH_DEADLINE, Knock, PROTOCOL,
+    PreAuthCarrier, RemoteRefusal, TlsCarrier, Welcome, auth_transcript, sanitize_name, say_frame,
+    sha256, understands,
 };
 use crate::{
     Build, Called, Caller, Carrier, Reply, Service,
     frames::{self, Frames, Voice},
-    meeting::{caller_from_parts, hear},
+    meeting::{Purpose, caller_from_parts, hear},
     service::DialError,
 };
 
@@ -204,6 +205,7 @@ pub fn pair_device(
             public_key,
             signature,
             build: build.clone(),
+            protocol: Some(PROTOCOL),
         },
         |admitted| {
             let encoded_key = URL_SAFE_NO_PAD.encode(pkcs8.as_ref());
@@ -251,6 +253,7 @@ pub fn call_remote(
             device_id: target.device_id,
             signature,
             build: build.clone(),
+            protocol: Some(PROTOCOL),
         },
         |_| Ok(()),
     )?;
@@ -293,6 +296,7 @@ fn knock_remote<T>(
             version,
             build: service_build,
             data_folder,
+            protocol,
         } => {
             let out = on_admitted(Admitted {
                 device_id,
@@ -300,7 +304,7 @@ fn knock_remote<T>(
                 data_folder,
             })
             .inspect_err(|_| voice.hang_up())?;
-            if service_build.version() != build.version() {
+            if !understands(&service_build, protocol, build) {
                 voice.hang_up();
                 return Err(ConnectError::VersionMismatch {
                     service_version: version,
@@ -313,10 +317,32 @@ fn knock_remote<T>(
     }
 }
 
+/// Opens a window onto the service, which goes on over every break. `hear` gets what the service
+/// says to it.
 pub fn open_remote_window(
     target: StoredTarget,
     keyring: Arc<dyn Keyring>,
     build: Build,
+    hear: impl Fn(Value, Reply) + Send + 'static,
+) -> Result<Service, ConnectError> {
+    open(target, keyring, build, Purpose::Window, hear)
+}
+
+/// Follows what goes on at the service and does there what the user wants, as a window does, but
+/// the service takes it for none and asks nothing of it.
+pub fn open_remote_control(
+    target: StoredTarget,
+    keyring: Arc<dyn Keyring>,
+    build: Build,
+) -> Result<Service, ConnectError> {
+    open(target, keyring, build, Purpose::Control, |_, _| {})
+}
+
+fn open(
+    target: StoredTarget,
+    keyring: Arc<dyn Keyring>,
+    build: Build,
+    purpose: Purpose,
     hear: impl Fn(Value, Reply) + Send + 'static,
 ) -> Result<Service, ConnectError> {
     let initial = call_remote(&target, &*keyring, &build);
@@ -333,11 +359,11 @@ pub fn open_remote_window(
         },
     );
     match initial {
-        Ok(caller) => Service::open_remote(caller, dial_page, reconnect, hear)
+        Ok(caller) => Service::open_remote(caller, purpose, dial_page, reconnect, hear)
             .map_err(|e| ConnectError::Unreachable(e.to_string())),
         Err(err) => {
             let fatal = err.is_fatal().then_some(err);
-            Service::open_remote_waiting(fatal, dial_page, reconnect, hear)
+            Service::open_remote_waiting(fatal, purpose, dial_page, reconnect, hear)
                 .map_err(|e| ConnectError::Unreachable(e.to_string()))
         }
     }

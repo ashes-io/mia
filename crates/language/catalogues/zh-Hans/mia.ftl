@@ -20,7 +20,7 @@ usage =
            mia [OPTIONS] quit        结束Mia，有工作进行时先询问
            mia [OPTIONS] quit --now  结束Mia，中断正在进行的工作
            mia [OPTIONS] service     不开窗口运行，直到没有事情可做
-           mia [OPTIONS] devices     查看或更改其他电脑的访问（on、off、pair、turn-away）
+           mia [OPTIONS] devices     查看或更改其他设备的访问（on、off、pair、turn-away）
            mia [OPTIONS] connect CODE [--name NAME]
                                      与另一台电脑上的Mia配对
            mia [OPTIONS] disconnect [--all | NAME]

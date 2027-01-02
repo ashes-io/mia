@@ -1,4 +1,4 @@
-//! Reaching a service from another computer: TLS with mia's own certificate or a local proxy,
+//! Reaching a service from another device: TLS with mia's own certificate or a local proxy,
 //! one-time pairing codes, per-device Ed25519 keys, and pre-authentication limits.
 //!
 //! What both ends share is here. Each has a module of its own for the rest.
@@ -6,6 +6,8 @@
 mod device;
 #[cfg(feature = "service")]
 mod door;
+#[cfg(all(test, feature = "browser"))]
+mod recorded;
 
 use std::{
     io::{self, Read, Write},
@@ -24,7 +26,9 @@ use ring::digest::{SHA256, digest};
 use rustls::Connection;
 use serde::{Deserialize, Serialize};
 
-pub use self::device::{StoredTarget, call_remote, open_remote_window, pair_device, tls_client};
+pub use self::device::{
+    StoredTarget, call_remote, open_remote_control, open_remote_window, pair_device, tls_client,
+};
 #[cfg(feature = "service")]
 pub use self::door::{Certificate, RemoteDoor, tls_server};
 use crate::{
@@ -34,6 +38,19 @@ use crate::{
 
 const DEFAULT_PRE_AUTH_DEADLINE: Duration = Duration::from_secs(5);
 const CODE_PREFIX: &str = "mia1-";
+
+/// What a window and a service on two computers have to have in common, while their versions may
+/// differ. It is raised whenever one of them would no longer understand what the other one says.
+pub const PROTOCOL: u32 = 1;
+
+/// Whether a mia on another computer understands this one. One that names no protocol is so old
+/// that only its own version does.
+fn understands(theirs: &Build, protocol: Option<u32>, ours: &Build) -> bool {
+    match protocol {
+        Some(protocol) => protocol == PROTOCOL,
+        None => theirs.version() == ours.version(),
+    }
+}
 
 /// Maximum cumulative bytes read from a remote caller before authentication succeeds.
 pub const MAX_PRE_AUTH_BYTES: usize = 16 * 1024;
@@ -248,11 +265,15 @@ enum Knock {
         public_key: [u8; 32],
         signature: Vec<u8>,
         build: Build,
+        #[serde(default)]
+        protocol: Option<u32>,
     },
     Device {
         device_id: DeviceId,
         signature: Vec<u8>,
         build: Build,
+        #[serde(default)]
+        protocol: Option<u32>,
     },
 }
 
@@ -265,6 +286,8 @@ enum Welcome {
         build: Build,
         #[serde(default, with = "mia_domain::any_path::option")]
         data_folder: Option<PathBuf>,
+        #[serde(default)]
+        protocol: Option<u32>,
     },
     Refused(RemoteRefusal),
 }

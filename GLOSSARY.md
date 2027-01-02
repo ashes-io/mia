@@ -13,7 +13,7 @@ The part of Mia that does the work: it has the data, runs the **Agents**, and go
 _Avoid_: Daemon, server, backend
 
 **Device**:
-A computer from which the user opens windows of a **Service** that runs on another one. It is let in after it has been paired once, and the user can turn it away again.
+A computer or a phone from which the user uses a **Service** that runs on another computer. It is let in after it has been paired once, and the user can turn it away again.
 _Avoid_: Client, remote, host
 
 **Environment**:

@@ -32,7 +32,7 @@ use crate::{
     service::Service,
 };
 
-/// Which mia this is. There is no promise between two that are not the same.
+/// Which mia this is. On one machine there is no promise between two that are not the same.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Build(String);
@@ -91,6 +91,9 @@ struct Hello {
 pub enum Purpose {
     /// It is a window from now on.
     Window,
+    /// It follows what goes on and does what the user wants, as a window does, but is none:
+    /// nobody can ask anything of it.
+    Control,
     /// It has one question, which follows.
     Word,
     /// It shows this page, and may offer memory for its pictures.
