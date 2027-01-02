@@ -5440,6 +5440,7 @@ dependencies = [
  "mia-language",
  "mia-memory",
  "mia-models",
+ "mia-news",
  "mia-program",
  "mia-store",
  "mia-terminal",
@@ -5556,6 +5557,16 @@ dependencies = [
  "mia-domain",
  "serde",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "mia-news"
+version = "0.0.11"
+dependencies = [
+ "async-channel",
+ "mia-domain",
+ "mia-terminal",
+ "serde",
 ]
 
 [[package]]

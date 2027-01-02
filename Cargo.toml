@@ -82,6 +82,7 @@ mia-language = { path = "crates/language" }
 mia-link = { path = "crates/link" }
 mia-memory = { path = "crates/memory" }
 mia-models = { path = "crates/models" }
+mia-news = { path = "crates/news" }
 mia-program = { path = "crates/program" }
 mia-service = { path = "crates/service" }
 mia-store = { path = "crates/store" }

@@ -15,15 +15,13 @@ use mia_domain::{
 use mia_git::Git;
 use mia_keyring::{Keyring, Place};
 use mia_memory::StartupMemoryContext;
+pub use mia_news::Sender;
 use mia_terminal::{Palette, Size, Terminal};
 
 use crate::{
     core::Core,
     instructions::{self, Who},
 };
-
-/// Takes the answer to a question that somebody has asked the engine.
-pub type Sender<T> = async_channel::Sender<Result<T, Refused>>;
 
 /// Everything an agent needs to start, so that it can do so on another thread.
 pub struct Launch {
