@@ -39,9 +39,9 @@ use tungstenite::protocol::Role;
 use uuid::Uuid;
 
 use super::{
-    CODE_PREFIX, Challenge, CodePayload, DEFAULT_PRE_AUTH_DEADLINE, Knock, PreAuthCarrier,
-    RemoteRefusal, TlsCarrier, Welcome, auth_transcript, hex_encode, lock, sanitize_name,
-    say_frame, sha256,
+    CODE_PREFIX, Challenge, CodePayload, DEFAULT_PRE_AUTH_DEADLINE, Knock, PROTOCOL,
+    PreAuthCarrier, RemoteRefusal, TlsCarrier, Welcome, auth_transcript, hex_encode, lock,
+    sanitize_name, say_frame, sha256, understands,
 };
 use crate::{Build, Carrier, Doorway, frames, meeting::hear};
 
@@ -672,23 +672,30 @@ impl Door {
             carrier.hang_up();
             return;
         };
+        let (Knock::Pair {
+            build, protocol, ..
+        }
+        | Knock::Device {
+            build, protocol, ..
+        }) = &knock;
+        let is_understood = understands(build, *protocol, &self.build);
         let expected_fp = match tls {
             RemoteTls::Own => Some(&self.cert.fingerprint),
             RemoteTls::Proxy => None,
         };
         let auth = self.verify_knock(knock, &nonce, expected_fp, &carrier);
         drop(trying_guard.take());
-        let (device_id, conn_id, client_build, welcome) = match auth {
-            Ok((device_id, conn_id, client_build, service_name)) => (
+        let (device_id, conn_id, welcome) = match auth {
+            Ok((device_id, conn_id, service_name)) => (
                 device_id,
                 conn_id,
-                client_build,
                 Welcome::Admitted {
                     device_id,
                     service_name,
                     version: self.build.version().to_owned(),
                     build: self.build.clone(),
                     data_folder: Some(self.folder.parent().unwrap_or(&self.folder).to_path_buf()),
+                    protocol: Some(PROTOCOL),
                 },
             ),
             Err(refusal) => {
@@ -698,14 +705,12 @@ impl Door {
             }
         };
         pre_auth.admit();
-        if say_frame(&voice, &welcome).is_err() {
-            self.unregister_carrier(device_id, conn_id);
-            carrier.hang_up();
-            return;
+        // The welcome says to whoever does not understand more which version is needed.
+        if say_frame(&voice, &welcome).is_ok() && is_understood {
+            let _ = self
+                .doorway
+                .serve_authenticated(carrier.clone(), voice, frames);
         }
-        let _ = self
-            .doorway
-            .serve_authenticated(carrier.clone(), client_build, voice, frames);
         self.unregister_carrier(device_id, conn_id);
         carrier.hang_up();
     }
@@ -716,7 +721,7 @@ impl Door {
         nonce: &[u8; 32],
         cert_fp: Option<&[u8; 32]>,
         carrier: &Arc<dyn Carrier>,
-    ) -> Result<(DeviceId, u64, Build, String), RemoteRefusal> {
+    ) -> Result<(DeviceId, u64, String), RemoteRefusal> {
         let now_instant = Instant::now();
         let mut state = lock(&self.state);
         if !state.persisted.enabled {
@@ -739,7 +744,7 @@ impl Door {
                 device_name,
                 public_key,
                 signature,
-                build: client_build,
+                ..
             } => {
                 let valid_code = state.pairing.as_ref().is_some_and(|offer| {
                     now_instant < offer.deadline
@@ -771,17 +776,12 @@ impl Door {
                 state.saved_seen.insert(device_id, now_ts);
                 let _ = self.save(&state.persisted);
                 let conn_id = register_carrier(&mut state, device_id, carrier.clone());
-                Ok((
-                    device_id,
-                    conn_id,
-                    client_build,
-                    state.persisted.service_name.clone(),
-                ))
+                Ok((device_id, conn_id, state.persisted.service_name.clone()))
             }
             Knock::Device {
                 device_id,
                 signature,
-                build: client_build,
+                ..
             } => {
                 let Some(device) = state
                     .persisted
@@ -812,7 +812,7 @@ impl Door {
                 }
                 let service_name = state.persisted.service_name.clone();
                 let conn_id = register_carrier(&mut state, device_id, carrier.clone());
-                Ok((device_id, conn_id, client_build, service_name))
+                Ok((device_id, conn_id, service_name))
             }
         }
     }

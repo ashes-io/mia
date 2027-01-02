@@ -1,5 +1,6 @@
-//! What a window asks, and what the service says about it. Both ends are the same build, so this
-//! can be changed at will.
+//! What a window asks, and what the service says about it. Between two computers the ends may be
+//! of different versions, so a change here or in what is said may need another
+//! [`PROTOCOL`](crate::remote::PROTOCOL).
 
 #[cfg(feature = "browser")]
 mod browser;

@@ -32,7 +32,7 @@ use crate::{
     service::Service,
 };
 
-/// Which mia this is. There is no promise between two that are not the same.
+/// Which mia this is. On one machine there is no promise between two that are not the same.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Build(String);

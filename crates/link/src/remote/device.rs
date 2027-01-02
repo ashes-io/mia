@@ -29,8 +29,9 @@ use subtle::ConstantTimeEq as _;
 use tungstenite::protocol::Role;
 
 use super::{
-    CODE_PREFIX, Challenge, CodePayload, DEFAULT_PRE_AUTH_DEADLINE, Knock, PreAuthCarrier,
-    RemoteRefusal, TlsCarrier, Welcome, auth_transcript, sanitize_name, say_frame, sha256,
+    CODE_PREFIX, Challenge, CodePayload, DEFAULT_PRE_AUTH_DEADLINE, Knock, PROTOCOL,
+    PreAuthCarrier, RemoteRefusal, TlsCarrier, Welcome, auth_transcript, sanitize_name, say_frame,
+    sha256, understands,
 };
 use crate::{
     Build, Called, Caller, Carrier, Reply, Service,
@@ -204,6 +205,7 @@ pub fn pair_device(
             public_key,
             signature,
             build: build.clone(),
+            protocol: Some(PROTOCOL),
         },
         |admitted| {
             let encoded_key = URL_SAFE_NO_PAD.encode(pkcs8.as_ref());
@@ -251,6 +253,7 @@ pub fn call_remote(
             device_id: target.device_id,
             signature,
             build: build.clone(),
+            protocol: Some(PROTOCOL),
         },
         |_| Ok(()),
     )?;
@@ -293,6 +296,7 @@ fn knock_remote<T>(
             version,
             build: service_build,
             data_folder,
+            protocol,
         } => {
             let out = on_admitted(Admitted {
                 device_id,
@@ -300,7 +304,7 @@ fn knock_remote<T>(
                 data_folder,
             })
             .inspect_err(|_| voice.hang_up())?;
-            if service_build.version() != build.version() {
+            if !understands(&service_build, protocol, build) {
                 voice.hang_up();
                 return Err(ConnectError::VersionMismatch {
                     service_version: version,

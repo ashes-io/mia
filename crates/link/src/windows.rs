@@ -67,12 +67,11 @@ pub struct Windows(Arc<Shared>);
 pub struct Doorway(Weak<Shared>);
 
 impl Doorway {
-    /// Serves a caller from another computer that has already opened WebSocket frames and proved
-    /// who it is.
+    /// Serves a caller from another computer that has already opened WebSocket frames, proved who
+    /// it is and understands this end.
     pub(crate) fn serve_authenticated(
         &self,
         carrier: Arc<dyn Carrier>,
-        build: Build,
         voice: Arc<Voice>,
         frames: Frames,
     ) -> io::Result<()> {
@@ -87,7 +86,7 @@ impl Doorway {
             }
             callers.carriers.insert(id, carrier);
         }
-        let outcome = shared.serve_met(id, build, voice, frames);
+        let outcome = shared.serve_met(id, true, voice, frames);
         shared.callers().carriers.remove(&id);
         shared.left.notify_all();
         outcome
@@ -462,13 +461,17 @@ impl Shared {
 
     fn serve(&self, id: u64, carrier: Arc<dyn Carrier>) -> io::Result<()> {
         let (build, voice, frames) = greet(carrier, Role::Server, &self.build)?;
-        self.serve_met(id, build, voice, frames)
+        let is_understood = match voice.may_share() {
+            true => build == self.build,
+            false => build.version() == self.build.version(),
+        };
+        self.serve_met(id, is_understood, voice, frames)
     }
 
     fn serve_met(
         &self,
         id: u64,
-        build: Build,
+        is_understood: bool,
         voice: Arc<Voice>,
         mut frames: Frames,
     ) -> io::Result<()> {
@@ -478,8 +481,7 @@ impl Shared {
                 return Ok(());
             }
             Purpose::End(_) => return Ok(()),
-            _ if voice.may_share() && build != self.build => return Ok(()),
-            _ if !voice.may_share() && build.version() != self.build.version() => return Ok(()),
+            _ if !is_understood => return Ok(()),
             Purpose::Window => true,
             Purpose::Word => false,
             Purpose::Page(page, size, memory) => {

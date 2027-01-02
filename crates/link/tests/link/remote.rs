@@ -20,11 +20,12 @@ use mia_link::{
     pair_device,
     remote::{MAX_PRE_AUTH_BYTES, PreAuthCarrier, call_remote, tls_client, tls_server},
 };
-use tungstenite::Message;
+use serde_json::{Value, json};
+use tungstenite::{Message, WebSocket};
 
 use crate::{
     bench::{entries, text},
-    house::{House, Sees, build, sees_the_same},
+    house::{House, Sees, build, frame, sees_the_same},
     pages::{BLUE, GREEN, SIZE, is, open, site},
 };
 
@@ -345,15 +346,10 @@ fn web_pages_oversized_messages_trickled_bytes_and_floods_are_turned_away_before
 }
 
 #[test]
-fn a_local_proxy_reaches_loopback_only_and_another_version_names_itself() {
+fn a_local_proxy_reaches_loopback_only() {
     let house = House::new();
     let folder = tempfile::tempdir().unwrap();
-    let door = RemoteDoor::open(
-        folder.path(),
-        Build::from(String::from("0.9.9 1 1.000000000")),
-        house.windows.doorway(),
-    )
-    .unwrap();
+    let door = RemoteDoor::open(folder.path(), build(), house.windows.doorway()).unwrap();
     door.change(RemoteChange::SetTls(RemoteTls::Proxy)).unwrap();
     door.change(RemoteChange::SetPort(0)).unwrap();
     let status = door.change(RemoteChange::SetEnabled(true)).unwrap();
@@ -384,28 +380,60 @@ fn a_local_proxy_reaches_loopback_only_and_another_version_names_itself() {
         Some(ConnectError::UnencryptedAddress)
     );
 
-    // Pairing against a service of version 0.9.9 while the window has another version names both.
-    let mismatch = pair_device(&offer.code, "Laptop", &keyring, &build()).err();
-    assert_eq!(
-        mismatch,
-        Some(ConnectError::VersionMismatch {
-            service_version: "0.9.9".into(),
-            window_version: env!("CARGO_PKG_VERSION").into(),
-        })
-    );
-
-    // With matching build, proxy pairing and secret transmission work end to end.
-    let same_build = Build::from(String::from("0.9.9 1 1.000000000"));
-    let fresh_offer = door
-        .change(RemoteChange::PairDevice {
-            address: Some(format!("ws://127.0.0.1:{proxy_port}")),
-        })
-        .unwrap()
-        .pairing
-        .unwrap();
-    let (target, caller) = pair_device(&fresh_offer.code, "Laptop", &keyring, &same_build).unwrap();
+    let (target, caller) = pair_device(&offer.code, "Laptop", &keyring, &build()).unwrap();
     assert!(target.fingerprint.is_none());
     drop(caller);
+}
+
+#[test]
+fn versions_may_differ_where_both_ends_name_the_same_protocol() {
+    let house = House::new();
+    let other = || Build::from(String::from("0.9.9 1 1.000000000"));
+    let folder = tempfile::tempdir().unwrap();
+    let door = RemoteDoor::open(folder.path(), other(), house.windows.doorway()).unwrap();
+    door.change(RemoteChange::SetTls(RemoteTls::Proxy)).unwrap();
+    door.change(RemoteChange::SetPort(0)).unwrap();
+    let port = door.change(RemoteChange::SetEnabled(true)).unwrap().port;
+    let keyring = Arc::new(MemoryKeyring::new());
+    let pair = |port: u16, build: Build| {
+        let address = Some(format!("ws://127.0.0.1:{port}"));
+        let offer = door.change(RemoteChange::PairDevice { address }).unwrap();
+        pair_device(&offer.pairing.unwrap().code, "Phone", &*keyring, &build)
+    };
+    let mismatch = |window: &str| {
+        Some(ConnectError::VersionMismatch {
+            service_version: "0.9.9".into(),
+            window_version: window.into(),
+        })
+    };
+
+    let (target, caller) = pair(port, build()).unwrap();
+    drop(caller);
+    let window = open_remote_window(target, keyring.clone(), build(), |_, _| {}).unwrap();
+    house.opens();
+    sees_the_same(&window, &house.bench);
+    drop(window);
+    house.closes();
+
+    // An end that names none is so old that only its own version understands it.
+    let forgets = start_meddler(port, |said| drop(said.remove("protocol")));
+    let here = env!("CARGO_PKG_VERSION");
+    assert_eq!(pair(forgets, build()).err(), mismatch(here));
+    assert!(pair(forgets, other()).is_ok());
+
+    let differs = start_meddler(port, |said| drop(said.insert("protocol".into(), json!(0))));
+    assert_eq!(pair(differs, build()).err(), mismatch(here));
+    assert_eq!(pair(differs, other()).err(), mismatch("0.9.9"));
+
+    // The service does not count on the window to go by itself.
+    let only_the_knock = start_meddler(port, |said| {
+        if said.contains_key("signature") {
+            said.remove("protocol");
+        }
+    });
+    let (_, caller) = pair(only_the_knock, build()).unwrap();
+    assert!(caller.ask(json!("hello")).is_err());
+    assert!(house.heard.try_recv().is_err());
 }
 
 #[test]
@@ -723,19 +751,53 @@ fn start_tcp_proxy(target_port: u16) -> (u16, Arc<AtomicBool>) {
                 break;
             }
             if let Ok(server) = TcpStream::connect(("127.0.0.1", target_port)) {
-                let (c2, s2) = (client.try_clone().unwrap(), server.try_clone().unwrap());
-                thread::spawn(move || {
-                    let _ = io::copy(&mut &client, &mut &s2);
-                    let _ = s2.shutdown(Shutdown::Both);
-                });
-                thread::spawn(move || {
-                    let _ = io::copy(&mut &server, &mut &c2);
-                    let _ = c2.shutdown(Shutdown::Both);
-                });
+                join(client, server);
             }
         }
     });
     (port, stop)
+}
+
+fn join(client: TcpStream, server: TcpStream) {
+    let (c2, s2) = (client.try_clone().unwrap(), server.try_clone().unwrap());
+    thread::spawn(move || {
+        let _ = io::copy(&mut &client, &mut &s2);
+        let _ = s2.shutdown(Shutdown::Both);
+    });
+    thread::spawn(move || {
+        let _ = io::copy(&mut &server, &mut &c2);
+        let _ = c2.shutdown(Shutdown::Both);
+    });
+}
+
+/// A proxy that changes what the two ends say until they have met.
+fn start_meddler(
+    target_port: u16,
+    change: impl Fn(&mut serde_json::Map<String, Value>) + Send + 'static,
+) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let pass = |from: &mut WebSocket<TcpStream>, to: &mut WebSocket<TcpStream>| {
+            let said = from.read().unwrap().into_data();
+            let (number, said) = said.split_first_chunk().unwrap();
+            let mut said: Value = serde_json::from_slice(said).unwrap();
+            let parts = said.as_object_mut().unwrap().values_mut();
+            parts.filter_map(Value::as_object_mut).for_each(&change);
+            let said = serde_json::to_vec(&said).unwrap();
+            to.send(frame(u64::from_le_bytes(*number), &said)).unwrap();
+        };
+        for window in listener.incoming().flatten() {
+            let service = TcpStream::connect(("127.0.0.1", target_port)).unwrap();
+            let mut window = tungstenite::accept(window).unwrap();
+            let (mut service, _) = tungstenite::client("ws://mia", service).unwrap();
+            pass(&mut service, &mut window);
+            pass(&mut window, &mut service);
+            pass(&mut service, &mut window);
+            join(window.into_inner(), service.into_inner());
+        }
+    });
+    port
 }
 
 struct BreakableProxy {

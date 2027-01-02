@@ -37,7 +37,8 @@
 //! The two ends speak WebSocket, over a socket in the folder that mia has for the time it runs.
 //! Each message is a frame: the number of a question, and what is said about it. First both ends
 //! say which [`Build`] they are, and the caller says what it wants. That and [`End`] are all that
-//! different builds understand of each other.
+//! different builds on one machine understand of each other. Two computers may have different ones
+//! for as long as both name the same [`PROTOCOL`](remote::PROTOCOL).
 //!
 //! After that the window asks with a number of its own and the service answers under that number,
 //! once or again and again. One thread for each window waits for all that it has asked and writes
