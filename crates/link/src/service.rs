@@ -1,38 +1,36 @@
+#[cfg(feature = "browser")]
+mod browser;
+
 use std::{
     collections::BTreeMap,
     io, mem,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     thread,
     time::{Duration, Instant},
 };
 
 use jiff::{SignedDuration, Timestamp};
-use mia_browser::{
-    DownloadError, Event::Died, Fetched, NoBrowser, PageId, Program, Refusal, Screen, Size,
-};
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, ConnectError, Event,
-    FolderListing, Installation, KeptWorkflow, Loss, ModelSpec, Picture, PictureId, Profile,
-    ProjectId, Refused, Review, Run, Secret, SessionId, SessionInstructions, Space, Trouble,
-    Workbench, Written,
+    AgentId, AutomationId, BotFile, ChangedFile, Command, ConnectError, Event, FolderListing,
+    Installation, KeptWorkflow, Loss, ModelSpec, Picture, PictureId, Position, ProjectId, Refused,
+    Review, Run, Secret, SessionId, SessionInstructions, Space, Trouble, Workbench, Written,
 };
-use mia_engine::{Answer, Feed, Follower, News, Page, Position};
 use mia_models::{Draft, Helper};
+use mia_news::{Answer, Feed, Follower, News, Page};
 use mia_terminal::{Mirror, Terminal};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use uuid::Uuid;
 
+#[cfg(feature = "browser")]
+pub use self::browser::Browsing;
 use crate::{
-    Build, Called, Caller, PageView, Reply, call,
+    Build, Called, Caller, Reply, call,
     frames::{Frame, Frames, MEETING, Number, Voice},
     hearing::{Again, Hearing, Once},
     meeting::Purpose,
-    questions::{
-        Ask, Browsed, GiveSecret, Pages, Question, Remark, SecretFrame, Seen, SessionNews,
-        TerminalNews,
-    },
+    questions::{Ask, GiveSecret, Question, Remark, SecretFrame, Seen, SessionNews, TerminalNews},
 };
 
 /// The service as a window knows it. Dropping this closes the window for the service.
@@ -58,20 +56,18 @@ pub enum Presence {
     Ended,
 }
 
-/// What has happened in the browser, in this order, and which pages there are now.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Browsing {
-    /// All but what a [view](Service::view) tells, and that pages are others than before. What
-    /// happens while the service is away is lost, except that the browser has died with it.
-    pub events: Vec<mia_browser::Event>,
-    /// Those of all sessions that have any, each oldest first.
-    pub pages: BTreeMap<SessionId, Vec<mia_browser::Page>>,
-}
-
 /// What this end knows of the other.
 pub(crate) struct Line {
     is_remote: bool,
+    #[cfg_attr(
+        not(feature = "browser"),
+        expect(dead_code, reason = "only pages need it")
+    )]
     may_share: bool,
+    #[cfg_attr(
+        not(feature = "browser"),
+        expect(dead_code, reason = "only pages need it")
+    )]
     dial_page: DialPage,
     talk: Mutex<Talk>,
     presence: Mutex<(Presence, Vec<Feed<Presence>>)>,
@@ -482,84 +478,6 @@ impl Service {
         session: Option<SessionId>,
     ) -> Answer<Vec<String>> {
         self.look(Ask::ListFiles { project, session })
-    }
-
-    /// Reads the bytes of a file that a page of `session` has downloaded on the service.
-    pub fn read_download(&self, session: SessionId, path: &Path) -> Answer<Vec<u8>> {
-        self.look(Ask::ReadDownload {
-            session,
-            path: path.to_owned(),
-        })
-    }
-
-    /// Every agent there is with these settings, whether it is installed or not. Both ends have
-    /// the same ones, so nobody has to be asked.
-    pub fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {
-        let custom = settings.custom.iter().cloned().map(mia_agents::custom);
-        let agents = mia_agents::agents().into_iter().chain(custom);
-        agents.map(|agent| agent.profile()).collect()
-    }
-
-    /// Follows the browser.
-    pub fn browsing(&self) -> Follower<Browsing> {
-        let mut pages = Pages::new();
-        self.0.follow(Ask::Browsing, move |said, feed| {
-            let (event, now) = match serde_json::from_slice(said) {
-                Ok(Browsed::Changed(event, now)) => (event, now),
-                // It may be another service, and then the browser went with the last one.
-                Ok(Browsed::Anew(now)) => ((!pages.is_empty()).then_some(Died), Some(now)),
-                Err(_) => return false,
-            };
-            pages = now.unwrap_or_else(|| mem::take(&mut pages));
-            feed.tell(|news: &mut Option<Browsing>| {
-                let news = news.get_or_insert_default();
-                news.events.extend(event);
-                news.pages.clone_from(&pages);
-            })
-        })
-    }
-
-    /// Opens what the user typed as an address, or an empty page.
-    pub fn open_page(
-        &self,
-        session: SessionId,
-        address: Option<String>,
-    ) -> Answer<Result<PageId, Refusal>> {
-        self.0
-            .ask(Ask::OpenPage { session, address }, Refused::Unknown)
-    }
-
-    pub fn close_page(&self, page: PageId) -> Answer<()> {
-        self.0.ask(Ask::ClosePage(page), Refused::Unknown)
-    }
-
-    /// Lets the agent act on a page again.
-    pub fn hand_back_page(&self, page: PageId) -> Answer<()> {
-        self.0.ask(Ask::HandBack(page), Refused::Unknown)
-    }
-
-    /// Puts a page in front of the user. Its screens end when either end is gone, and at once if
-    /// there is no such page.
-    pub fn view(&self, page: PageId, size: Size) -> (PageView, Follower<Screen>) {
-        let line = self.0.clone();
-        let may_share = line.may_share;
-        PageView::open(page, size, may_share, move || (line.dial_page)())
-    }
-
-    /// The browser that would be used now.
-    pub fn browser_program(&self) -> Answer<Result<Program, NoBrowser>> {
-        self.look(Ask::BrowserProgram)
-    }
-
-    /// The version of a browser that is newer than the downloaded copy, if there is one.
-    pub fn newer_browser(&self) -> Answer<Result<Option<String>, DownloadError>> {
-        self.look(Ask::NewerBrowser)
-    }
-
-    /// Downloads a browser, and tells how far that is. All windows share one download. It ends
-    /// when the last one that follows it stops doing so, but goes on when a window closes.
-    pub fn download_browser(&self) -> Follower<Result<Fetched, Refused>> {
-        self.0.follow(Ask::DownloadBrowser, last)
     }
 
     /// Asks an agent for its models. It is started for that, which can take seconds.

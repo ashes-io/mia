@@ -14,6 +14,7 @@ dirs.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }
 image.workspace = true
 jiff.workspace = true
+mia-agents.workspace = true
 mia-bridge.workspace = true
 mia-browser.workspace = true
 mia-domain.workspace = true
@@ -45,7 +46,6 @@ windows-sys = { version = "0.59.0", features = [
 
 [dev-dependencies]
 base64.workspace = true
-mia-agents.workspace = true
 mia-terminal.workspace = true
 mock-api.workspace = true
 tempfile.workspace = true

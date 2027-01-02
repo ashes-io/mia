@@ -15,7 +15,6 @@ use std::{
     sync::Arc,
 };
 
-use mia_browser::{PageId, Size};
 use mia_domain::Refused;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -29,7 +28,6 @@ use crate::{
     Reply,
     carrier::Carrier,
     frames::{self, Frame, Frames, Voice},
-    pages::SharedMemory,
     questions::Question,
     service::Service,
 };
@@ -96,7 +94,12 @@ pub enum Purpose {
     /// It has one question, which follows.
     Word,
     /// It shows this page, and may offer memory for its pictures.
-    Page(PageId, Size, Option<SharedMemory>),
+    #[cfg(feature = "browser")]
+    Page(
+        mia_browser::PageId,
+        mia_browser::Size,
+        Option<crate::pages::SharedMemory>,
+    ),
     /// It wants nothing else.
     End(End),
 }

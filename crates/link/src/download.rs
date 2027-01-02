@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use mia_browser::{Fetch, Fetched, Programs};
 use mia_domain::Refused;
-use mia_engine::{Feed, Follower};
+use mia_news::{Feed, Follower};
 
 use crate::frames::Number;
 

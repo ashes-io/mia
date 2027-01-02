@@ -1,6 +1,6 @@
 //! Windows and a service with a real engine, on both ends of a real socket. The agents are played
 //! by the tests.
-#![cfg(unix)]
+#![cfg(all(unix, feature = "service"))]
 
 mod afar;
 #[expect(dead_code, reason = "the tests of the engine need more of it")]

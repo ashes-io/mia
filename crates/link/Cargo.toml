@@ -7,26 +7,32 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Without these there is only the end of a window that shows no pages, such as a phone needs.
+default = ["service", "browser"]
+# The service's end, which lets windows in and answers them with the engine.
+service = ["browser", "dep:mia-engine"]
+# Pages of the browser, in windows and on their way there.
+browser = ["dep:cursor-icon", "dep:mia-browser", "dep:qoi"]
+
 [dependencies]
 async-channel.workspace = true
 base64.workspace = true
-cursor-icon.workspace = true
+cursor-icon = { workspace = true, optional = true }
 jiff.workspace = true
-mia-agents.workspace = true
-mia-browser.workspace = true
+mia-browser = { workspace = true, optional = true }
 mia-domain.workspace = true
-mia-engine.workspace = true
+mia-engine = { workspace = true, optional = true }
 mia-keyring.workspace = true
 mia-models.workspace = true
+mia-news.workspace = true
 mia-terminal.workspace = true
-qoi.workspace = true
+qoi = { workspace = true, optional = true }
 ring.workspace = true
 rustls.workspace = true
-rustls-pki-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 subtle.workspace = true
-thiserror.workspace = true
 tungstenite.workspace = true
 uuid.workspace = true
 webpki-roots.workspace = true
@@ -36,6 +42,7 @@ rustix = { workspace = true, features = ["fs", "net", "process"] }
 
 [dev-dependencies]
 jiff.workspace = true
+mia-agents.workspace = true
 mia-bridge.workspace = true
 tempfile.workspace = true
 

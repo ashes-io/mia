@@ -1,21 +1,24 @@
 //! What a window asks, and what the service says about it. Both ends are the same build, so this
 //! can be changed at will.
 
-use std::{collections::BTreeMap, path::PathBuf};
+#[cfg(feature = "browser")]
+mod browser;
+
+use std::path::PathBuf;
 
 use jiff::Timestamp;
-use mia_browser::{Page, PageId};
 use mia_domain::{
     AgentId, AutomationId, ChangedFile, Command, Event, Live, MemoryFilter, MemoryQuery, Picture,
-    PictureId, ProjectId, Secret, SessionId, Space, Trouble, any_path,
+    PictureId, Position, ProjectId, Secret, SessionId, Space, Trouble, any_path,
 };
-use mia_engine::Position;
 use mia_models::Helper;
 use mia_terminal::Act;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+#[cfg(feature = "browser")]
+pub use self::browser::{AskBrowser, Browsed, Pages};
 use crate::{
     edits::Edits,
     frames::{Frame, Number},
@@ -96,23 +99,8 @@ pub enum Ask {
         session: Option<SessionId>,
     },
     ListFolder(#[serde(with = "any_path::option")] Option<PathBuf>),
-    ReadDownload {
-        session: SessionId,
-        #[serde(with = "any_path")]
-        path: PathBuf,
-    },
-    /// Like the workbench.
-    Browsing,
-    OpenPage {
-        session: SessionId,
-        address: Option<String>,
-    },
-    ClosePage(PageId),
-    HandBack(PageId),
-    BrowserProgram,
-    NewerBrowser,
-    /// Like the workbench.
-    DownloadBrowser,
+    #[cfg(feature = "browser")]
+    Browser(AskBrowser),
     Models(AgentId),
     Find(AgentId),
     DeleteVariable {
@@ -133,18 +121,6 @@ impl From<Ask> for Question {
     fn from(ask: Ask) -> Self {
         Self::Engine(Box::new(ask))
     }
-}
-
-/// The pages of all sessions that have any, each oldest first.
-pub type Pages = BTreeMap<SessionId, Vec<Page>>;
-
-/// What is said about the browser.
-#[derive(Serialize, Deserialize)]
-pub enum Browsed {
-    /// The first time.
-    Anew(Pages),
-    /// This has happened, or the pages are others since the last time.
-    Changed(Option<mia_browser::Event>, Option<Pages>),
 }
 
 /// What is said about the workbench, with the time on the service's clock.
@@ -178,11 +154,14 @@ pub struct TerminalNews<'a> {
 /// Begins the news of a terminal. No JSON begins like that.
 const TERMINAL: u8 = 1;
 
-impl<'a> TerminalNews<'a> {
+#[cfg(feature = "service")]
+impl TerminalNews<'_> {
     pub fn frame(&self, number: Number) -> Frame {
         Frame::of(number, &[&[TERMINAL], self.terminal.as_bytes(), self.news])
     }
+}
 
+impl<'a> TerminalNews<'a> {
     pub fn read(said: &'a [u8]) -> Option<Self> {
         let (terminal, news) = said.strip_prefix(&[TERMINAL])?.split_first_chunk()?;
         let terminal = Uuid::from_bytes(*terminal);
@@ -211,7 +190,10 @@ impl SecretFrame {
             &[&[SECRET], &length, &place, secret.expose().as_bytes()],
         ))
     }
+}
 
+#[cfg(feature = "service")]
+impl SecretFrame {
     pub fn read(said: &[u8]) -> Option<Result<(GiveSecret, Secret), ()>> {
         let rest = said.strip_prefix(&[SECRET])?;
         let decode = || {
