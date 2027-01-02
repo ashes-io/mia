@@ -20,7 +20,7 @@ use crate::{
     conversation::{Flow, prose},
     declared::steps_line,
     empty_state, main_button,
-    mission::{Everybody, MissionStands, Progress},
+    mission::{Everybody, MissionStands, Progress, progress_bar},
     portrait, pt, sign, spoken,
     window::{
         PageHeader,
@@ -213,7 +213,7 @@ impl Overview {
     fn mission<'a>(&self, mission: &Mission, workbench: &'a Workbench, cx: &App) -> Card<'a> {
         let (l, p) = (cx.language(), cx.palette());
         let id = mission.id;
-        let stands = MissionStands::of(mission, workbench, l);
+        let stands = MissionStands::of(mission, workbench, *l);
         let progress = Progress::of(mission, workbench);
         let everybody = Everybody::of(mission, workbench);
         let halt = entries::mission(&self.desk, id, Shown::InPlace, cx).map(|card| {
@@ -227,7 +227,7 @@ impl Overview {
                 .second()
                 .text_color(p.soft)
                 .child(spoken(l.parts_done(progress.all, progress.done)).flex_none())
-                .child(progress.bar(cx))
+                .child(progress_bar(progress, cx))
                 .into_any_element()
         });
         let now = self.desk.read(cx).now();

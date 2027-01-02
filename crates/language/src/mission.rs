@@ -1,11 +1,53 @@
 //! How missions and those who take part in them are called, and what one has come to.
 
+use jiff::Timestamp;
 use mia_domain::{
-    CustomDuty, Duty, Ending, Formation, InCommon, Mission, MissionState, PartStanding, Party,
-    Workbench,
+    CustomDuty, Duty, Ending, Everybody, Formation, InCommon, Leads, Mission, MissionLimits,
+    MissionState, PartStanding, Party, SessionState, Sign, Workbench,
 };
 
 use crate::{Language, joined};
+
+/// How a mission stands, in a sign and a few words.
+pub struct MissionStands {
+    pub sign: Sign,
+    pub words: String,
+}
+
+impl MissionStands {
+    pub fn of(mission: &Mission, workbench: &Workbench, l: Language) -> Self {
+        let awaits_landing = mission
+            .landing
+            .and_then(|id| workbench.session(id))
+            .is_some_and(mia_domain::Session::is_undecided);
+        let (sign, words) = match mission.state() {
+            _ if mission.standstill().is_some() => (Sign::NeedsYou, l.needs_you_now()),
+            _ if awaits_landing => (Sign::NeedsYou, l.changes_wait_for_you()),
+            MissionState::AtWork => return Self::at_work(mission, workbench, l),
+            MissionState::Stopped(_) => (Sign::Stopped, l.mission_is_paused()),
+            MissionState::Over(Ending::Reached) => (Sign::Done, l.goal_is_reached()),
+            MissionState::Over(Ending::GivenUp) => (Sign::Failed, l.goal_is_given_up()),
+            MissionState::Over(Ending::Canceled) => (Sign::Stopped, l.mission_is_canceled()),
+        };
+        let words = words.into();
+        Self { sign, words }
+    }
+
+    fn at_work(mission: &Mission, workbench: &Workbench, l: Language) -> Self {
+        let everybody = Everybody::of(mission, workbench);
+        // Whoever tries again by itself needs nobody.
+        let is_stuck = |state: &SessionState| state.needs_user(Timestamp::MIN);
+        let (sign, words) = match everybody.running().count() {
+            // Of all that goes on, this matters most to the user.
+            _ if everybody.present().any(|one| is_stuck(&one.session.state)) => {
+                (Sign::NeedsYou, l.needs_you_now().into())
+            }
+            0 => (Sign::Waiting, l.nobody_works_now().into()),
+            count => (Sign::AtWork, l.so_many_work(count)),
+        };
+        Self { sign, words }
+    }
+}
 
 impl Language {
     /// What a formation is called.
@@ -114,6 +156,66 @@ impl Language {
         match body.is_empty() {
             true => title,
             false => format!("{title}\n\n{body}"),
+        }
+    }
+
+    /// How long a mission goes on, or went on before it stopped.
+    pub fn time_of_mission(self, mission: &Mission, now: Timestamp) -> String {
+        let until = match mission.is_at_work() {
+            true => now,
+            false => mission.since(),
+        };
+        self.elapsed(until.duration_since(mission.used().since))
+    }
+
+    /// Who leads or looks after it, how it is arranged, and in which project it is.
+    pub fn about_mission(self, mission: &Mission, workbench: &Workbench) -> String {
+        let formation = mission.terms.formation;
+        let bot = workbench.bot(mission.space.bot).map(|bot| self.bot(bot));
+        let bot = bot.map(|bot| match formation.arrangement().lead {
+            Leads::Bot => self.led_by(&bot),
+            Leads::Member | Leads::Script => self.looked_after_by(&bot),
+        });
+        let project = workbench.project_name(mission.space.project);
+        joined(
+            [bot, Some(self.formation(formation).into()), project]
+                .into_iter()
+                .flatten(),
+        )
+    }
+
+    /// How far a mission may go, in a few words for each limit.
+    pub fn mission_limits(self, limits: &MissionLimits) -> Vec<String> {
+        let members = limits.members.map(|m| self.so_many_at_once(m));
+        let tokens = limits.tokens.map(|tokens| self.tokens(tokens));
+        let time = limits.time.map(|time| match time.as_hours() {
+            hours if hours > 0 && hours % 24 == 0 => self.days(hours / 24),
+            hours => self.hours(hours),
+        });
+        let shown: Vec<_> = [members, tokens, time].into_iter().flatten().collect();
+        if shown.is_empty() {
+            vec![self.unlimited().into()]
+        } else {
+            shown
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::SignedDuration;
+    use mia_domain::MissionLimits;
+
+    use crate::Language;
+
+    #[test]
+    fn a_limit_of_whole_days_is_told_in_days() {
+        for (hours, expected) in [(8, "8 h"), (36, "36 h"), (168, "7 d")] {
+            let limits = MissionLimits {
+                time: Some(SignedDuration::from_hours(hours)),
+                ..MissionLimits::unlimited()
+            };
+            assert_eq!(Language::EN.mission_limits(&limits), [expected]);
         }
     }
 }

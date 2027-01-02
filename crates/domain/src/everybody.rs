@@ -1,4 +1,4 @@
-use mia_domain::{Bot, Duty, Leads, Mission, Portrait, Session, SessionId, Workbench};
+use crate::{Bot, Duty, Leads, Mission, Portrait, Session, SessionId, Workbench};
 
 /// Everybody who takes part in a mission, in the groups in which the user sees them.
 pub struct Everybody<'a> {

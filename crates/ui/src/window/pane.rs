@@ -608,7 +608,7 @@ fn standing(
             (state, l.doing(&session.state, now))
         }
         Content::Mission { mission } => {
-            let stands = MissionStands::of(workbench.mission(mission)?, workbench, l);
+            let stands = MissionStands::of(workbench.mission(mission)?, workbench, *l);
             (stands.sign, stands.words)
         }
         Content::Room { .. } => unreachable!(),

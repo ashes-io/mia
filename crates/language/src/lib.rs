@@ -42,6 +42,7 @@ pub mod work;
 pub use asks::{Also, Answers, Asker, Asks, Does, Look, Way};
 pub use called::Called;
 pub use domain::joined;
+pub use mission::MissionStands;
 pub use region::Day;
 pub use standing::Standing;
 

@@ -645,7 +645,7 @@ pub fn project_sign(
         .iter()
         .filter(|m| m.space.project == Some(project) && !m.is_over())
     {
-        consider(Some(MissionStands::of(mission, workbench, l).sign));
+        consider(Some(MissionStands::of(mission, workbench, *l).sign));
     }
     if workbench.project_proposals(project).next().is_some() {
         consider(Some(Sign::NeedsYou));
@@ -807,7 +807,7 @@ fn collect_threads(
         if let Some(landing) = mission.landing {
             covered_sessions.insert(landing);
         }
-        let stands = MissionStands::of(mission, workbench, l);
+        let stands = MissionStands::of(mission, workbench, *l);
         threads.push(RoomThread {
             target: ThreadTarget::Mission(mission.id),
             title: l.mission(mission, workbench).into(),

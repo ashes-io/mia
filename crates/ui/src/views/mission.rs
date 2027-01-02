@@ -22,7 +22,7 @@ use self::{board::BoardView, members::opens, usage::By};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Closeup, Icon, KeyboardRing as _, Measures as _,
     STRONG, Sign, TextSize as _, choice,
-    mission::{Everybody, MissionStands, Progress},
+    mission::{Everybody, MissionStands, Progress, progress_bar},
     portrait, pt, radius, sign, spoken,
     team::People,
     window::{
@@ -156,7 +156,7 @@ impl MissionView {
                     .flex_1()
                     .min_w(pt(220.))
                     .child(spoken(l.parts_done(progress.all, progress.done)).flex_none())
-                    .child(progress.bar(cx)),
+                    .child(progress_bar(progress, cx)),
             )
         } else if mission.is_at_work() {
             Some(
@@ -367,7 +367,7 @@ impl MissionView {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let (l, p) = (cx.language(), cx.palette());
-        let stands = MissionStands::of(scene.mission, scene.workbench, l);
+        let stands = MissionStands::of(scene.mission, scene.workbench, *l);
         let present: Vec<_> = scene
             .everybody
             .lead

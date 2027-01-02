@@ -244,7 +244,7 @@ impl Column {
         let shown = state.shown().filter(|_| state.page().is_none());
         let is_open = shown == Some(mission.id.into());
         let current = shown.and_then(Content::session);
-        let stands = MissionStands::of(mission, workbench, l);
+        let stands = MissionStands::of(mission, workbench, *l);
         let name = l.mission(mission, workbench);
         let time = l.time_of_mission(mission, now);
         let row = Entry {

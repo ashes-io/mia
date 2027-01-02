@@ -20,7 +20,7 @@ use crate::{
     Tones,
     asking::{self, Asked},
     declared::steps_bar,
-    mission::{MissionStands, Progress},
+    mission::{MissionStands, Progress, progress_bar},
     portrait, pt, sign,
 };
 
@@ -352,7 +352,7 @@ fn item_among(
         .mission_with(item)
         .filter(|mission| mission.terms.goal == item.id)
     {
-        let stands = MissionStands::of(mission, workbench, l);
+        let stands = MissionStands::of(mission, workbench, *l);
         let progress = Progress::of(mission, workbench);
         let details = [
             Some(number),
@@ -369,7 +369,10 @@ fn item_among(
         );
         let row = draggable_content(row, content, desk);
         let row = match progress.all > 0 {
-            true => row.way(l.parts_done(progress.all, progress.done), progress.bar(cx)),
+            true => row.way(
+                l.parts_done(progress.all, progress.done),
+                progress_bar(progress, cx),
+            ),
             false => row,
         };
         let picture = owner(workbench.bot(item.owner.bot)).into_any_element();
@@ -543,7 +546,7 @@ pub fn mission_that(
     let state = desk.read(cx);
     let workbench = state.workbench();
     let l = cx.language();
-    let stands = MissionStands::of(mission, workbench, l);
+    let stands = MissionStands::of(mission, workbench, *l);
     let title = l.mission(mission, workbench);
     let row = Row::new(ElementId::Uuid(mission.id.into()), title, on_click);
     let picture = owner(workbench.bot(mission.space.bot)).into_any_element();
