@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use mia_domain::{
     self as domain, ChangeKind, ChangedFile, Content, Fate, Hurdle, LandingState, Refused,
-    SessionId, Snapshot, Standing, Worktree,
+    SessionId, Snapshot, Standing, review_notes::Notes,
 };
 
 use super::{
@@ -18,7 +18,7 @@ use super::{
     files::{self, Files},
     landing::{Doing, Form},
     lines::Lines,
-    notes::Notes,
+    notes,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, Palette, STRONG,
@@ -121,7 +121,7 @@ impl Review {
             tree,
             folded: HashSet::new(),
             tree_hidden: false,
-            notes: Notes::of(session, desk.read(cx)),
+            notes: Notes::of(desk.read(cx).setting(Notes::NAME), session),
             lines: Lines::new(cx),
             writing: None,
             form: None,
@@ -207,7 +207,7 @@ impl Review {
                 .iter()
                 .filter(|it| it.file == id.as_ref())
                 .count();
-            l.entry(file, notes.is_seen(file), comments)
+            l.reviewed_file(file, notes.is_seen(file), comments).into()
         });
         let open = self.lines.file().map(files::id);
         self.tree.update(cx, |tree, cx| {
@@ -255,7 +255,7 @@ impl Review {
         };
         let seen = !self.notes.is_seen(&file);
         self.notes.see(&file, seen);
-        self.notes.keep(self.session, &self.desk, cx);
+        notes::keep(&self.notes, self.session, &self.desk, cx);
         self.list(cx);
         let next = seen.then(|| {
             let notes = &self.notes;
@@ -400,7 +400,11 @@ impl Review {
                 div()
                     .h_flex()
                     .gap(pt(4.))
-                    .child(spoken(l.pull_request(it)).label().text_color(p.soft))
+                    .child(
+                        spoken(l.state_of_pull_request(it))
+                            .label()
+                            .text_color(p.soft),
+                    )
                     .child(open.on_click(move |_, _, cx| open_link(&url, cx)))
             }))
             .children(
@@ -538,8 +542,7 @@ fn sign(kind: &ChangeKind, p: &Palette) -> (Icon, Rgba) {
 
 /// The name of a file without its folder.
 pub(super) fn name(file: &ChangedFile) -> SharedString {
-    let name = file.path.file_name().unwrap_or(file.path.as_os_str());
-    name.to_string_lossy().into_owned().into()
+    file.name().into()
 }
 
 impl Focusable for Review {
@@ -598,56 +601,5 @@ impl Render for Review {
             .on_action(cx.listener(|this, _: &FindText, window, cx| this.open_find(window, cx)))
             .child(measure.absolute().size_full())
             .child(content)
-    }
-}
-
-impl Language {
-    /// A file in the tree as it is read out: also whether the user has seen it.
-    fn entry(self, file: &ChangedFile, is_seen: bool, comments: usize) -> SharedString {
-        let what = self.change(&file.kind);
-        let words = match file.content {
-            Content::Text { added, removed } => {
-                self.changed_file(&name(file), what.as_deref(), added, removed)
-            }
-            _ => [Some(name(file)), what]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(self.between_clauses()),
-        };
-        let words = match comments > 0 {
-            true => self.file_with_comments(comments, &words),
-            false => words,
-        };
-        match is_seen {
-            true => self.file_that_is_seen(&words).into(),
-            false => words.into(),
-        }
-    }
-
-    /// Whether the changes fit into the branch they are for, or what they are if they are for none.
-    fn where_it_stands(
-        self,
-        standing: &Standing,
-        worktree: Option<&Worktree>,
-        project: Option<String>,
-    ) -> Option<String> {
-        let target = worktree.map(|it| it.target.as_deref().unwrap_or_default());
-        Some(match standing {
-            Standing::Nothing => self.nothing_new_for(target?),
-            Standing::Contained => self.target_has_all_of_it(target?),
-            Standing::Clean {
-                target_has_moved: false,
-            } => self.fits_into(target?),
-            Standing::Clean {
-                target_has_moved: true,
-            } => self.still_fits_into(target?),
-            Standing::Conflicts(files) => self.conflicts_with(&self.files(files), target?),
-            Standing::NoTarget => self.target_is_missing().into(),
-            Standing::InPlace { branch } => {
-                let place = joined([project, branch.clone()].into_iter().flatten());
-                self.everything_not_committed_in(&place)
-            }
-        })
     }
 }

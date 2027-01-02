@@ -44,6 +44,7 @@ mod proposal;
 mod queue;
 mod remote;
 mod review;
+pub mod review_notes;
 pub mod rows;
 mod schedule;
 mod secret;

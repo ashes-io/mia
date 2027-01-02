@@ -10,50 +10,26 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use serde::{Deserialize, Serialize};
+use mia_domain::review_notes::{Comment, Line};
 
-use super::{files, review::Review};
+use super::{files, notes, review::Review};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, Surfaces as _, TextSize as _, button,
-    hint, icon_button, main_button, pt, spoken,
+    ActiveLanguage as _, ActivePalette as _, Icon, Surfaces as _, TextSize as _, button, hint,
+    icon_button, main_button, pt, spoken,
 };
 
-/// So many lines are repeated in a message at most. The rest is where the message says.
-const QUOTED: usize = 12;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Comment {
-    /// What the file is called in the tree.
-    pub(super) file: String,
-    /// Where it is, for whoever reads the message.
-    path: String,
-    from: Line,
-    to: Line,
-    /// The lines as they were, which tell what is meant after they have changed.
-    lines: String,
-    text: String,
+fn line(side: DiffSide, number: usize) -> Line {
+    let is_old = side == DiffSide::Original;
+    Line { is_old, number }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Line {
-    /// It is one of those that are gone.
-    is_old: bool,
-    number: usize,
-}
-
-impl Line {
-    fn new(side: DiffSide, number: usize) -> Self {
-        let is_old = side == DiffSide::Original;
-        Self { is_old, number }
-    }
-
-    fn at(self, path: &SharedString) -> DiffLinePosition {
-        let side = match self.is_old {
-            true => DiffSide::Original,
-            false => DiffSide::Modified,
-        };
-        DiffLinePosition::new(path.clone(), side, self.number)
-    }
+/// Where a line stands in the file with this `path`.
+fn place(line: Line, path: &SharedString) -> DiffLinePosition {
+    let side = match line.is_old {
+        true => DiffSide::Original,
+        false => DiffSide::Modified,
+    };
+    DiffLinePosition::new(path.clone(), side, line.number)
 }
 
 /// A comment the user is just writing.
@@ -84,8 +60,8 @@ impl Review {
         let comment = Comment {
             file: files::id(file).into(),
             path: file.path.to_string_lossy().into_owned(),
-            from: Line::new(lines.side(), lines.start()),
-            to: Line::new(lines.end_side(), lines.end()),
+            from: line(lines.side(), lines.start()),
+            to: line(lines.end_side(), lines.end()),
             lines: self.lines.text_of(lines),
             text: String::new(),
         };
@@ -117,7 +93,7 @@ impl Review {
                 this.finish_comment(window, cx);
             }
         });
-        if let Some(place) = self.lines.nearest_line(|path| comment.to.at(path), cx) {
+        if let Some(place) = self.lines.nearest_line(|path| place(comment.to, path), cx) {
             self.lines.reveal_annotation(&place, cx);
         }
         field.update(cx, |field, cx| field.focus(window, cx));
@@ -134,20 +110,9 @@ impl Review {
         let Some(writing) = self.writing.take() else {
             return;
         };
-        let comments = &mut self.notes.comments;
-        // The one that is changed can have been sent meanwhile.
-        let nth = comments.iter().position(|it| *it == writing.comment);
-        let comment = Comment {
-            text: writing.field.read(cx).value().trim().to_owned(),
-            ..writing.comment
-        };
-        match (nth, comment.text.is_empty()) {
-            (None, true) => {}
-            (None, false) => comments.push(comment),
-            (Some(nth), true) => drop(comments.remove(nth)),
-            (Some(nth), false) => comments[nth] = comment,
-        }
-        self.notes.keep(self.session, &self.desk, cx);
+        let text = writing.field.read(cx).value();
+        self.notes.write(writing.comment, &text);
+        notes::keep(&self.notes, self.session, &self.desk, cx);
         self.list(cx);
         self.leave_comment(window, cx);
     }
@@ -161,7 +126,7 @@ impl Review {
 
     fn delete_comment(&mut self, comment: &Comment, cx: &mut Context<Self>) {
         self.notes.comments.retain(|it| it != comment);
-        self.notes.keep(self.session, &self.desk, cx);
+        notes::keep(&self.notes, self.session, &self.desk, cx);
         self.list(cx);
         cx.notify();
     }
@@ -181,7 +146,9 @@ impl Review {
             .chain(writing)
             .filter(|(_, comment)| comment.file == file.as_ref());
         here.filter_map(|(id, comment)| {
-            let place = self.lines.nearest_line(|path| comment.to.at(path), cx)?;
+            let place = self
+                .lines
+                .nearest_line(|path| place(comment.to, path), cx)?;
             Some(DiffAnnotation::line(id, place))
         })
         .collect()
@@ -264,86 +231,4 @@ fn beside_lines(cx: &App) -> Div {
         .pr(pt(6.))
         .py(pt(6.))
         .font_family(crate::SANS)
-}
-
-/// All comments in one message, which can be understood without mia's window.
-pub fn message(comments: &[Comment], l: Language) -> String {
-    let mut message = String::from(l.please_see_to_these());
-    for comment in comments {
-        message += "\n\n";
-        message += &describe_comment(comment, l);
-    }
-    message
-}
-
-/// Each comment paired with the file it is on, so that a mission can hand each file back to
-/// whoever built that part.
-pub fn notes(comments: &[Comment], l: Language) -> Vec<mia_domain::FileNote> {
-    comments
-        .iter()
-        .map(|comment| mia_domain::FileNote {
-            file: comment.path.clone().into(),
-            text: describe_comment(comment, l),
-        })
-        .collect()
-}
-
-fn describe_comment(comment: &Comment, l: Language) -> String {
-    let mut out = l.place(comment);
-    out += "\n\n";
-    for line in comment.lines.lines().take(QUOTED) {
-        out += &format!("> {line}\n");
-    }
-    if comment.lines.lines().count() > QUOTED {
-        out += "> …\n";
-    }
-    out += "\n";
-    out += &comment.text;
-    out
-}
-
-impl Language {
-    /// Where the lines of a comment are.
-    fn place(self, comment: &Comment) -> String {
-        let Comment { path, from, to, .. } = comment;
-        let line = |line: Line| match (line.is_old, line.number.to_string()) {
-            (true, number) => self.line_before_the_change(&number),
-            (false, number) => self.line_of_a_file(&number),
-        };
-        match from == to {
-            true => self.place_of_a_comment(&line(*from), path),
-            false => self.place_of_a_long_comment(&line(*from), path, &line(*to)),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Comment, Line, message};
-    use crate::Language;
-
-    #[test]
-    fn a_message_names_the_place_and_repeats_the_lines_of_each_comment() {
-        let line = |is_old, number| Line { is_old, number };
-        let comment = |from, to, lines: &str, text: &str| Comment {
-            file: "\"a.rs\"".into(),
-            path: "a.rs".into(),
-            from,
-            to,
-            lines: lines.into(),
-            text: text.into(),
-        };
-        let long = "x\n".repeat(13);
-        let comments = [
-            comment(line(false, 3), line(false, 3), "let a = 1;\n", "Why 1?"),
-            comment(line(true, 4), line(false, 17), &long, "Shorter, please."),
-        ];
-        let expected = format!(
-            "I have looked at your changes. Please see to this:\n\n\
-             `a.rs`, line 3:\n\n> let a = 1;\n\nWhy 1?\n\n\
-             `a.rs`, from line 4 (before the change) to line 17:\n\n{}> …\n\nShorter, please.",
-            "> x\n".repeat(12)
-        );
-        assert_eq!(message(&comments, Language::EN), expected);
-    }
 }

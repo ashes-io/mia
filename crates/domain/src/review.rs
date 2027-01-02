@@ -53,6 +53,20 @@ pub struct ChangedFile {
     pub after: Option<String>,
 }
 
+impl ChangedFile {
+    /// What it is called in a tree of files and in the user's notes. It tells every two files
+    /// apart, also those whose names are no text.
+    pub fn id(&self) -> String {
+        format!("{:?}", self.path)
+    }
+
+    /// Its name without the folder.
+    pub fn name(&self) -> String {
+        let name = self.path.file_name().unwrap_or(self.path.as_os_str());
+        name.to_string_lossy().into_owned()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FileKind {
     File,
