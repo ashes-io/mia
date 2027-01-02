@@ -36,7 +36,7 @@ use super::{
 use crate::{
     Build, Called, Caller, Carrier, Reply, Service,
     frames::{self, Frames, Voice},
-    meeting::{caller_from_parts, hear},
+    meeting::{Purpose, caller_from_parts, hear},
     service::DialError,
 };
 
@@ -317,10 +317,32 @@ fn knock_remote<T>(
     }
 }
 
+/// Opens a window onto the service, which goes on over every break. `hear` gets what the service
+/// says to it.
 pub fn open_remote_window(
     target: StoredTarget,
     keyring: Arc<dyn Keyring>,
     build: Build,
+    hear: impl Fn(Value, Reply) + Send + 'static,
+) -> Result<Service, ConnectError> {
+    open(target, keyring, build, Purpose::Window, hear)
+}
+
+/// Follows what goes on at the service and does there what the user wants, as a window does, but
+/// the service takes it for none and asks nothing of it.
+pub fn open_remote_control(
+    target: StoredTarget,
+    keyring: Arc<dyn Keyring>,
+    build: Build,
+) -> Result<Service, ConnectError> {
+    open(target, keyring, build, Purpose::Control, |_, _| {})
+}
+
+fn open(
+    target: StoredTarget,
+    keyring: Arc<dyn Keyring>,
+    build: Build,
+    purpose: Purpose,
     hear: impl Fn(Value, Reply) + Send + 'static,
 ) -> Result<Service, ConnectError> {
     let initial = call_remote(&target, &*keyring, &build);
@@ -337,11 +359,11 @@ pub fn open_remote_window(
         },
     );
     match initial {
-        Ok(caller) => Service::open_remote(caller, dial_page, reconnect, hear)
+        Ok(caller) => Service::open_remote(caller, purpose, dial_page, reconnect, hear)
             .map_err(|e| ConnectError::Unreachable(e.to_string())),
         Err(err) => {
             let fatal = err.is_fatal().then_some(err);
-            Service::open_remote_waiting(fatal, dial_page, reconnect, hear)
+            Service::open_remote_waiting(fatal, purpose, dial_page, reconnect, hear)
                 .map_err(|e| ConnectError::Unreachable(e.to_string()))
         }
     }

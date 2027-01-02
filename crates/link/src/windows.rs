@@ -483,7 +483,7 @@ impl Shared {
             Purpose::End(_) => return Ok(()),
             _ if !is_understood => return Ok(()),
             Purpose::Window => true,
-            Purpose::Word => false,
+            Purpose::Control | Purpose::Word => false,
             Purpose::Page(page, size, memory) => {
                 return self.show_page(page, size, memory, voice, frames);
             }

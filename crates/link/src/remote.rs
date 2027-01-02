@@ -26,7 +26,9 @@ use ring::digest::{SHA256, digest};
 use rustls::Connection;
 use serde::{Deserialize, Serialize};
 
-pub use self::device::{StoredTarget, call_remote, open_remote_window, pair_device, tls_client};
+pub use self::device::{
+    StoredTarget, call_remote, open_remote_control, open_remote_window, pair_device, tls_client,
+};
 #[cfg(feature = "service")]
 pub use self::door::{Certificate, RemoteDoor, tls_server};
 use crate::{

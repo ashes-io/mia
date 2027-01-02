@@ -79,7 +79,9 @@ pub use meeting::{Build, Called, Caller, End, call, call_over, end};
 pub use pages::PageView;
 #[cfg(feature = "service")]
 pub use remote::{Certificate, RemoteDoor};
-pub use remote::{ConnectError, StoredTarget, call_remote, open_remote_window, pair_device};
+pub use remote::{
+    ConnectError, StoredTarget, call_remote, open_remote_control, open_remote_window, pair_device,
+};
 pub use reply::Reply;
 #[cfg(feature = "browser")]
 pub use service::Browsing;

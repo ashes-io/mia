@@ -16,8 +16,8 @@ use std::{
 use mia_domain::*;
 use mia_engine::MemoryKeyring;
 use mia_link::{
-    Build, Carrier, Certificate, ConnectError, Presence, RemoteDoor, Service, open_remote_window,
-    pair_device,
+    Build, Carrier, Certificate, ConnectError, Presence, RemoteDoor, Service, StoredTarget,
+    open_remote_control, open_remote_window, pair_device,
     remote::{MAX_PRE_AUTH_BYTES, PreAuthCarrier, call_remote, tls_client, tls_server},
 };
 use serde_json::{Value, json};
@@ -26,7 +26,7 @@ use tungstenite::{Message, WebSocket};
 use crate::{
     agent::PATIENCE,
     bench::{entries, text},
-    house::{House, Sees, build, frame, sees_the_same},
+    house::{House, Sees, build, frame, rude, sees_the_same},
     pages::{BLUE, GREEN, SIZE, is, open, site},
 };
 
@@ -528,18 +528,58 @@ fn a_slow_or_broken_line_compresses_and_drops_old_page_frames_and_sends_words_on
     assert_eq!(count, 1, "queued message must arrive exactly once");
 }
 
-/// A window that reaches the service over a line that can be cut.
-fn window_over(house: &House, door: &RemoteDoor, proxy: &BreakableProxy) -> Service {
+/// Pairs a device that reaches the service over a line that can be cut.
+fn pairs_over(door: &RemoteDoor, proxy: &BreakableProxy) -> (StoredTarget, Arc<MemoryKeyring>) {
     let address = Some(format!("127.0.0.1:{}", proxy.port));
     let offer = door.change(RemoteChange::PairDevice { address }).unwrap();
     let keyring = Arc::new(MemoryKeyring::new());
     let code = offer.pairing.unwrap().code;
-    let (target, caller) = pair_device(&code, "Phone", &*keyring, &build()).unwrap();
-    drop(caller);
+    let (target, _) = pair_device(&code, "Phone", &*keyring, &build()).unwrap();
+    (target, keyring)
+}
+
+/// A window that reaches the service over a line that can be cut.
+fn window_over(house: &House, door: &RemoteDoor, proxy: &BreakableProxy) -> Service {
+    let (target, keyring) = pairs_over(door, proxy);
     let window = open_remote_window(target, keyring, build(), |_, _| {}).unwrap();
     house.opens();
     sees_the_same(&window, &house.bench);
     window
+}
+
+#[test]
+fn a_phone_follows_and_commands_without_ever_counting_as_a_window() {
+    let house = House::new();
+    let (_folder, door, port) = setup_door(&house);
+    let proxy = BreakableProxy::start(port, Duration::ZERO);
+    let (target, keyring) = pairs_over(&door, &proxy);
+    let phone = open_remote_control(target, keyring, build()).unwrap();
+    let presence = Sees::new(phone.presence());
+
+    let works = || {
+        presence.until(|it| *it == Presence::Here);
+        let project = tempfile::tempdir().unwrap();
+        let add = ProjectCommand::Add(project.path().to_owned());
+        phone.send(add).wait().unwrap();
+        let seen = sees_the_same(&phone, &house.bench);
+        assert!(seen.projects.iter().any(|it| it.path == project.path()));
+        assert_eq!(house.windows.open(), []);
+        assert_eq!(house.windows.open_remote(), []);
+    };
+    works();
+    proxy.cut();
+    presence.until(|it| *it == Presence::Gone);
+    proxy.restore();
+    works();
+    drop(phone);
+    assert!(house.heard.try_recv().is_err(), "no window came or went");
+
+    let mut another = rude(house.run.path(), &build(), r#""Control""#);
+    another.send(frame(1, br#""Workbench""#)).unwrap();
+    let _hello = another.read().unwrap();
+    let _workbench = another.read().unwrap();
+    house.windows.goodbye();
+    assert_eq!(another.read().unwrap(), frame(0, br#""Goodbye""#));
 }
 
 #[test]

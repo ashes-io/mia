@@ -156,20 +156,30 @@ impl Service {
                 }
             }
         });
-        Self::start(caller, false, may_share, dial_page, reconnect, hear)
+        Self::start(
+            caller,
+            Purpose::Window,
+            false,
+            may_share,
+            dial_page,
+            reconnect,
+            hear,
+        )
     }
 
     pub(crate) fn open_remote(
         caller: Caller,
+        purpose: Purpose,
         dial_page: DialPage,
         reconnect: Reconnect,
         hear: impl Fn(Value, Reply) + Send + 'static,
     ) -> io::Result<Self> {
-        Self::start(caller, true, false, dial_page, reconnect, hear)
+        Self::start(caller, purpose, true, false, dial_page, reconnect, hear)
     }
 
     pub(crate) fn open_remote_waiting(
         initial_failure: Option<ConnectError>,
+        purpose: Purpose,
         dial_page: DialPage,
         reconnect: Reconnect,
         hear: impl Fn(Value, Reply) + Send + 'static,
@@ -199,6 +209,7 @@ impl Service {
         });
         let listener = Listener {
             line: line.clone(),
+            purpose,
             reconnect,
             hear: Box::new(hear),
             pause: Cell::default(),
@@ -210,13 +221,14 @@ impl Service {
 
     fn start(
         caller: Caller,
+        purpose: Purpose,
         is_remote: bool,
         may_share: bool,
         dial_page: DialPage,
         reconnect: Reconnect,
         hear: impl Fn(Value, Reply) + Send + 'static,
     ) -> io::Result<Self> {
-        let (voice, frames) = caller.begin(&Purpose::Window)?;
+        let (voice, frames) = caller.begin(&purpose)?;
         let line = Arc::new(Line {
             is_remote,
             may_share,
@@ -238,6 +250,7 @@ impl Service {
         });
         let listener = Listener {
             line: line.clone(),
+            purpose,
             reconnect,
             hear: Box::new(hear),
             pause: Cell::default(),
@@ -837,6 +850,8 @@ impl Talk {
 /// The thread that listens to the service, and finds it again.
 struct Listener {
     line: Arc<Line>,
+    /// What every service that it finds is told.
+    purpose: Purpose,
     reconnect: Reconnect,
     hear: Hear,
     /// How long it waits before it dials another computer the next time.
@@ -946,7 +961,7 @@ impl Listener {
             }
             match (self.reconnect)(&self.line) {
                 Ok(Called::Service(caller)) => {
-                    if let Ok((voice, frames)) = caller.begin(&Purpose::Window)
+                    if let Ok((voice, frames)) = caller.begin(&self.purpose)
                         && self.line.resume(voice)
                     {
                         return Some(frames);

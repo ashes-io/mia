@@ -91,6 +91,9 @@ struct Hello {
 pub enum Purpose {
     /// It is a window from now on.
     Window,
+    /// It follows what goes on and does what the user wants, as a window does, but is none:
+    /// nobody can ask anything of it.
+    Control,
     /// It has one question, which follows.
     Word,
     /// It shows this page, and may offer memory for its pictures.
