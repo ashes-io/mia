@@ -128,7 +128,7 @@ impl Start {
                 project_room_mention_candidates(
                     state.trusted_start_project(),
                     state.workbench(),
-                    cx.language(),
+                    *cx.language(),
                 )
             });
             field

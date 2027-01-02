@@ -34,6 +34,7 @@ impl<'a> SessionLook<'a> {
         Self::new(events, &EMPTY_LIVE)
     }
 
+    /// A look at `events` of which the first one has this place.
     pub fn with_first(first: Place, events: &'a [Event], live: &'a Live) -> Self {
         Self {
             first,

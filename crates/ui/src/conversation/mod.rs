@@ -5,7 +5,6 @@ mod aloud;
 mod bar;
 mod find;
 mod links;
-mod names;
 mod notes;
 mod prose;
 mod said;
@@ -35,17 +34,16 @@ use mia_domain::{
     rows::{Earlier, Row, Rows, Step},
 };
 
-pub(crate) use self::names::protected_ranges;
 pub use self::{
     bar::Bar,
     links::with_links_and_mentions,
-    names::{
-        board_mention_candidates, board_mentions, composer_targets, general_mention_candidates,
-        general_mentions, project_room_mention_candidates, project_room_mentions,
-    },
     prose::{Flow, prose, written},
     said::{SPEAKS, bubble, pictured, speaker},
     texts::{Prose, ProseBook},
+};
+pub use mia_language::mentions::{
+    board_mention_candidates, board_mentions, composer_targets, general_mention_candidates,
+    general_mentions, project_room_mention_candidates, project_room_mentions,
 };
 
 use self::{bar::SAID, find::Finding, texts::TextOf};

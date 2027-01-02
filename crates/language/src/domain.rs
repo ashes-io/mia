@@ -4,12 +4,12 @@ use std::path::{Path, PathBuf};
 
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Bot, BotFile, BotId, BotTemplate, ChainId, ConnectError, Contents, Dialog, Extent, Failure,
-    Fate, Gender, Hurdle, Inquiry, Installation, ItemError, Landing, LandingState, Mission,
-    MissionLimit, Mode, Need, NoPicture, NoReport, Obstacle, Outcome, Party, PermissionMode,
-    Permit, Presence, Profile, Proposal, Refused, Role, ScriptError, ScriptFault, Session,
-    SessionState, Setback, Space, Standstill, Subject, TemplateSettings, ToolKind, Verdict, Wish,
-    Words, Workbench,
+    Bot, BotFile, BotId, BotTemplate, BuiltIn, ChainId, ConnectError, Contents, Dialog, Extent,
+    Failure, Fate, Gender, Hurdle, Inquiry, Installation, ItemError, Landing, LandingState,
+    Mission, MissionLimit, Mode, Need, NoPicture, NoReport, Obstacle, Outcome, Party,
+    PermissionMode, Permit, Presence, Profile, Proposal, Refused, Role, ScriptError, ScriptFault,
+    Session, SessionState, Setback, Space, Standstill, Subject, TemplateSettings, ToolKind,
+    Verdict, Wish, Words, Workbench,
 };
 
 use crate::Language;
@@ -642,6 +642,19 @@ impl Language {
             Obstacle::NotInstalled(_) if agent.guide.is_some() => self.install_it(&agent.name),
             Obstacle::NotInstalled(program) => self.no_such_program(program),
             obstacle => self.obstacle(obstacle),
+        }
+    }
+
+    /// What a command is for.
+    pub fn built_in(self, built_in: BuiltIn) -> &'static str {
+        match built_in {
+            BuiltIn::Compact => self.to_compact_the_conversation(),
+            BuiltIn::Review => self.to_review_the_changes(),
+            BuiltIn::Init => self.to_describe_the_project(),
+            BuiltIn::Goal => self.to_pursue_a_goal(),
+            BuiltIn::Model => self.to_choose_the_model(),
+            BuiltIn::NewSession => self.to_begin_a_session(),
+            BuiltIn::Changes => self.to_see_the_changes(),
         }
     }
 

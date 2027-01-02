@@ -417,7 +417,7 @@ impl Talk {
                             None,
                             &parties,
                             workbench,
-                            cx.language(),
+                            *cx.language(),
                         )
                     });
                 });
@@ -536,7 +536,7 @@ impl Talk {
         let project = workbench
             .space_of(message.from)
             .and_then(|space| space.project);
-        let mentions = general_mentions(&message.text, project, workbench, l);
+        let mentions = general_mentions(&message.text, project, workbench, *l);
         let desk = self.desk.clone();
         let prose = self.texts.draw(
             message.id,
@@ -704,7 +704,7 @@ impl Talk {
         let to = l.you_to(&l.party(to, workbench));
         let clock = l.said_at(*at, self.desk.read(cx).now(), &TimeZone::system());
         let text = (!words.text.is_empty()).then(|| {
-            let mentions = general_mentions(&words.text, project, workbench, l);
+            let mentions = general_mentions(&words.text, project, workbench, *l);
             let desk = self.desk.clone();
             let selectable = SelectableText::new("words", words.text.clone()).in_paint_order();
             with_links_and_mentions(

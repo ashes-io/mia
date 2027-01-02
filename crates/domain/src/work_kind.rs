@@ -25,6 +25,7 @@ pub enum WorkKind {
 }
 
 impl WorkKind {
+    /// Each of them once.
     pub const ALL: [Self; 11] = [
         Self::Reading,
         Self::Searching,

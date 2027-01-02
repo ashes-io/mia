@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use jiff::Timestamp;
 use mia_domain::{Matter, Need, NoticeSettings, Workbench};
 use mia_language::Language;
-use serde::Deserialize as _;
 
 /// What begins to need the user within this time is told at once.
 const TOGETHER: Duration = Duration::from_secs(2);
@@ -85,7 +84,7 @@ impl Notices {
         } else {
             self.glance = None;
         }
-        let settings = settings(workbench);
+        let settings: NoticeSettings = workbench.part(NoticeSettings::NAME);
         let is_unseen = |need: &&Need| settings.call_for(need) && !self.seen.contains(&place(need));
         let unseen: Vec<_> = needs.iter().filter(is_unseen).collect();
         self.is_calling = !unseen.is_empty();
@@ -118,12 +117,6 @@ impl Notices {
             self.glance.get_or_insert((now + GLANCE, needs));
         }
     }
-}
-
-fn settings(workbench: &Workbench) -> NoticeSettings {
-    let settings = workbench.settings.get(NoticeSettings::NAME);
-    let settings = settings.and_then(|it| NoticeSettings::deserialize(it).ok());
-    settings.unwrap_or_default()
 }
 
 fn place(need: &Need) -> (Matter, Timestamp) {

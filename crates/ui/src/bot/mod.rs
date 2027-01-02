@@ -18,7 +18,6 @@ pub use self::{
     spaces::pause_in,
     templates::{
         change_templates, effective_enabled_templates, effective_templates, template_settings,
-        template_settings_in,
     },
     who::{Who, one_line},
 };

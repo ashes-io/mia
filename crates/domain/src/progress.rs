@@ -10,6 +10,7 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// How far `mission` is. A script that has called somebody counts its calls.
     pub fn of(mission: &Mission, workbench: &Workbench) -> Self {
         if let Some(workflow) = &mission.workflow
             && !workflow.calls.is_empty()

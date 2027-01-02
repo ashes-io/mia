@@ -237,6 +237,7 @@ pub struct Head {
 }
 
 impl Head {
+    /// The line for a step that is told by itself.
     pub fn of(more: &More, l: Language) -> Self {
         let plain = |name: String| Self {
             words: [String::new(), name.clone(), String::new()],

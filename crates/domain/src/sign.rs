@@ -20,6 +20,7 @@ pub enum Sign {
 }
 
 impl Sign {
+    /// Each of them once.
     pub const ALL: [Self; 9] = [
         Self::AtWork,
         Self::NeedsYou,

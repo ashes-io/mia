@@ -8,12 +8,13 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{Mode, SessionId};
+use mia_language::completion::in_words;
 use mia_terminal::Terminal;
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, ActiveZoom as _, Closeup, TerminalPane,
     TerminalPaneEvent, TerminalTheme, TextSize as _,
-    album::{Album, Thing, in_words},
+    album::{Album, Thing},
     composer::queue,
     conversation::Conversation,
     link::open_link,

@@ -84,7 +84,7 @@ impl Composer {
                 let current = workbench.session(session);
                 let project = current.and_then(|it| it.project);
                 let space = current.and_then(Session::space);
-                general_mention_candidates(project, space, &[], workbench, cx.language())
+                general_mention_candidates(project, space, &[], workbench, *cx.language())
             });
             field
         });

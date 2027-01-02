@@ -11,6 +11,7 @@ pub struct Wanted {
 }
 
 impl Wanted {
+    /// What a bot has proposed, as long as the user has changed nothing.
     pub fn as_proposed(proposal: &Proposal, workbench: &Workbench) -> Self {
         let goal = workbench.item(proposal.terms.goal);
         let (title, done_means) = goal

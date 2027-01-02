@@ -66,6 +66,7 @@ impl Notes {
         self.seen.get(&file.id()) == Some(&content(file))
     }
 
+    /// Notes down whether the user has seen a file as it is now.
     pub fn see(&mut self, file: &ChangedFile, seen: bool) {
         match seen {
             true => self.seen.insert(file.id(), content(file)),

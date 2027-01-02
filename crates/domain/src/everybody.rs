@@ -20,6 +20,7 @@ pub struct One<'a> {
 }
 
 impl<'a> Everybody<'a> {
+    /// Everybody in `mission`, as it is now.
     pub fn of(mission: &'a Mission, workbench: &'a Workbench) -> Self {
         let mut everybody = Self {
             at_work: Vec::new(),
@@ -63,10 +64,12 @@ impl<'a> Everybody<'a> {
         members.chain(&self.lead)
     }
 
+    /// Also those whose work others have taken over.
     pub fn all(&self) -> impl Iterator<Item = &One<'a>> {
         self.present().chain(&self.replaced)
     }
 
+    /// The one whose session it is.
     pub fn find(&self, session: SessionId) -> Option<&One<'a>> {
         self.all().find(|one| one.session.id == session)
     }

@@ -29,7 +29,9 @@ pub mod acts;
 mod asks;
 mod called;
 mod catalogue;
+pub mod completion;
 mod domain;
+pub mod mentions;
 mod mission;
 #[cfg(feature = "pseudo")]
 mod pseudo;

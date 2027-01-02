@@ -82,7 +82,7 @@ impl RoomView {
             field.set_files(move |cx| Desk::list_files(&of_files, Some(project), None, cx));
             field.set_mentions(move |cx| {
                 let workbench = desk_mentions.read(cx).workbench();
-                project_room_mention_candidates(Some(project), workbench, cx.language())
+                project_room_mention_candidates(Some(project), workbench, *cx.language())
             });
             field
         });
@@ -521,7 +521,7 @@ impl RoomView {
         let p = cx.palette();
         let pictures = shown_pictures(&self.album, words, cx);
         let text = &words.text;
-        let mentions = project_room_mentions(text, self.project, workbench, l);
+        let mentions = project_room_mentions(text, self.project, workbench, *l);
         let desk = self.desk.clone();
         let base_text =
             SelectableText::new(ElementId::Name(format!("text-{key}").into()), text.clone());

@@ -1,19 +1,10 @@
 use gpui_kit::{App, Entity};
-use mia_domain::{BotTemplate, TemplateSettings, Workbench};
-use serde::Deserialize as _;
+use mia_domain::{BotTemplate, TemplateSettings};
 
 use crate::{Language, window::desk::Desk};
 
 pub fn template_settings(desk: &Entity<Desk>, cx: &App) -> TemplateSettings {
     desk.read(cx).part(TemplateSettings::NAME)
-}
-
-pub fn template_settings_in(workbench: &Workbench) -> TemplateSettings {
-    workbench
-        .settings
-        .get(TemplateSettings::NAME)
-        .and_then(|kept| TemplateSettings::deserialize(kept).ok())
-        .unwrap_or_default()
 }
 
 /// All built-in and custom role templates with localized positions, jobs and effective agent

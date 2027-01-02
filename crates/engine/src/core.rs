@@ -363,10 +363,7 @@ impl Core {
 
     /// A part of the settings, or its defaults if it was never set.
     pub fn setting<T: DeserializeOwned + Default>(&self, name: &str) -> T {
-        let value = self.ledger.workbench().settings.get(name);
-        value
-            .and_then(|value| T::deserialize(value).ok())
-            .unwrap_or_default()
+        self.ledger.workbench().part(name)
     }
 
     /// The language in which mia speaks with the user, by its own name.

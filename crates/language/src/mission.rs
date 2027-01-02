@@ -15,6 +15,7 @@ pub struct MissionStands {
 }
 
 impl MissionStands {
+    /// How `mission` stands now. What needs the user comes first.
     pub fn of(mission: &Mission, workbench: &Workbench, l: Language) -> Self {
         let awaits_landing = mission
             .landing
