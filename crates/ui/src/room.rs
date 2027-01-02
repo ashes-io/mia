@@ -6,23 +6,13 @@ use std::collections::HashSet;
 
 use jiff::Timestamp;
 use mia_domain::{
-    Act, BotId, Duty, Entry, Event, Fate, Inquiry, Item, ItemState, LandingState, Live, Mission,
-    MissionId, Party, Passage, Portrait, Presence, ProjectId, Role as SessionRole, Said, Session,
-    SessionId, Speaker, Words, Workbench,
+    Act, BotId, Duty, Entry, Fate, Inquiry, Item, ItemState, LandingState, Mission, MissionId,
+    Party, Passage, Portrait, Presence, ProjectId, Role as SessionRole, Said, Session, SessionId,
+    SessionLook, Speaker, Words, Workbench,
 };
 
 use crate::{
     Called, Language, Sign, closeup::Place, mission::MissionStands, window::words::joined,
-};
-
-static EMPTY_LIVE: Live = Live {
-    writing: None,
-    running: Vec::new(),
-    inquiries: Vec::new(),
-    retrying: None,
-    steps: Vec::new(),
-    context: None,
-    commands: Vec::new(),
 };
 
 /// What the agent said before it went on working and then said something else in the same turn. It is
@@ -54,36 +44,6 @@ fn said_on_the_way(look: SessionLook<'_>) -> HashSet<usize> {
 /// Tail signature `(item_count, last_key, last_len, has_spectator, spectating)` used to keep the
 /// Room feed scrolled to new activity without jumping a reader who scrolled back.
 pub type FeedTailSignature = (usize, Option<String>, usize, bool, bool);
-
-/// Borrowed transcript and live state known for one session.
-#[derive(Clone, Copy, Debug)]
-pub struct SessionLook<'a> {
-    pub first: isize,
-    pub events: &'a [Event],
-    pub live: &'a Live,
-}
-
-impl<'a> SessionLook<'a> {
-    pub fn new(events: &'a [Event], live: &'a Live) -> Self {
-        Self {
-            first: 0,
-            events,
-            live,
-        }
-    }
-
-    pub fn from_events(events: &'a [Event]) -> Self {
-        Self::new(events, &EMPTY_LIVE)
-    }
-
-    pub fn with_first(first: isize, events: &'a [Event], live: &'a Live) -> Self {
-        Self {
-            first,
-            events,
-            live,
-        }
-    }
-}
 
 /// One chronological entry in the Project Room main feed.
 #[derive(Clone, Debug, PartialEq)]

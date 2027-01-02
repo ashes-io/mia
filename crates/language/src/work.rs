@@ -3,12 +3,19 @@
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
+    time::Duration,
 };
 
 use jiff::SignedDuration;
-use mia_domain::{Act, ChangeKind, Entry, Passage, Sign, ToolCall, ToolEnd, ToolKind, count_lines};
+use mia_domain::{
+    Act, ChangeKind, Entry, Inquiry, Passage, Response, SessionLook, Sign, Subject, ToolCall,
+    ToolEnd, ToolKind, Workbench, count_lines, rows::Step,
+};
 
-use crate::{Language, acts::MARKS};
+use crate::{
+    Language,
+    acts::{Acts, MARKS},
+};
 
 /// So many lines of what a tool gave back are shown before the user asks for the rest.
 pub const LINES: usize = 12;
@@ -16,6 +23,181 @@ pub const LINES: usize = 12;
 pub const FEW_LINES: usize = 3;
 /// More is not even shown then. It can be copied.
 pub const MOST_LINES: usize = 1000;
+
+/// A step with all that is known of it.
+#[derive(Clone, Debug)]
+pub enum Told {
+    /// They lead to what they were about.
+    Acts(Acts),
+    /// It opens to everything that is known about it.
+    More(More),
+}
+
+/// A step that is told by itself.
+#[derive(Clone, Debug, PartialEq)]
+pub enum More {
+    /// What a tool did, or does.
+    Tool {
+        call: ToolCall,
+        output: String,
+        /// `None` while it runs.
+        end: Option<ToolEnd>,
+        /// How long it took, or has been running.
+        took: Option<SignedDuration>,
+    },
+    /// What the agent thought, or is thinking.
+    Thought { text: String, is_over: bool },
+    /// The user has allowed or forbidden something that never came to be.
+    Allowed(ToolCall),
+}
+
+impl Told {
+    /// What counts of it in a summary.
+    pub fn work(&self) -> Option<Counted<'_>> {
+        Some(match self {
+            Self::Acts(acts) if acts.in_browser() => Counted::Browser,
+            Self::Acts(acts) => Counted::Acts(acts.count()),
+            Self::More(More::Tool { call, end, .. }) => Counted::Tool(call, *end),
+            Self::More(More::Thought { .. }) => Counted::Thought,
+            Self::More(More::Allowed(_)) => return None,
+        })
+    }
+}
+
+impl More {
+    /// Whether it is worth being seen without a question: changes once they are made, and what a
+    /// command says while it is what the agent is at.
+    pub fn opens_itself(&self, is_present: bool) -> bool {
+        let Self::Tool {
+            call, output, end, ..
+        } = self
+        else {
+            return false;
+        };
+        let has_changed = *end == Some(ToolEnd::Succeeded) && !call.changes.is_empty();
+        let speaks = call.kind == ToolKind::Run && !output.trim().is_empty();
+        has_changed || is_present && speaks
+    }
+}
+
+/// Looks up the steps, and leaves out what another step says already.
+///
+/// `runs_for` is for how long a call has been running, where that is known.
+pub fn told(
+    steps: &[Step],
+    look: SessionLook<'_>,
+    runs_for: impl Fn(&str) -> Option<Duration>,
+    workbench: &Workbench,
+    l: Language,
+) -> Vec<(Step, Told)> {
+    let live = look.live;
+    let event = |step: &Step| match step {
+        Step::Entry(place) | Step::Act(place) => look.event(*place),
+        _ => None,
+    };
+    let entry = |step: &Step| event(step).map(|event| &event.entry);
+    let known_calls: HashSet<&str> = steps
+        .iter()
+        .filter_map(|step| match (step, entry(step)) {
+            (Step::Running(call), _) => Some(call.as_str()),
+            (_, Some(Entry::Tool { call, .. })) => Some(call.id.as_str()),
+            _ => None,
+        })
+        .collect();
+    let tell = |step: &Step| -> Option<More> {
+        match step {
+            Step::Thinking => match &live.writing {
+                Some(Passage::Reasoning(text)) => Some(More::Thought {
+                    text: text.clone(),
+                    is_over: false,
+                }),
+                _ => None,
+            },
+            Step::Running(id) => {
+                let running = live.running.iter().find(|it| it.call.id == *id)?;
+                Some(More::Tool {
+                    call: running.call.clone(),
+                    output: running.output.clone(),
+                    end: None,
+                    took: runs_for(id).and_then(|time| SignedDuration::try_from(time).ok()),
+                })
+            }
+            Step::Entry(_) => match entry(step)? {
+                Entry::Tool { call, end, output } => Some(More::Tool {
+                    call: call.clone(),
+                    output: output.clone(),
+                    end: Some(*end),
+                    took: event(step)?.took,
+                }),
+                Entry::Passage(Passage::Reasoning(text)) => Some(More::Thought {
+                    text: text.clone(),
+                    is_over: true,
+                }),
+                Entry::Answered {
+                    inquiry:
+                        Inquiry {
+                            subject: Subject::Tool { call, .. },
+                            ..
+                        },
+                    response: Response::Approval(_),
+                } if !known_calls.contains(call.id.as_str()) => Some(More::Allowed(call.clone())),
+                _ => None,
+            },
+            Step::Act(_) => None,
+        }
+    };
+    let mut told = Vec::<(Step, Told)>::new();
+    for step in steps {
+        if let (Step::Entry(place) | Step::Act(place), Some(Entry::Act(act))) = (step, entry(step))
+        {
+            let next = Acts::new(*place, act, l, workbench);
+            if let Some((_, Told::Acts(acts))) = told.last_mut()
+                && acts.join(&next)
+            {
+                continue;
+            }
+            told.push((step.clone(), Told::Acts(next)));
+        } else if let Some(more) = tell(step) {
+            told.push((step.clone(), Told::More(more)));
+        }
+    }
+    told
+}
+
+/// So many steps are told one by one. Of more, only a summary is shown and, while the agent
+/// works, the last of them.
+const TOLD: usize = 3;
+
+/// The line above many steps, or in their place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Summary {
+    /// What they came to.
+    pub words: String,
+    /// So many of them, from the first one on, are out of sight.
+    pub hidden: usize,
+}
+
+impl Summary {
+    /// `is_open` if the user wants to see all of them, and `goes_on` if the agent is still at it.
+    /// `None` if they are few enough to be told one by one.
+    pub fn of(told: &[(Step, Told)], is_open: bool, goes_on: bool, l: Language) -> Option<Self> {
+        let count = told.len();
+        if count <= TOLD {
+            return None;
+        }
+        let hidden = match (is_open, goes_on) {
+            (true, _) => 0,
+            (false, false) => count,
+            (false, true) => count - TOLD,
+        };
+        let summed_up = if is_open { told } else { &told[..hidden] };
+        let words = summed_up.iter().filter_map(|(_, told)| told.work());
+        Some(Self {
+            words: capitalized(&l.work(words)),
+            hidden,
+        })
+    }
+}
 
 /// What counts when several steps are summed up.
 pub enum Counted<'a> {
@@ -55,73 +237,64 @@ pub struct Head {
 }
 
 impl Head {
-    /// What a tool did, or does if it has no `end` yet.
-    pub fn tool(
-        call: &ToolCall,
-        end: Option<ToolEnd>,
-        took: Option<SignedDuration>,
-        l: Language,
-    ) -> Self {
-        let title = first_line(&call.title);
-        let runs = end.is_none();
-        let ended = end.and_then(|end| l.end(end));
-        let took = took.and_then(|took| l.lasted(took));
-        // Nobody wants to hear another name every second.
-        let heard = took.clone().filter(|_| !runs);
-        let say = |title: &str| match (&call.changes[..], end) {
-            ([one], Some(ToolEnd::Succeeded)) => l.changed(&one.kind, title),
-            _ => l.tool(call.kind, runs, title),
-        };
-        let changed = (!call.changes.is_empty()).then(|| {
-            let (added, removed) = count_lines(&call.changes);
-            l.lines_changed(added, removed)
-        });
-        let name = [Some(say(&title)), changed, ended.map(Into::into), heard];
-        let name: Vec<_> = name.into_iter().flatten().collect();
-        let [before, after] = match call.kind {
-            // A command says itself what it does.
-            ToolKind::Run => [String::new(), String::new()],
-            _ => around(say),
-        };
-        let is_code = !matches!(
-            call.kind,
-            ToolKind::Search | ToolKind::Mia | ToolKind::Other
-        );
-        let state = match end {
-            None => Some((Sign::AtWork, None)),
-            Some(_) => ended.map(|word| (Sign::from(end), Some(word))),
-        };
-        Self {
-            name: name.join(l.between_clauses()),
-            words: [before, title, after],
-            is_code,
-            state,
-            took,
-        }
-    }
-
-    /// What the agent thought, or is thinking.
-    pub fn thought(text: &str, is_over: bool, l: Language) -> Self {
-        let hint = if is_over {
-            hint(text.lines())
-        } else {
-            hint(text.lines().rev())
-        };
-        Self::plain(l.thought(is_over, &hint))
-    }
-
-    /// The user has allowed or forbidden something that never came to be.
-    pub fn answered(call: &ToolCall, l: Language) -> Self {
-        Self::plain(l.answered(&first_line(&call.title)))
-    }
-
-    fn plain(name: String) -> Self {
-        Self {
+    pub fn of(more: &More, l: Language) -> Self {
+        let plain = |name: String| Self {
             words: [String::new(), name.clone(), String::new()],
             name,
             is_code: false,
             state: None,
             took: None,
+        };
+        match more {
+            More::Tool {
+                call, end, took, ..
+            } => {
+                let title = first_line(&call.title);
+                let runs = end.is_none();
+                let ended = end.and_then(|end| l.end(end));
+                let took = took.and_then(|took| l.lasted(took));
+                // Nobody wants to hear another name every second.
+                let heard = took.clone().filter(|_| !runs);
+                let say = |title: &str| match (&call.changes[..], end) {
+                    ([one], Some(ToolEnd::Succeeded)) => l.changed(&one.kind, title),
+                    _ => l.tool(call.kind, runs, title),
+                };
+                let changed = (!call.changes.is_empty()).then(|| {
+                    let (added, removed) = count_lines(&call.changes);
+                    l.lines_changed(added, removed)
+                });
+                let name = [Some(say(&title)), changed, ended.map(Into::into), heard];
+                let name: Vec<_> = name.into_iter().flatten().collect();
+                let [before, after] = match call.kind {
+                    // A command says itself what it does.
+                    ToolKind::Run => [String::new(), String::new()],
+                    _ => around(say),
+                };
+                let is_code = !matches!(
+                    call.kind,
+                    ToolKind::Search | ToolKind::Mia | ToolKind::Other
+                );
+                let state = match end {
+                    None => Some((Sign::AtWork, None)),
+                    Some(_) => ended.map(|word| (Sign::from(*end), Some(word))),
+                };
+                Self {
+                    name: name.join(l.between_clauses()),
+                    words: [before, title, after],
+                    is_code,
+                    state,
+                    took,
+                }
+            }
+            More::Thought { text, is_over } => {
+                let hint = if *is_over {
+                    hint(text.lines())
+                } else {
+                    hint(text.lines().rev())
+                };
+                plain(l.thought(*is_over, &hint))
+            }
+            More::Allowed(call) => plain(l.answered(&first_line(&call.title))),
         }
     }
 }
@@ -327,9 +500,15 @@ impl Language {
 
 #[cfg(test)]
 mod tests {
-    use mia_domain::{ToolCall, ToolEnd, ToolKind};
+    use std::time::Duration;
 
-    use super::{Counted, Cut, LINES, hint};
+    use jiff::Timestamp;
+    use mia_domain::{
+        Act, Entry, Event, Inquiry, InquiryId, Live, Response, Running, SessionLook, Subject,
+        ToolCall, ToolEnd, ToolKind, Workbench, rows::Step,
+    };
+
+    use super::{Counted, Cut, LINES, Summary, Told, hint, told};
     use crate::Language;
 
     #[test]
@@ -400,5 +579,79 @@ mod tests {
             few(vec![Counted::Browser, Counted::Browser]),
             "used the browser"
         );
+    }
+
+    fn command(id: &str) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            kind: ToolKind::Run,
+            title: "ls".into(),
+            input: String::new(),
+            changes: Vec::new(),
+        }
+    }
+
+    /// All steps with these entries, and with one command that is still running.
+    fn all_told(entries: impl IntoIterator<Item = Entry>, running: &str) -> Vec<(Step, Told)> {
+        let events = entries.into_iter();
+        let events = events.map(|entry| Event::new(Timestamp::UNIX_EPOCH, entry));
+        let events: Vec<_> = events.collect();
+        let live = Live {
+            running: vec![Running {
+                call: command(running),
+                output: String::new(),
+            }],
+            ..Live::default()
+        };
+        let steps = (0..).zip(&events).map(|(place, event)| match event.entry {
+            Entry::Act(_) => Step::Act(place),
+            _ => Step::Entry(place),
+        });
+        let steps: Vec<_> = steps.chain([Step::Running(running.into())]).collect();
+        let runs_for = |_: &str| Some(Duration::from_secs(5));
+        let (look, workbench) = (SessionLook::new(&events, &live), Workbench::default());
+        told(&steps, look, runs_for, &workbench, Language::EN)
+    }
+
+    #[test]
+    fn what_another_step_says_already_is_left_out() {
+        let allowed = |id: &str| Entry::Answered {
+            inquiry: Inquiry {
+                id: InquiryId(id.into()),
+                subject: Subject::Tool {
+                    call: command(id),
+                    reason: None,
+                    approvals: Vec::new(),
+                },
+            },
+            response: Response::Approval("yes".into()),
+        };
+        let act = || Entry::Act(Act::LookedAround);
+        let told = all_told([allowed("1"), allowed("2"), act(), act()], "1");
+        let steps: Vec<_> = told.iter().map(|(step, _)| step.clone()).collect();
+        // The first call is seen running, and the two acts are one line.
+        let expected = [Step::Entry(1), Step::Act(2), Step::Running("1".into())];
+        assert_eq!(steps, expected);
+        assert!(matches!(&told[1].1, Told::Acts(acts) if acts.count() == 2));
+    }
+
+    #[test]
+    fn of_many_steps_only_the_last_stay_in_sight_while_the_work_goes_on() {
+        let tool = |id: &str| Entry::Tool {
+            call: command(id),
+            end: ToolEnd::Succeeded,
+            output: String::new(),
+        };
+        let few = all_told(["1", "2"].map(tool), "3");
+        assert_eq!(Summary::of(&few, false, true, Language::EN), None);
+
+        let many = all_told(["1", "2", "3", "4"].map(tool), "5");
+        let summary = |is_open, goes_on| {
+            let summary = Summary::of(&many, is_open, goes_on, Language::EN).unwrap();
+            (summary.words, summary.hidden)
+        };
+        assert_eq!(summary(false, true), ("Ran 2 commands".into(), 2));
+        assert_eq!(summary(false, false), ("Ran 5 commands".into(), 5));
+        assert_eq!(summary(true, true), ("Ran 5 commands".into(), 0));
     }
 }

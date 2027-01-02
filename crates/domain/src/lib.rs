@@ -44,6 +44,7 @@ pub mod rows;
 mod schedule;
 mod secret;
 mod session;
+mod session_look;
 mod settings;
 mod setup;
 mod shared_list;
@@ -137,6 +138,7 @@ pub use session::{
     Dialog, Obstacle, Outcome, Role, Session, SessionInstructions, SessionState, Signal, Spent,
     title_of,
 };
+pub use session_look::SessionLook;
 pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
 pub use setup::Setup;
 pub use shared_list::SharedList;

@@ -8,7 +8,7 @@ use std::{
 
 use gpui_kit::{App, Context, EventEmitter, Task};
 pub use mia_domain::rows::Place;
-use mia_domain::{Entry, Event, Inquiry, InquiryId, Live, Passage, Refused};
+use mia_domain::{Entry, Event, Inquiry, InquiryId, Live, Passage, Refused, SessionLook};
 use mia_terminal::Terminal;
 
 /// What is new in a session. The first news say how things are.
@@ -179,7 +179,7 @@ impl Closeup {
     }
 
     pub fn event(&self, place: Place) -> Option<&Event> {
-        self.events.get(usize::try_from(place - self.first).ok()?)
+        self.look().event(place)
     }
 
     pub fn live(&self) -> &Live {
@@ -187,8 +187,8 @@ impl Closeup {
     }
 
     /// Borrowed view of the known transcript and live state for pure projections.
-    pub fn look(&self) -> crate::room::SessionLook<'_> {
-        crate::room::SessionLook::with_first(self.first, &self.events, &self.live)
+    pub fn look(&self) -> SessionLook<'_> {
+        SessionLook::with_first(self.first, &self.events, &self.live)
     }
 
     /// How long it takes until the agent asks its model again, if it says so.

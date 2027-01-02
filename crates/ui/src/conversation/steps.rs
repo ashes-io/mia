@@ -1,61 +1,24 @@
 //! What the agent does and thinks on the way: a card with a row for each step, which opens to
 //! everything that is known about it.
 
-use std::collections::HashSet;
-
 use gpui_kit::{
     base::{self, SelectableText},
     component::StyledExt as _,
     prelude::*,
     *,
 };
-use jiff::SignedDuration;
-use mia_domain::{
-    Entry, Inquiry, Passage, Response, Subject, ToolCall, ToolEnd, ToolKind, WorkKind, count_lines,
-    rows::Step,
-};
-use mia_language::{
-    acts::Acts,
-    work::{Counted, Cut, FEW_LINES, Head, LINES, MOST_LINES, capitalized, tells_more},
+use mia_domain::{ToolKind, WorkKind, count_lines, rows::Step};
+use mia_language::work::{
+    Cut, FEW_LINES, Head, LINES, MOST_LINES, More, Summary, Told, tells_more, told,
 };
 
 use super::{Conversation, TextOf, copy_button, find::Part, prose::Flow};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, Surfaces as _,
-    TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Surfaces as _, TextSize as _,
     closeup::Place,
     controls::{changed_lines, diff, line_counts},
     height, pt, radius, sign, spoken, work_icon,
 };
-
-/// So many steps are told one by one. Of more, only a summary is shown and, while the agent
-/// works, the last of them.
-const TOLD: usize = 3;
-
-/// A step with all that is known of it.
-enum Told {
-    /// They lead to what they were about.
-    Acts(Acts),
-    /// It opens to everything that is known about it.
-    More(More),
-}
-
-enum More {
-    Tool {
-        call: ToolCall,
-        output: String,
-        /// `None` while it runs.
-        end: Option<ToolEnd>,
-        /// How long it took, or has been running.
-        took: Option<SignedDuration>,
-    },
-    Thought {
-        text: String,
-        is_over: bool,
-    },
-    /// The user has allowed or forbidden something that never came to be.
-    Allowed(ToolCall),
-}
 
 /// How much of a step is seen below its row.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -67,56 +30,6 @@ enum Opening {
     Whole,
 }
 
-impl Told {
-    fn work(&self) -> Option<Counted<'_>> {
-        Some(match self {
-            Self::Acts(acts) if acts.in_browser() => Counted::Browser,
-            Self::Acts(acts) => Counted::Acts(acts.count()),
-            Self::More(More::Tool { call, end, .. }) => Counted::Tool(call, *end),
-            Self::More(More::Thought { .. }) => Counted::Thought,
-            Self::More(More::Allowed(_)) => return None,
-        })
-    }
-}
-
-impl More {
-    /// Whether it is worth being seen without a question: changes once they are made, and what a
-    /// command says while it is what the agent is at.
-    fn opens_itself(&self, is_present: bool) -> bool {
-        let Self::Tool {
-            call, output, end, ..
-        } = self
-        else {
-            return false;
-        };
-        let has_changed = *end == Some(ToolEnd::Succeeded) && !call.changes.is_empty();
-        let speaks = call.kind == ToolKind::Run && !output.trim().is_empty();
-        has_changed || is_present && speaks
-    }
-
-    fn head(&self, l: Language) -> Head {
-        match self {
-            Self::Tool {
-                call, end, took, ..
-            } => Head::tool(call, *end, *took, *l),
-            Self::Thought { text, is_over } => Head::thought(text, *is_over, *l),
-            Self::Allowed(call) => Head::answered(call, *l),
-        }
-    }
-
-    fn picture(&self, cx: &App) -> component::Icon {
-        let picture = match self {
-            Self::Tool { call, .. } => work_icon(call.kind, cx),
-            Self::Thought { .. } => work_icon(WorkKind::Thinking, cx),
-            Self::Allowed(_) => {
-                let picture = Icon::Permission.filled();
-                picture.text_color(cx.palette().plain.sign)
-            }
-        };
-        picture.flex_none()
-    }
-}
-
 impl Conversation {
     pub(super) fn steps(
         &mut self,
@@ -124,27 +37,25 @@ impl Conversation {
         goes_on: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let told: Vec<_> = self.told(steps, cx);
+        let l = *cx.language();
+        let told = {
+            let (closeup, now) = (self.closeup.read(cx), cx.background_executor().now());
+            let runs_for = |call: &str| closeup.runs_for(call, now);
+            let workbench = self.desk.read(cx).workbench();
+            told(steps, closeup.look(), runs_for, workbench, l)
+        };
         if told.is_empty() {
             return div().into_any_element();
         }
         let start = self.start(steps, cx);
-        let (count, folds) = (told.len(), told.len() > TOLD);
+        let count = told.len();
         let is_open = self.open_work.contains(&start);
-        let untold = match (folds && !is_open, goes_on) {
-            (false, _) => 0,
-            (true, false) => count,
-            (true, true) => count - TOLD,
-        };
-        let summary = folds.then(|| {
-            let summed_up = if is_open { &told[..] } else { &told[..untold] };
-            let words = summed_up.iter().filter_map(|(_, told)| told.work());
-            let words = capitalized(&cx.language().work(words));
-            self.summary(start, words, is_open, cx)
-        });
+        let summary = Summary::of(&told, is_open, goes_on, l);
         // Whoever has asked for all of it wants to see how it went on before the details.
-        let shows_itself = !(folds && is_open);
-        let rows: Vec<_> = (told.into_iter().enumerate().skip(untold))
+        let shows_itself = !(summary.is_some() && is_open);
+        let hidden = summary.as_ref().map_or(0, |summary| summary.hidden);
+        let summary = summary.map(|summary| self.summary(start, summary.words, is_open, cx));
+        let rows: Vec<_> = (told.into_iter().enumerate().skip(hidden))
             .map(|(nth, (step, told))| match told {
                 Told::Acts(acts) => self.acts(acts, cx),
                 Told::More(more) => {
@@ -176,89 +87,6 @@ impl Conversation {
             // The first entry that comes of it will have this place.
             _ => (self.closeup.read(cx).events().next_back()).map_or(0, |(place, _)| place + 1),
         }
-    }
-
-    /// Looks up the steps, and leaves out what another step says already.
-    fn told(&self, steps: &[Step], cx: &App) -> Vec<(Step, Told)> {
-        let closeup = self.closeup.read(cx);
-        let live = closeup.live();
-        let event = |step: &Step| match step {
-            Step::Entry(place) | Step::Act(place) => closeup.event(*place),
-            _ => None,
-        };
-        let entry = |step: &Step| event(step).map(|event| &event.entry);
-        let now = cx.background_executor().now();
-        let known_calls: HashSet<&str> = steps
-            .iter()
-            .filter_map(|step| match (step, entry(step)) {
-                (Step::Running(call), _) => Some(call.as_str()),
-                (_, Some(Entry::Tool { call, .. })) => Some(call.id.as_str()),
-                _ => None,
-            })
-            .collect();
-        let tell = |step: &Step| -> Option<More> {
-            match step {
-                Step::Thinking => match &live.writing {
-                    Some(Passage::Reasoning(text)) => Some(More::Thought {
-                        text: text.clone(),
-                        is_over: false,
-                    }),
-                    _ => None,
-                },
-                Step::Running(id) => {
-                    let running = live.running.iter().find(|it| it.call.id == *id)?;
-                    Some(More::Tool {
-                        call: running.call.clone(),
-                        output: running.output.clone(),
-                        end: None,
-                        took: (closeup.runs_for(id, now))
-                            .and_then(|time| SignedDuration::try_from(time).ok()),
-                    })
-                }
-                Step::Entry(_) => match entry(step)? {
-                    Entry::Tool { call, end, output } => Some(More::Tool {
-                        call: call.clone(),
-                        output: output.clone(),
-                        end: Some(*end),
-                        took: event(step)?.took,
-                    }),
-                    Entry::Passage(Passage::Reasoning(text)) => Some(More::Thought {
-                        text: text.clone(),
-                        is_over: true,
-                    }),
-                    Entry::Answered {
-                        inquiry:
-                            Inquiry {
-                                subject: Subject::Tool { call, .. },
-                                ..
-                            },
-                        response: Response::Approval(_),
-                    } if !known_calls.contains(call.id.as_str()) => {
-                        Some(More::Allowed(call.clone()))
-                    }
-                    _ => None,
-                },
-                Step::Act(_) => None,
-            }
-        };
-        let workbench = self.desk.read(cx).workbench();
-        let mut told = Vec::<(Step, Told)>::new();
-        for step in steps {
-            if let (Step::Entry(place) | Step::Act(place), Some(Entry::Act(act))) =
-                (step, entry(step))
-            {
-                let next = Acts::new(*place, act, *cx.language(), workbench);
-                if let Some((_, Told::Acts(acts))) = told.last_mut()
-                    && acts.join(&next)
-                {
-                    continue;
-                }
-                told.push((step.clone(), Told::Acts(next)));
-            } else if let Some(more) = tell(step) {
-                told.push((step.clone(), Told::More(more)));
-            }
-        }
-        told
     }
 
     fn summary(
@@ -303,7 +131,7 @@ impl Conversation {
             is_code,
             state,
             took,
-        } = more.head(l);
+        } = Head::of(&more, *l);
         let changes = match &more {
             More::Tool { call, .. } => &call.changes[..],
             _ => &[],
@@ -343,7 +171,7 @@ impl Conversation {
             .when(found.is_some(), |line| line.bg(p.quiet))
             .relative()
             .children(bring)
-            .child(more.picture(cx))
+            .child(picture(&more, cx))
             .children(words(before))
             .child(title)
             .children(words(after))
@@ -522,6 +350,18 @@ impl Conversation {
             }))
             .into_any_element()
     }
+}
+
+fn picture(more: &More, cx: &App) -> component::Icon {
+    let picture = match more {
+        More::Tool { call, .. } => work_icon(call.kind, cx),
+        More::Thought { .. } => work_icon(WorkKind::Thinking, cx),
+        More::Allowed(_) => {
+            let picture = Icon::Permission.filled();
+            picture.text_color(cx.palette().plain.sign)
+        }
+    };
+    picture.flex_none()
 }
 
 /// Which part of a long text of a step is left out.
