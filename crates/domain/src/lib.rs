@@ -122,7 +122,9 @@ pub use mission::{
     Standstill, Terms, Used,
 };
 pub use mission_landing::{JudgedBy, MissionReport, PartOutcome, PartStanding, RequirementOutcome};
-pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
+pub use model::{
+    Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection, options_of,
+};
 pub use notices::NoticeSettings;
 pub use outline::{Outline, Thing};
 pub use page::{PageId, PageNews, PageRequest, PageRequests, Permit, Until, Wish};
