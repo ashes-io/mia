@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, BotFile, BotTemplate, ChainId, ConnectError, Contents, Dialog, Failure, Fate, Gender,
-    Hurdle, ItemError, Landing, LandingState, Mission, MissionLimit, Mode, NoPicture, NoReport,
-    Obstacle, Outcome, Party, PermissionMode, Permit, Presence, Proposal, Refused, Role,
+    Bot, BotFile, BotId, BotTemplate, ChainId, ConnectError, Contents, Dialog, Failure, Fate,
+    Gender, Hurdle, ItemError, Landing, LandingState, Mission, MissionLimit, Mode, Need, NoPicture,
+    NoReport, Obstacle, Outcome, Party, PermissionMode, Permit, Presence, Proposal, Refused, Role,
     ScriptError, ScriptFault, Session, SessionState, Space, Standstill, TemplateSettings, Verdict,
     Wish, Words, Workbench,
 };
@@ -211,6 +211,63 @@ impl Language {
             (missions > 0).then(|| self.missions_that_go(missions)),
         ];
         self.row(&things.into_iter().flatten().collect::<Vec<_>>())
+    }
+
+    /// What it needs the user for, and what it belongs to.
+    pub fn need(self, need: &Need, workbench: &Workbench, now: Timestamp) -> (String, String) {
+        /// So many of several workers are named.
+        const NAMED: usize = 3;
+
+        let bot = |bot: BotId| {
+            workbench
+                .bot(bot)
+                .map(|it| self.bot(it) + &self.behind_name(it))
+        };
+        let whose = |session: &Session| {
+            // A Home goes by its bot.
+            let is_home = matches!(session.role, Role::Home(_));
+            let title = (!is_home).then(|| self.session(session, workbench));
+            joined(session.bot().and_then(bot).into_iter().chain(title))
+        };
+        match need {
+            Need::Decision { item, decision } => {
+                let title = format!("#{} {}", item.number, item.title);
+                let about = joined(bot(item.owner.bot).into_iter().chain([title]));
+                (decision.question.clone(), about)
+            }
+            Need::Changes { worker, .. } => (self.what_becomes(worker).into(), whose(worker)),
+            Need::Session(session) => (self.doing(&session.state, now), whose(session)),
+            Need::Page { session, request } => (self.wish(&request.wish), whose(session)),
+            Need::Automation {
+                automation,
+                setback,
+            } => {
+                let name = automation.plan.name.clone();
+                let about = joined(bot(automation.space.bot).into_iter().chain([name]));
+                (self.failure(&setback.failure), about)
+            }
+            Need::Chain { chain, .. } => {
+                (self.at_limit().into(), self.bots_in(chain.id, workbench))
+            }
+            Need::Mission { mission, .. } => (
+                self.mission_needs_you(mission, workbench),
+                bot(mission.space.bot).unwrap_or_default(),
+            ),
+            Need::Proposal(proposal) => (
+                self.proposal(proposal, workbench),
+                bot(proposal.space.bot).unwrap_or_default(),
+            ),
+            Need::Unconfirmed { to, messages } => {
+                let to = self.party(*to, workbench);
+                let about = self.bots_in(messages[0].chain, workbench);
+                (self.did_it_arrive(messages.len(), &to), about)
+            }
+            Need::CutOff(workers) => {
+                let titles = workers.iter().map(|it| self.session(it, workbench));
+                let what = self.cut_off(workers.len(), &workers[0].title);
+                (what, joined(titles.take(NAMED)))
+            }
+        }
     }
 
     /// What the user is told when a mission does not get on without them.
