@@ -25,7 +25,7 @@ pub use button::{
     pictured_chip, small_button,
 };
 pub use decision::DecisionCard;
-pub use diff::{changed_lines, count_lines, diff, line_counts};
+pub use diff::{changed_lines, diff, line_counts};
 pub use effort::Effort;
 pub use empty::empty_state;
 pub use field::{Named, hint, select, text_field};

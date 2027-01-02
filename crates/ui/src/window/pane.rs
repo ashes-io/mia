@@ -546,7 +546,7 @@ fn whose(session: &Session, desk: &Desk, cx: &App) -> String {
     {
         let duty = l.duty(&member.duty, &mission.terms.duties);
         let mission = l.mission(mission, workbench);
-        return joined([duty, mission, agent.into()]);
+        return joined([duty, mission, agent]);
     }
     let bot = session.bot().and_then(|bot| workbench.bot(bot));
     match session.role {

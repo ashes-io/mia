@@ -144,7 +144,7 @@ impl Overview {
             Active::NeedsYou { need, .. } => (need.since(), Presence::NeedsYou, None),
             Active::AtWork(_) => {
                 let doing = closeup.read(cx).live().activity();
-                let doing = doing.map(|it| l.activity(&it).to_string());
+                let doing = doing.map(|it| l.activity(&it));
                 let doing = doing.unwrap_or_else(|| l.progress(session, now));
                 (
                     session.since,
@@ -474,7 +474,7 @@ impl Language {
         let who = match session.role {
             Role::Direct => Some(self.your_session().into()),
             Role::Worker { .. } => match workbench.mission_of(session.id) {
-                Some(mission) => Some(self.mission(mission, workbench).into()),
+                Some(mission) => Some(self.mission(mission, workbench)),
                 None => name.map(|name| self.worker_of(&name)),
             },
             Role::Home(_) if of_item.is_none() && !has_task_title => None,

@@ -9,15 +9,14 @@ use gpui_kit::{
 };
 use jiff::tz::TimeZone;
 use mia_domain::{Bot, BotCommand, BotId, Refused, Setup, Workbench};
+use mia_language::rounded;
 
 use super::{automations, files::BotFiles, head, section};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Measures as _, Surfaces as _,
     TextSize as _,
     bot::{Who, one_line, setup_lines},
-    button,
-    conversation::rounded,
-    form, form_name, hint, icon_button, main_button, pt, switch,
+    button, form, form_name, hint, icon_button, main_button, pt, switch,
     window::desk::{Desk, Page},
 };
 

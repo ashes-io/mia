@@ -847,7 +847,7 @@ impl BoardView {
                 .iter()
                 .map(|target| match target {
                     Named::Everybody => l.to_everybody().to_string(),
-                    Named::Duty(duty) => l.duty(duty, &mission.terms.duties).to_string(),
+                    Named::Duty(duty) => l.duty(duty, &mission.terms.duties),
                     Named::One(party) => l.party(*party, workbench),
                 })
                 .collect();

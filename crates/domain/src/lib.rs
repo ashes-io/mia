@@ -151,7 +151,7 @@ pub use template::{
 };
 pub use transcript::{
     Act, ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, PageAct, Passage,
-    ToolCall, ToolEnd, ToolKind, Usage,
+    ToolCall, ToolEnd, ToolKind, Usage, count_lines,
 };
 pub use trouble::{DataError, Trouble};
 pub use user::UserSettings;

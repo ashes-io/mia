@@ -54,15 +54,6 @@ pub fn formation_choice(
 }
 
 impl Language {
-    pub fn formation(self, formation: Formation) -> &'static str {
-        match formation {
-            Formation::Orchestrator => self.formation_orchestrator(),
-            Formation::Swarm => self.formation_swarm(),
-            Formation::Teamwork => self.formation_teamwork(),
-            Formation::Workflow => self.formation_workflow(),
-        }
-    }
-
     /// How it goes about a goal if `bot` begins the mission.
     pub fn how_they_work(self, formation: Formation, bot: &str) -> String {
         match formation {

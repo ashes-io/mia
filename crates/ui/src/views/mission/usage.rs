@@ -2,11 +2,12 @@ use std::cmp::Reverse;
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use mia_domain::{AgentId, Duty};
+use mia_language::rounded;
 
 use super::{MissionView, Scene, group_label, meter};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, TextSize as _, agent_tile, choice, colors::agent_bar,
-    conversation::rounded, pt, team::duty_tag,
+    pt, team::duty_tag,
 };
 
 /// By what the user sees the tokens added up.
@@ -95,7 +96,7 @@ fn by_duty(duty: &Duty, tokens: u64, scene: &Scene, cx: &App) -> AnyElement {
     let own = &scene.mission.terms.duties;
     let who = div().flex().child(duty_tag(duty, own, cx));
     let (name, color) = (cx.language().duty(duty, own), cx.palette().main.ground);
-    row(name, who, tokens, rounded(tokens), color, scene, cx)
+    row(name.into(), who, tokens, rounded(tokens), color, scene, cx)
 }
 
 /// A line of one height for both: who, a bar with their part of all, and how much that is.

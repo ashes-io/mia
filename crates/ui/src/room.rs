@@ -903,9 +903,7 @@ fn truncate_line(line: &str, max_chars: usize) -> String {
 
 fn summarize_act(act: &Act, workbench: &Workbench, l: Language) -> Option<String> {
     match act {
-        Act::Began(id) => workbench
-            .mission(*id)
-            .map(|m| l.mission(m, workbench).to_string()),
+        Act::Began(id) => workbench.mission(*id).map(|m| l.mission(m, workbench)),
         Act::Created(id) => workbench.item(*id).map(|it| it.title.clone()),
         _ => None,
     }

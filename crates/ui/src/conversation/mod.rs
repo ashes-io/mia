@@ -43,7 +43,6 @@ pub use self::{
         board_mention_candidates, board_mentions, composer_targets, general_mention_candidates,
         general_mentions, project_room_mention_candidates, project_room_mentions,
     },
-    notes::rounded,
     prose::{Flow, prose, written},
     said::{SPEAKS, bubble, pictured, speaker},
     texts::{Prose, ProseBook},

@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 use mia_domain::{Formation, ItemId, ItemState, MissionId, SessionId, Who, Workbench};
+use mia_language::rounded;
 
 pub(crate) use self::items::draw_items;
 
@@ -21,7 +22,6 @@ use self::{board::BoardView, members::opens, usage::By};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Closeup, Icon, KeyboardRing as _, Measures as _,
     STRONG, Sign, TextSize as _, choice,
-    conversation::rounded,
     mission::{Everybody, MissionStands, Progress},
     portrait, pt, radius, sign, spoken,
     team::People,
@@ -487,7 +487,7 @@ impl MissionView {
 /// What an agent is doing right now, if it says so.
 fn doing_now(closeup: &Entity<Closeup>, cx: &App) -> Option<SharedString> {
     let activity = closeup.read(cx).live().activity()?;
-    Some(cx.language().activity(&activity))
+    Some(cx.language().activity(&activity).into())
 }
 
 /// How much of something is used, as thin as a line.

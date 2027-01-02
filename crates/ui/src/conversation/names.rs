@@ -103,7 +103,7 @@ pub fn board_mentions(
             }
             None => None,
         };
-        for name in [l.duty(&duty, own).to_string(), duty.name(own).to_string()] {
+        for name in [l.duty(&duty, own), duty.name(own).to_string()] {
             candidates.push(Candidate {
                 name,
                 session,
@@ -237,7 +237,7 @@ pub fn board_mention_candidates(
             push_unique(MentionCandidate {
                 handle: title.clone(),
                 label: title,
-                detail: Some(l.duty(&member.duty, own).to_string()),
+                detail: Some(l.duty(&member.duty, own)),
                 portrait: Some(member.portrait),
             });
         }
@@ -254,7 +254,7 @@ pub fn board_mention_candidates(
                 });
             }
             for duty in [Duty::Lead].into_iter().chain(mission.duties()) {
-                let label = l.duty(&duty, own).to_string();
+                let label = l.duty(&duty, own);
                 push_unique(MentionCandidate {
                     handle: label.clone(),
                     label,
@@ -340,7 +340,7 @@ pub fn project_room_mention_candidates(
         push_unique(MentionCandidate {
             handle: template.position.clone(),
             label: template.position,
-            detail: Some(duty.to_string()),
+            detail: Some(duty),
             portrait: None,
         });
     }

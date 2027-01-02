@@ -250,7 +250,7 @@ impl Column {
             content: mission.id.into(),
             picture: Icon::Team.when_on(is_open).into_any_element(),
             spoken: format!("{name}, {}, {time}", stands.words),
-            name,
+            name: name.into(),
             time: Some(time),
             sign: Some(stands.sign),
             is_open,

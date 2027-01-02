@@ -1,5 +1,5 @@
 use gpui_kit::{base::SelectableText, component::StyledExt as _, prelude::*, *};
-use mia_domain::{ChangeKind, FileChange, Line};
+use mia_domain::{ChangeKind, FileChange, Line, count_lines};
 
 use crate::{ActiveLanguage as _, ActivePalette as _, Language, Palette, TextSize as _, pt};
 
@@ -18,19 +18,6 @@ pub fn diff(changes: &[FileChange], limit: usize, cx: &App) -> Div {
 /// How many lines there are to show.
 fn count(change: &FileChange) -> usize {
     change.hunks.iter().map(|hunk| hunk.lines.len()).sum()
-}
-
-/// How many lines were added and removed.
-pub fn count_lines(changes: &[FileChange]) -> (usize, usize) {
-    let lines = changes
-        .iter()
-        .flat_map(|change| &change.hunks)
-        .flat_map(|hunk| &hunk.lines);
-    lines.fold((0, 0), |(added, removed), line| match line {
-        Line::Added(_) => (added + 1, removed),
-        Line::Removed(_) => (added, removed + 1),
-        Line::Same(_) => (added, removed),
-    })
 }
 
 /// How many lines were added and removed, in as little room as possible.

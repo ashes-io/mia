@@ -193,6 +193,19 @@ pub struct Hunk {
     pub lines: Vec<Line>,
 }
 
+/// How many lines were added and removed.
+pub fn count_lines(changes: &[FileChange]) -> (usize, usize) {
+    let lines = changes
+        .iter()
+        .flat_map(|change| &change.hunks)
+        .flat_map(|hunk| &hunk.lines);
+    lines.fold((0, 0), |(added, removed), line| match line {
+        Line::Added(_) => (added + 1, removed),
+        Line::Removed(_) => (added, removed + 1),
+        Line::Same(_) => (added, removed),
+    })
+}
+
 /// How many unchanged lines are shown around a change.
 const CONTEXT: usize = 3;
 

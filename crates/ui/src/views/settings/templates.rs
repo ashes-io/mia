@@ -1061,12 +1061,12 @@ impl Render for TemplateForm {
             .collect();
         let names: Vec<SharedString> = duties
             .iter()
-            .map(|duty| l.duty(duty, &own_duties))
+            .map(|duty| l.duty(duty, &own_duties).into())
             .collect();
         let chosen = duties.iter().position(|it| *it == self.template.duty);
         let shown = chosen
             .map(|nth| names[nth].clone())
-            .unwrap_or_else(|| l.duty(&self.template.duty, &own_duties));
+            .unwrap_or_else(|| l.duty(&self.template.duty, &own_duties).into());
         let this = cx.weak_entity();
         let duty_control = long_choice(
             "template-duty",

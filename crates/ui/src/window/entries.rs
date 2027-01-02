@@ -737,7 +737,7 @@ pub fn in_motion(row: Row, desk: &Entity<Desk>, session: SessionId, cx: &App) ->
     };
     let project = || workbench.project_name(session.project);
     let whose = bot.map(|bot| l.bot(bot)).or_else(project);
-    let activity = l.activity(&activity).to_string();
+    let activity = l.activity(&activity);
     row.detail(joined(whose.into_iter().chain([activity])))
 }
 

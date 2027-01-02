@@ -125,12 +125,6 @@ impl Language {
         self.elapsed(until.duration_since(mission.used().since))
     }
 
-    /// What a mission is called: by its goal.
-    pub fn mission(self, mission: &Mission, workbench: &Workbench) -> SharedString {
-        let goal = workbench.item(mission.terms.goal);
-        goal.map_or_else(|| self.a_mission().into(), |goal| goal.title.clone().into())
-    }
-
     /// Who leads or looks after it, how it is arranged, and in which project it is.
     pub fn about_mission(self, mission: &Mission, workbench: &Workbench) -> String {
         let formation = mission.terms.formation;

@@ -40,22 +40,6 @@ fn icon(duty: &Duty) -> Icon {
 }
 
 impl Language {
-    pub fn duty(self, duty: &Duty, own: &[CustomDuty]) -> SharedString {
-        let name = match duty {
-            Duty::Lead => self.duty_lead(),
-            Duty::Explore => self.duty_explore(),
-            Duty::Build => self.duty_build(),
-            Duty::Review => self.duty_review(),
-            Duty::Challenge => self.duty_challenge(),
-            Duty::Audit => self.duty_audit(),
-            Duty::Custom(id) => match own.iter().find(|duty| duty.id == *id) {
-                Some(duty) => return duty.name.clone().into(),
-                None => self.duty_gone(),
-            },
-        };
-        name.into()
-    }
-
     /// In a few words what somebody with this duty does.
     pub fn about_duty(self, duty: &Duty, own: &[CustomDuty]) -> SharedString {
         let about = match duty {

@@ -25,15 +25,21 @@
 //! A further language is a further folder, named after its tag. The code does not know of it: what
 //! mia needs besides, such as the fonts to look in, is in `common.ftl`.
 
+pub mod acts;
 mod catalogue;
 mod domain;
+mod mission;
 #[cfg(feature = "pseudo")]
 mod pseudo;
 mod region;
+mod said;
 mod spacing;
+mod standing;
+pub mod work;
 
 pub use domain::joined;
 pub use region::Day;
+pub use standing::Standing;
 
 use std::borrow::Borrow;
 
@@ -138,6 +144,42 @@ impl Language {
             _ => self.hours((minutes + 59) / 60),
         }
     }
+
+    /// How long something took, to the second as long as that says something. A moment is not
+    /// worth a word.
+    pub fn lasted(self, time: SignedDuration) -> Option<String> {
+        let seconds = time.as_secs().max(0);
+        Some(match (seconds / 3600, seconds / 60 % 60, seconds % 60) {
+            (0, 0, 0) => return None,
+            (0, 0, _) => self.seconds(seconds),
+            (0, minutes, 0) => self.minutes(minutes),
+            (0, minutes, seconds) => {
+                self.larger_and_smaller(&self.minutes(minutes), &self.seconds(seconds))
+            }
+            (hours, minutes, _) => {
+                self.larger_and_smaller(&self.hours(hours), &self.minutes(minutes))
+            }
+        })
+    }
+
+    /// So many tokens, as exactly as it matters.
+    pub fn tokens(self, count: u64) -> String {
+        self.count_of_tokens(&rounded(count))
+    }
+}
+
+/// A count as exactly as it matters.
+pub fn rounded(count: u64) -> String {
+    let (unit, sign) = match count {
+        ..1_000 => return count.to_string(),
+        1_000..1_000_000 => (1_000, "k"),
+        _ => (1_000_000, "M"),
+    };
+    if count >= 10 * unit {
+        return format!("{}{sign}", count / unit);
+    }
+    let few = format!("{:.1}", count as f64 / unit as f64);
+    format!("{}{sign}", few.trim_end_matches(".0"))
 }
 
 /// It is stored by its tag.
@@ -232,6 +274,38 @@ mod tests {
             let time = SignedDuration::from_secs(seconds);
             assert_eq!(EN.left(time), english);
             assert_eq!(ZH_HANS.left(time), chinese);
+        }
+    }
+
+    #[test]
+    fn a_time_is_told_as_exactly_as_it_matters() {
+        for (seconds, english, chinese) in [
+            (1, "1 s", "1 秒"),
+            (59, "59 s", "59 秒"),
+            (192, "3 min 12 s", "3 分 12 秒"),
+            (300, "5 min", "5 分"),
+            (3600 + 5 * 60 + 9, "1 h 5 min", "1 小时 5 分"),
+        ] {
+            let time = SignedDuration::from_secs(seconds);
+            assert_eq!(EN.lasted(time).unwrap(), english);
+            assert_eq!(ZH_HANS.lasted(time).unwrap(), chinese);
+        }
+        assert_eq!(EN.lasted(SignedDuration::from_millis(999)), None);
+    }
+
+    #[test]
+    fn tokens_are_rounded() {
+        for (count, expected) in [
+            (0, "0 tokens"),
+            (999, "999 tokens"),
+            (1_000, "1k tokens"),
+            (1_240, "1.2k tokens"),
+            (48_900, "48k tokens"),
+            (1_260_000, "1.3M tokens"),
+            (2_000_000, "2M tokens"),
+            (100_000_000, "100M tokens"),
+        ] {
+            assert_eq!(EN.tokens(count), expected);
         }
     }
 
